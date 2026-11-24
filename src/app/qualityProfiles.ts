@@ -98,7 +98,12 @@ export function tierParamOverridesFor(
 ): Record<string, number> {
   if (tier === "desktop") return {};
   if (slug === "boids") return { boidCount: tier === "tablet" ? 7000 : 5000 };
-  if (slug === "logistic-mandelbrot") return { edgeGlow: 1 };
+  if (slug === "logistic-mandelbrot") {
+    // Tail refinement is the costly share of the cloud on a tablet GPU: with
+    // it off, the ultra grid moves smoothly under a finger and the bulbs keep
+    // every point.
+    return tier === "tablet" ? { edgeGlow: 1, tailRefinement: 0 } : { edgeGlow: 1 };
+  }
   return {};
 }
 
@@ -136,7 +141,12 @@ export function qualityProfileFor(
   // slug's baseline as-is (logistic-mandelbrot's "extreme" point cloud
   // included); only tablet and phone trim it down.
   if (tier === "tablet") {
-    defaultPreset = capPreset(defaultPreset, "balanced");
+    // The orbit cloud opens with tail refinement off on a tablet (see
+    // tierParamOverridesFor), which is what makes the ultra grid affordable.
+    defaultPreset = capPreset(
+      defaultPreset,
+      slug === "logistic-mandelbrot" ? "ultra" : "balanced",
+    );
   } else if (tier === "phone") {
     defaultPreset = capPreset(defaultPreset, "balanced");
     if (PHONE_FORCED_PERFORMANCE.has(slug)) defaultPreset = "performance";

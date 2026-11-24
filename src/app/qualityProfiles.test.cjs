@@ -23,9 +23,9 @@ test("qualityProfileFor: logistic-mandelbrot defaults to extreme on desktop", ()
   assert.equal(profile.defaultPreset, "extreme");
 });
 
-test("qualityProfileFor: logistic-mandelbrot caps to balanced on tablet", () => {
+test("qualityProfileFor: logistic-mandelbrot caps to ultra on tablet", () => {
   const profile = qualityProfileFor("logistic-mandelbrot", "fractal", "tablet");
-  assert.equal(profile.defaultPreset, "balanced");
+  assert.equal(profile.defaultPreset, "ultra");
 });
 
 test("qualityProfileFor: logistic-mandelbrot is forced to performance on phone", () => {
@@ -97,9 +97,9 @@ test("tierParamOverridesFor: Boids keeps the desktop density on the smaller tabl
   assert.deepEqual(tierParamOverridesFor("boids", "phone"), { boidCount: 5000 });
 });
 
-test("tierParamOverridesFor: logistic-Mandelbrot opens with edge glow 1 on tablet and phone only", () => {
+test("tierParamOverridesFor: logistic-Mandelbrot opens with edge glow 1 on tablet and phone, and tail refinement off on tablet", () => {
   assert.deepEqual(tierParamOverridesFor("logistic-mandelbrot", "desktop"), {});
-  assert.deepEqual(tierParamOverridesFor("logistic-mandelbrot", "tablet"), { edgeGlow: 1 });
+  assert.deepEqual(tierParamOverridesFor("logistic-mandelbrot", "tablet"), { edgeGlow: 1, tailRefinement: 0 });
   assert.deepEqual(tierParamOverridesFor("logistic-mandelbrot", "phone"), { edgeGlow: 1 });
 });
 

@@ -51,7 +51,8 @@ Gray-Scott is the priority kernel. The sandpile and Boids are tuned as well.
   including Gray-Scott and Boids; Extreme for the sandpile and the
   logistic-Mandelbrot point cloud; High for Belousov-Zhabotinsky and Physarum;
   Performance for Lenia; Balanced for the other three. Tablets and phones are
-  capped at Balanced, and phones open Gray-Scott, Belousov-Zhabotinsky,
+  capped at Balanced, except that a tablet opens logistic-Mandelbrot at Ultra
+  with tail refinement off and edge glow 1; phones open Gray-Scott, Belousov-Zhabotinsky,
   Physarum, logistic-Mandelbrot and Lenia at Performance.
 - **Opening configurations.** Gray-Scott opens at three steps per frame,
   Cyclic CA on Square scrolls, the sandpile on Mandala with the pile fitted to
