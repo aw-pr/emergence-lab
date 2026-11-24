@@ -324,7 +324,7 @@ export class ControlsPanel {
       if (value === undefined) continue;
       this.syncParamControl(descriptor, value);
     }
-    if (persist && !this.presetSession) saveValues(this.slug, encodeStoredValues(this.params, this.paramSchema));
+    if (persist && !this.presetSession) this.persistParams();
   }
 
   getConfiguration() {
@@ -1124,9 +1124,20 @@ export class ControlsPanel {
     this.callbacks.onAutoCycleChange(enabled);
   }
 
+  // Stored against the opening values, not the schema's: a device tier or a
+  // sim may open away from the schema default, and a value moved back to the
+  // schema default has to survive a reload.
+  private persistParams(): void {
+    const openingDefaults = this.paramSchema.map((descriptor) => ({
+      key: descriptor.key,
+      default: this.defaultParams[descriptor.key] ?? descriptor.default,
+    }));
+    saveValues(this.slug, encodeStoredValues(this.params, openingDefaults));
+  }
+
   private updateParams(next: SimParams): void {
     this.params = next;
-    if (!this.presetSession) saveValues(this.slug, encodeStoredValues(this.params, this.paramSchema));
+    if (!this.presetSession) this.persistParams();
     this.callbacks.onParamChange(this.params);
   }
 
