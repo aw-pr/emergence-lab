@@ -64,6 +64,8 @@ tablet tier).
 
 On 2026-11-13 Boids opened with five flocks close in and aimed slightly off the centre (`946357cbc`); a flow sweep and two flocking prototypes found no rule that keeps many headings alive for minutes without losing the look the operator prefers, so the original rule stays. Card 167 made every sim open with the parameters panel minimised and a discreet hint until the tab is first clicked, reversing the 2026-11-08 default. Card 168 (`b7cc927fd`) added a GPU-resident Boids flock (`src/app/boidsGpu.ts`) and, after the operator's side-by-side look ("GPU is better"), card 169 (`0762daf8b`) made it the desktop default; the CPU kernel remains the fallback, the path for tablets, phones, obstacles and large visual radii, and is forced by `?simulationRenderer=cpu`.
 
+On 2026-11-24 the logistic-Mandelbrot mobile opening defaults changed (`3c7185f7f`, `07925cd72`, `59304225d`): tablets open at the Ultra grid with tail refinement 0 and edge glow 1, phones keep Performance and tail refinement 0.6 but open with edge glow 1, and desktop is unchanged. The operator chose these after an iPad Pro look. Machine-adaptive quality (measure frames at open, step the grid, remember per device) was proposed and declined; do not card it without a fresh ask.
+
 ## Worktrees and branches
 
 **Take new worktrees from `dev`.** `dev` is the live branch in practice; `main`
