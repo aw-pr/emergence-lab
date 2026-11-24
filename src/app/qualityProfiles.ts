@@ -96,9 +96,9 @@ export function tierParamOverridesFor(
   slug: string,
   tier: DeviceTier = detectDeviceTier(),
 ): Record<string, number> {
-  if (slug !== "boids") return {};
-  if (tier === "tablet") return { boidCount: 7000 };
-  if (tier === "phone") return { boidCount: 5000 };
+  if (tier === "desktop") return {};
+  if (slug === "boids") return { boidCount: tier === "tablet" ? 7000 : 5000 };
+  if (slug === "logistic-mandelbrot") return { edgeGlow: 1 };
   return {};
 }
 

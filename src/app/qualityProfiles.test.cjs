@@ -97,6 +97,12 @@ test("tierParamOverridesFor: Boids keeps the desktop density on the smaller tabl
   assert.deepEqual(tierParamOverridesFor("boids", "phone"), { boidCount: 5000 });
 });
 
+test("tierParamOverridesFor: logistic-Mandelbrot opens with edge glow 1 on tablet and phone only", () => {
+  assert.deepEqual(tierParamOverridesFor("logistic-mandelbrot", "desktop"), {});
+  assert.deepEqual(tierParamOverridesFor("logistic-mandelbrot", "tablet"), { edgeGlow: 1 });
+  assert.deepEqual(tierParamOverridesFor("logistic-mandelbrot", "phone"), { edgeGlow: 1 });
+});
+
 test("tierParamOverridesFor: other sims take no tier override", () => {
   for (const tier of ["desktop", "tablet", "phone"]) {
     assert.deepEqual(tierParamOverridesFor("particle-life", tier), {});
