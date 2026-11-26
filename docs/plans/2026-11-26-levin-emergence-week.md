@@ -110,18 +110,15 @@ far larger offline project; it is a stretch goal if the week has room.
 
 ## Day map
 
-The operator's looks are the bottleneck, not tokens: one look per day. Only
-the NCA waits on offline training, so it moves to later in the week.
+The build runs continuously, with independent cards in parallel lanes. The
+operator looks at visual cards in batches twice a day, and feedback becomes
+follow-up cards; releases wait for those looks.
 
-| Day | Daytime (cards, then look) | Overnight |
-|---|---|---|
-| Fri 27 – Sun 29 (carding) | Decisions below; two spikes (PyTorch on the Mac GPU with one small NCA timed; one local model playing a few naming-game rounds); card and oracle S1, S2, P1, I1, W1, then the rest | none |
-| Mon 30 | S1, S2; **look** | P1, I1 |
-| Tue 1 | W1, W2; **look**; release sorting, post 1 | N1 |
-| Wed 2 | M1; **look** | L1 (Ollama runs) |
-| Thu 3 | N2, N3; **look** | none |
-| Fri 4 | L2; **look** | Spare: emergence-viewer parity cards |
-| Sat 5 – Sun 6 | Release the rest; essays, GIFs, posts 2–5; open the public-mirror PR (stop at the open PR); buffer, or the LLM-merging stretch | none |
+| When | What |
+|---|---|
+| Fri 27 – Sun 29 (carding) | Decisions below; two spikes (PyTorch on the Mac GPU with one small NCA timed; one local model playing a few naming-game rounds); card and oracle all 12 plus a backfill queue; queue paused until Mon 00:00 UTC |
+| Mon 30 – Wed 2 (build) | Lanes: sorting (S1, S2); chart hook (I1); capture (P1); weights as tissue then merging (W1, W2, M1); NCA (N1, N2, N3); naming game (L1, L2); backfill whenever a lane would otherwise go idle |
+| Thu 3 – Sun 6 (finish) | Follow-ups from the looks; releases; essays, GIFs and posts; the public-mirror PR (stop at the open PR); stretch items |
 
 ## Decisions for the operator
 
@@ -135,9 +132,9 @@ the NCA waits on offline training, so it moves to later in the week.
    `CLAUDE.md` direction changed first.
 5. **Targets:** which images the networks learn and the NCA grows. Original
    artwork (the Promotionem mark, a lab glyph) avoids third-party licences.
-6. **NCA training home:** a folder inside emergence-lab (recommended: the day
-   map is serial, so a sibling repo's extra Autometta setup buys no
-   parallelism), or a sibling Python repo.
+6. **NCA training home:** a folder inside emergence-lab (recommended: no new
+   Autometta subscriber to set up before the week starts), or a sibling Python
+   repo.
 7. **Publish scope:** which new material stays private-tier (training logs,
    recorded naming-game transcripts) and which ships to the public mirror.
 
