@@ -75,7 +75,7 @@ The verifier will check each of these. Failure of any one is a failure of the st
 
 1. Worker and verifier: `npm run verify` exits 0 with 0 failures. Planning base `4a270fcf4` plus this card's oracle, 2026-11-27: exit 0, 534 tests, 443 pass, 0 fail, 91 skipped (the oracle's 8 tests skip without its flag). Oracles of other cards queued ahead of this one add skipped tests, so judge the exit and the failure count, not the totals; skips are not passes.
 2. Worker and verifier: `npm run build:test && TRAIL_185=1 node --test src/app/trailFade.contract.test.cjs` reports 8 pass, 0 fail, 0 skipped. Planning base `4a270fcf4`, 2026-11-27, re-run after the cold read: 1 pass, 7 fail (six at `Cannot find module .test-build/app/trailFade.js`, one at "webglRenderer.ts imports trailFadeFor from ./trailFade.ts"); "no default changes" passes, as it must.
-3. Worker and verifier: `scripts/check-contract-test-gate.sh --worktree` exits 0.
+3. Worker and verifier: `scripts/check-contract-test-gate.sh --verify-card docs/stages/185-boids-trail-fade-by-time.md` exits 0: it checks this card's named oracle and its digest whatever else has changed. Planning base, 2026-11-27: exit 0.
 4. Verifier, by reading the diff: the value that reaches `trailFadeFor` on a ticked frame is the tick's own `dt` (no second clock), draws outside the tick carry no `frameSeconds`, and all three `drawMappedState` callers pass it. One sentence of evidence each.
 5. Verifier scope: apart from the `state` path the dispatch creates, only the claimed files change (the five paths in Path claims). No frozen block changes, no file under `src/sims/`, `public/` or `e2e/` changes. Every check in this card reads; none asks the verifier to edit a tracked file or run a git command that writes.
 
