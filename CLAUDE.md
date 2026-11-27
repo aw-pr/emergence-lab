@@ -136,7 +136,7 @@ hooks. See `docs/PUBLISH-WORKFLOW.md` before pushing anywhere.
 
 ## Related
 
-- `docs/INTERFACE.md`: kernel contract (reviewed boundary, v1.3.0)
+- `docs/INTERFACE.md`: kernel contract (reviewed boundary, v1.4.0)
 - `MODELS.md`: model policy (no area ownership; autometta for multi-agent)
 - `state/handoffs/README.md`: structured handoff envelope (private working
   tree only; `state/` is not published)

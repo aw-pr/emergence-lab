@@ -70,7 +70,7 @@ agent session unless explicitly asked.
 
 ## Related
 
-- `docs/INTERFACE.md`: kernel contract (reviewed boundary, v1.3.0)
+- `docs/INTERFACE.md`: kernel contract (reviewed boundary, v1.4.0)
 - `MODELS.md`: model policy (no area ownership; autometta for multi-agent)
 - `HANDOFF.md`: current status and next-run brief
 - `docs/PUBLISH-WORKFLOW.md`: publish-safety workflow and guard hooks
