@@ -1,4 +1,4 @@
-# Burn week carding state (run starts Monday 30 November 2026, 00:30)
+# Burn week carding state
 
 **Status (2026-11-28, evening):** all 32 cards (170 to 201) are review-complete on `dev` at `3dc9cb8aa`: cold-read, re-frozen, lint and digest clean, `npm run verify` green on the integrated tree. 199 (wheel anchor), 200 (cut-trained default) and 201 (sticky zoom) were added from the operator's answers on 2026-11-28. Nothing is queued and no cap has been changed. The run sheet for the orchestrator, the decisions taken for the operator and his answers are in `HANDOFF.md`.
 
@@ -7,12 +7,11 @@ This file is the place to resume from. Replace the Status line; do not stack new
 ## What the operator asked for and decided (2026-11-27)
 
 - Card the new sims (the Levin arc, `docs/plans/2026-11-26-levin-emergence-week.md`), the promo-flow hookup, a small backfill, and the two other emergence-lab main-burn items in his fleet plan (`token-max-burn-week.md` in the token-maxing repo): Mandelbrot refinement and Boids on iPad and phone.
-- Seats: Opus 5.5 workers by default, Fable 5.2 on the hard few (trainable network, GPU runtimes, exhibits, the chart); Codex verifiers, Sol by default and Astra where a look is judged.
+- The cards name the worker and verifier for each task. Fable 5.2 handles the trainable network, GPU runtime, exhibits and chart. Opus handles the specified kernels and tooling. Astra judges visual evidence and Sol checks deterministic evidence as each card requires.
 - Artwork: the AW mark and an original glyph (`art/targets/`).
-- Run rules from his plan: five tries a card (`Recovery attempts: 5`), token limits off apart from no new card above 90% of the session, an orchestrator per repo.
+- The master burn-week runbook sets five total attempts, 80% session admission and one chat per repo with work.
 - Mandelbrot: "The Mandelbrot set sim" only (the logistic-Mandelbrot zoom arc stays parked); wants deeper zoom, sharper detail, smooth navigation, Frax's lit look and, in his words, "Smooth zooming and reframing".
-- Queueing: "Cards only". This chat does not queue and does not touch caps; the repo orchestrator does both.
-- Earlier, for whoever sets caps: reset the stale counters, 600M daily cap, consecutive-failure cap 5. With five tries a card, a cap of 5 lets one card halt the repo by itself; recommend 10.
+- The operator arms the fleet on Sunday evening, 29 November. The repo chat then queues in the serial order in `HANDOFF.md`. The master runbook owns the caps and the operator sets them.
 
 ## Cards
 
@@ -94,6 +93,6 @@ Superseded by the run sheet in `HANDOFF.md` (2026-11-28), which adds the Mandelb
 
 ## Next steps
 
-1. The repo orchestrator queues from the run sheet in `HANDOFF.md` after resetting the stale budget counters and setting the caps.
+1. The repo orchestrator queues from the run sheet in `HANDOFF.md` after the operator arms the fleet.
 2. The operator has answered the open questions (recorded there); anything his look after the run re-opens goes back through its lane (`../emergence-lab-carding/el-<lane>`), a cold read and `integrate.sh` with `FOLLOWUP=1`.
 3. Once the queue is loaded, remove the lane worktrees and the local `carding/*` branches.
