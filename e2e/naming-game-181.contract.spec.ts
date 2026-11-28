@@ -135,10 +135,15 @@ contract("181 the app replays, presets follow the recordings, the family view di
   expect(presets.map((p: any) => [p.id, p.params])).toEqual(ids.map((r) => [r.id, { recording: r.id }]));
   presets.forEach((p: any, i: number) => expect(/synthetic/i.test(p.label), p.id).toBe(ids[i].synthetic));
   const iteration = () => page.evaluate(() => Number((document.querySelector(".controls__iteration")?.textContent ?? "0").replace(/[^0-9]/g, "")) || 0);
+  // Controls are driven by value and a change event, so they work while hidden and the panel stays shut.
+  const choose = (select: Locator, value: string) => select.evaluate((el: HTMLSelectElement, v: string) => { el.value = v; el.dispatchEvent(new Event("change")); }, value);
+  const colourBy = page.locator('select[data-param-key="colourBy"]');
   await page.waitForTimeout(2000);
+  await page.screenshot({ path: `${LOOK}/00-page.png` });
+  // Only the canvas paints from here: the About popover and any chart stay out of the pixel checks.
+  await page.addStyleTag({ content: "body * { visibility: hidden !important; } .sim-view__canvas { visibility: visible !important; }" });
   const a = await decode(page, canvas), i1 = await iteration();
   await canvas.screenshot({ path: `${LOOK}/01-default-2s.png` });
-  await page.screenshot({ path: `${LOOK}/00-page.png` });
   await page.waitForTimeout(3000);
   const b = await decode(page, canvas);
   await canvas.screenshot({ path: `${LOOK}/02-default-5s.png` });
@@ -147,17 +152,18 @@ contract("181 the app replays, presets follow the recordings, the family view di
   expect(changed(a, b), "the replay moves").toBeGreaterThanOrEqual(0.001);
   await page.waitForTimeout(15000);
   await canvas.screenshot({ path: `${LOOK}/03-default-20s.png` });
-  await page.getByRole("button", { name: "Show controls", exact: true }).click();
-  await page.locator('[data-param-key="colourBy"]').selectOption("family");
+  await choose(colourBy, "family");
+  await expect(colourBy).toHaveValue("family");
   await page.waitForTimeout(3000);
   const fam = await decode(page, canvas);
   await canvas.screenshot({ path: `${LOOK}/04-family-view.png` });
-  await page.locator('[data-param-key="colourBy"]').selectOption("name");
+  await choose(colourBy, "name");
+  await expect(colourBy).toHaveValue("name");
   await page.waitForTimeout(3000);
   expect(changed(fam, await decode(page, canvas)), "family view differs from name view").toBeGreaterThanOrEqual(0.01);
   let prev = await decode(page, canvas);
   for (const [n, id] of [["05", "mixed-four-committed-32"], ["06", "qwen3-4b-24"], ["07", "synthetic-example-8"]]) {
-    await page.getByLabel("Kernel preset").selectOption(id);
+    await choose(page.getByLabel("Kernel preset"), id);
     await expect(page.locator('[data-param-key="recording"]')).toHaveValue(id);
     await page.waitForTimeout(8000);
     await canvas.screenshot({ path: `${LOOK}/${n}-${id}-8s.png` });
