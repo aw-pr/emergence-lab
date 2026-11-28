@@ -34,6 +34,9 @@ export interface ParamDescriptor {
   group?: string;         // optional section heading; params sharing a group
                           // render together, in schema order. Ungrouped params
                           // render in the sim's default section.
+  live?: boolean;         // v1.4.0, decision 9. true: changing this parameter
+                          // alone does not reset the run (see init()). Omitted
+                          // or false: a change resets it, as before.
 }
 
 /**
@@ -72,12 +75,13 @@ export interface SimKernel {
    * Initialise or re-initialise the simulation.
    * Must be idempotent: calling again resets to initial conditions.
    *
-   * One permitted refinement (v1.4.0, decision 9): a kernel may name some of
-   * its parameters LIVE. When init() is called again with the same width and
-   * height and with every other parameter unchanged since the previous
-   * init(), the kernel may keep its state and only apply the new live
-   * values. The first init(), and any call that changes the grid or a
-   * parameter that is not live (the seed included), is a full reset.
+   * One refinement (v1.4.0, decision 9): a kernel may mark parameters LIVE
+   * with `live: true` on their descriptors. When init() is called again with
+   * the same width and height and with every parameter that is not live
+   * unchanged since the previous init(), the kernel keeps its state and only
+   * applies the new live values. The first init(), and any call that changes
+   * the grid or a parameter that is not live (the seed included), is a full
+   * reset.
    *
    * @param width   Grid columns. The renderer chooses this; it is the
    *                 simulation's compute resolution, NOT the canvas pixel width.
@@ -253,18 +257,22 @@ export interface SimKernel {
    cheap to rebuild and wrong for one whose state is the point: a network
    that has spent a minute learning must not start again because the visitor
    paused training, moved a blend slider or switched what the picture shows.
-   A kernel may therefore treat some parameters as live. If `init` arrives
-   with the grid size and every non-live parameter unchanged since the
-   previous `init`, the kernel may keep its state and apply only the new live
-   values; the first `init` and any other change is a full reset to initial
-   conditions. The renderer's Reset changes the `seed` parameter, which is
+   A kernel may therefore mark parameters live, with `live: true` on their
+   `ParamDescriptor`. If `init` arrives with the grid size and every
+   parameter that is not live unchanged since the previous `init`, the kernel
+   keeps its state and applies only the new live values; the first `init` and
+   any other change is a full reset to initial conditions. The flag is in the
+   schema, not in prose, so the page can act on it too: a re-initialisation
+   in which only live parameters changed does not clear the metrics chart
+   (decision 8), so a loss or sortedness curve survives a pause, a blend or a
+   change of view. The renderer's Reset changes the `seed` parameter, which is
    never live, so Reset always resets. Determinism holds over the whole call
    sequence: the same sequence of `init`, `step` and `applyImpulse` calls
-   gives the same state. A kernel that uses this says which parameters are
-   live in each one's `info` text and tests both paths. Kernels that do not
-   use it behave exactly as before. This refines the meaning of an existing
-   member and adds none, so it shares v1.4.0 with decision 8, which no code
-   yet implemented when it was written (2026-11-28).
+   gives the same state. A kernel that uses this tests both paths. Kernels
+   that do not use it behave exactly as before. It adds one optional
+   descriptor member and refines the meaning of `init`, and shares v1.4.0
+   with decision 8, which no code yet implemented when it was written
+   (2026-11-28).
 
 ## Resolved design decisions (v1.2.0)
 
@@ -358,9 +366,9 @@ export interface SimKernel {
 - `metricSchema` and `readMetrics` are optional and come as a pair; implement
   them only where a number over time helps the visitor read the picture. Keep
   `readMetrics` a pure, allocation-free read that writes finite values.
-- A parameter may be live (decision 9): changing only live parameters need
-  not reset the run. Everything else, the seed included, resets it. Say which
-  parameters are live in their `info` text.
+- A parameter may be live (decision 9): mark it `live: true`, and an `init`
+  that changes only live parameters keeps the run. Everything else, the seed
+  included, resets it.
 - Do not import from `src/app/**`. The kernel has no knowledge of the renderer.
 
 ## Notes for renderer authors
@@ -373,7 +381,9 @@ export interface SimKernel {
   canvas; the grid and simulation state are preserved.
 - Call `destroy()` when swapping kernels or unmounting.
 - Draw the metrics chart from `metricSchema` alone, sampling `readMetrics` at
-  most once per rendered frame, between steps. Clear its history on `init()`.
+  most once per rendered frame, between steps. Clear its history on `init()`,
+  except when the re-initialisation came from a parameter change in which
+  every changed parameter is live and the grid is unchanged (decision 9).
   Show no chart for a kernel without the hook.
 - Do not import a kernel class from `src/sims/**`. Kernels load dynamically.
   A sim's pure, dependency-free modules (a `model.ts` with seeding and param
