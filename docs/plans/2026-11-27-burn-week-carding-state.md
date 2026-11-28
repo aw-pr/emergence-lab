@@ -1,6 +1,6 @@
 # Burn week carding state (run starts Monday 30 November 2026, 00:30)
 
-**Status (2026-11-28):** carding resumed after the pause; 10 cards are review-complete on `dev` (176, 181, 183 to 185, 187 to 191); the rest are being drafted or having cold reads folded in. Nothing is queued and no cap has been changed.
+**Status (2026-11-28):** 14 cards are review-complete on `dev` (170 to 172, 174, 176, 181, 183 to 185, 187 to 191); 196 and 197 are drafted with cold-read answers in progress; the network lane (173, 177, 179), the NCA lane and the Mandelbrot arc are still being drafted. Nothing is queued and no cap has been changed.
 
 This file is the place to resume from. Replace the Status line; do not stack new ones. It was written by the carding chat (Claude Fable 5.2, session name `promo-card-build-clf 27-11`, opened in promo-flow). Resuming that same chat is the cheapest route, because its lane drafters can be continued by message; a fresh chat works from this file.
 
@@ -20,11 +20,11 @@ State key: DONE = on `dev`, cold-read folded in, lint and digest clean. DRAFTED 
 
 | Stage | What | Depends on | Worker / verifier | State | Branch |
 |---|---|---|---|---|---|
-| 170-metrics-chart | Live chart for the v1.4.0 metrics hook; Ising adopts it | none | Fable / Astra | DRAFTED, cold read running | `carding/ip` |
-| 171-self-sorting-cells-kernel | Sorting kernel after Zhang, Goldstein and Levin | none | Opus / Sol | DRAFTED, cold read running | `carding/s` |
-| 172-capture-script | Slug and preset in, MP4 and GIF out | none | Opus / Sol | DRAFTED, cold read running; gate criterion still `--worktree` | `carding/ip` |
+| 170-metrics-chart | Live chart for the v1.4.0 metrics hook; Ising adopts it | none | Fable / Astra | DONE | `dev` |
+| 171-self-sorting-cells-kernel | Sorting kernel after Zhang, Goldstein and Levin | none | Opus / Sol | DONE | `dev` |
+| 172-capture-script | Slug and preset in, MP4 and GIF out | none | Opus / Sol | DONE | `dev` |
 | 173-weights-as-tissue-kernel | Trainable network kernel | none | Fable / Sol | DRAFTED, no cold read yet | `carding/w` |
-| 174-self-sorting-cells-exhibit | Registration, views, presets, essay | 171 | Fable / Astra | DRAFTED, cold read running | `carding/s` |
+| 174-self-sorting-cells-exhibit | Registration, views, presets, essay | 171 | Fable / Astra | DONE | `dev` |
 | 175-nca-cpu-kernel | NCA CPU kernel with the spike's weights | none | Opus / Sol | not started (lane drafter running) | `carding/n` |
 | 176-naming-game-harness | Harness on local Ollama models, recorded runs | none | Opus / Sol | DONE | `dev` |
 | 177-weights-as-tissue-exhibit | Registration, targets, presets, essay | 173 | Fable / Astra | WIP | `carding/w` |
