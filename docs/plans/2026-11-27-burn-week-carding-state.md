@@ -1,6 +1,6 @@
 # Burn week carding state (run starts Monday 30 November 2026, 00:30)
 
-**Status (2026-11-28, afternoon):** all 29 cards (170 to 198) are review-complete on `dev` at `34e3cd256`: cold-read, re-frozen, lint and digest clean, `npm run verify` green on the integrated tree. Nothing is queued and no cap has been changed. The run sheet for the orchestrator, the decisions taken for the operator and five open questions are in `HANDOFF.md`.
+**Status (2026-11-28, evening):** all 32 cards (170 to 201) are review-complete on `dev` at `3dc9cb8aa`: cold-read, re-frozen, lint and digest clean, `npm run verify` green on the integrated tree. 199 (wheel anchor), 200 (cut-trained default) and 201 (sticky zoom) were added from the operator's answers on 2026-11-28. Nothing is queued and no cap has been changed. The run sheet for the orchestrator, the decisions taken for the operator and his answers are in `HANDOFF.md`.
 
 This file is the place to resume from. Replace the Status line; do not stack new ones. The first carding chat (Claude Fable 5.2, `promo-card-build-clf 27-11`, opened in promo-flow) ended at a provider cap at 02:51 on 2026-11-28 and the machine then rebooted, which destroyed its scratch folder: the lane worktrees, the uncommitted edits in them, three cold reads and every throwaway reference. A second chat, opened in this repo, rebuilt the lost drafts from the drafters' transcripts, committed them, and carries on from here. Its drafters cannot be continued by message from another chat; a fresh chat works from this file.
 
@@ -49,6 +49,9 @@ State key: DONE = on `dev`, cold-read folded in, lint and digest clean. DRAFTED 
 | 198-fractal-lit-colouring | A lit colour mode (Frax's look) | 192 | Fable / Astra | DONE | `dev` |
 | 196-boids-gpu-tablet-phone | Boids GPU engine on tablet and phone tiers | none | Opus / Astra | DONE | `dev` |
 | 197-boids-tablet-desktop-grid | Tablet opens with the desktop look | 196 | Opus / Astra | DONE | `dev` |
+| 199-fractal-wheel-anchor | Wheel and Safari pinch zoom about the point under the pointer | none | Opus / Sol | DONE | `dev` |
+| 200-nca-cut-trained-default | Opens on the cut-trained planarian only if it regrows measurably better | 186 | Opus / Sol | DONE | `dev` |
+| 201-fractal-sticky-zoom | A zoom that keeps going by itself, steered by a drag | 192 | Opus / Astra | DONE | `dev` |
 | promo-flow 84-pending-lab-cards | Lab cards written ahead of a release | none | Opus / Sol | DONE, on promo-flow `dev` at `8404282b`, pushed | promo-flow |
 
 Another chat owns promo-flow cards 81 to 83 (see `.scratch/burn-week/spec.md` in the `promo-flow-burn-week` worktree).
@@ -92,5 +95,5 @@ Superseded by the run sheet in `HANDOFF.md` (2026-11-28), which adds the Mandelb
 ## Next steps
 
 1. The repo orchestrator queues from the run sheet in `HANDOFF.md` after resetting the stale budget counters and setting the caps.
-2. The operator answers the five open questions there; any that re-opens a card goes back through its lane (`../emergence-lab-carding/el-<lane>`), a cold read and `integrate.sh` with `FOLLOWUP=1`.
+2. The operator has answered the open questions (recorded there); anything his look after the run re-opens goes back through its lane (`../emergence-lab-carding/el-<lane>`), a cold read and `integrate.sh` with `FOLLOWUP=1`.
 3. Once the queue is loaded, remove the lane worktrees and the local `carding/*` branches.
