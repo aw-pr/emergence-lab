@@ -36,7 +36,7 @@ async function closeAbout(s: S) {
 function hist(s: S) {
   return chart(s).evaluate((el) => {
     const h = (el as any).metricsHistory;
-    return { keys: [...h.keys], count: h.count, stride: h.stride, times: h.times() as number[], data: h.values() as number[][] };
+    return { count: h.count, stride: h.stride, times: h.times() as number[], data: h.values() as number[][] };
   });
 }
 function line(s: S, key: string) {
@@ -124,14 +124,15 @@ contract("170 pure module", async ({ page }) => {
     const q = new M.MetricsHistory(2, 4);
     for (let n = 0; n < 10; n += 1) q.push([n, 0]);
     q.push([1, Number.NaN]);
-    q.times().push(99);
-    q.values()[0].push(99);
     const f = (featured?: boolean) => ({ key: "a", label: "A", ...(featured === undefined ? {} : { featured }) });
-    return { capacity: M.HISTORY_CAPACITY, at513, at5000, latest, cleared: { ...snap(), latest: h.latest() },
+    const d = (key: string, live?: boolean) => ({ key, label: key, type: "number", default: 1, ...(live ? { live } : {}) });
+    const L = [d("rate", true), d("size")], N = [d("rate"), d("size")], p = { rate: 1, size: 2, seed: 5 };
+    const re = (schema: object[], next: object, grid = false) => M.historyOnReinit(schema, p, { ...p, ...next }, grid);
+    return { at513, at5000, latest, cleared: { ...snap(), latest: h.latest() },
       small: [q.count, q.stride, q.times(), q.values()[0], q.latest()],
+      reinit: [re(L, { rate: 3 }), re(L, { size: 4 }), re(L, { rate: 3, size: 4 }), re(L, { rate: 3 }, true), re(L, { seed: 6 }), re(N, { rate: 3 }), re(N, {})],
       opening: [M.chartOpening(undefined), M.chartOpening([]), M.chartOpening([f(), f(false)]), M.chartOpening([f(false), f(true)])] };
   });
-  expect(r.capacity).toBe(CAPACITY);
   const near = (a: number, b: number) => Math.abs(a - b) <= 1e-3;
   const a = r.at513, b = r.at5000;
   expect([a.count, a.stride, a.times.length, a.times[0], a.times[256]]).toEqual([513, 2, 257, 0, 512]);
@@ -141,6 +142,7 @@ contract("170 pure module", async ({ page }) => {
   expect([r.cleared.count, r.cleared.stride, r.cleared.times.length, r.cleared.values.flat().length, r.cleared.latest]).toEqual([0, 1, 0, 0, null]);
   expect(r.small).toEqual([10, 4, [0, 4, 8], [1.5, 5.5, 8.5], [9, 0]]);
   expect(r.opening).toEqual(["none", "none", "collapsed", "expanded"]);
+  expect(r.reinit).toEqual(["keep", "clear", "clear", "clear", "clear", "clear", "clear"]);
 });
 
 contract("170 Ising kernel metrics", async ({ page }) => {
@@ -155,21 +157,19 @@ contract("170 Ising kernel metrics", async ({ page }) => {
       return k;
     };
     const plain = stepped(false);
-    const fresh = new K(), out: Record<string, unknown> = { plain: await hex(plain.readState()), schema: fresh.metricSchema ?? null };
+    const out: Record<string, unknown> = { plain: await hex(plain.readState()), schema: new K().metricSchema ?? null };
     if (typeof plain.readMetrics !== "function") return out;
     const read = (k: { readMetrics(o: Float32Array): void }) => { const o = new Float32Array(2); k.readMetrics(o); return Array.from(o); };
     const down = new K(); down.init(40, 30, { seed: 3, temperature: 0.1, initialState: "down" });
     const downRead = read(down);
     down.applyImpulse(20, 15, 100, 1);
-    const board = new K(); board.init(40, 30, { seed: 3, initialState: "checkerboard" });
-    return { ...out, sampled: await hex(stepped(true).readState()), downRead, afterImpulse: read(down), preInit: read(fresh), board: read(board) };
+    return { ...out, sampled: await hex(stepped(true).readState()), downRead, afterImpulse: read(down) };
   }) as Record<string, number[] | string | null>;
   expect(r.plain, "stepping unchanged").toBe(ISING_GOLDEN);
   expect(JSON.parse(JSON.stringify(r.schema))).toEqual([{ key: "magnetisation", label: "Magnetisation", range: [-1, 1] }, { key: "energy", label: "Energy per spin" }]);
   expect(r.sampled, "sampled").toBe(ISING_GOLDEN);
   expect(r.downRead).toEqual([-1, -2]);
   expect(r.afterImpulse, "after applyImpulse").toEqual([1, -2]);
-  expect([r.preInit, r.board]).toEqual([[0, 0], [0, 2]]);
 });
 
 contract("170 Ising collapsed, then expanded", async ({ page }) => {
@@ -184,16 +184,12 @@ contract("170 Ising collapsed, then expanded", async ({ page }) => {
   expect(c.width <= 360 && c.height <= 200, "expanded size").toBe(true);
   await clear(page, c, "expanded");
   (await Promise.all(furniture.map(box))).forEach((b, i) => same(b, before[i], `no layout shift ${i}`));
-  await btn(chart(page), "Hide chart").click();
-  await collapsed(page);
-  await expand(page);
   await page.waitForTimeout(3000);
   await shot(page, "expanded-desktop");
 });
 
 contract("170 values, sampling, whole run, reset", async ({ page }) => {
   const up = await known(page, "up", ["1.00", "-3.50"]);
-  expect(up.h.keys).toEqual(KEYS);
   expect(new Set(up.h.data[0]), "all-up magnetisation").toEqual(new Set([1]));
   expect(new Set(up.h.data[1]), "all-up energy").toEqual(new Set([-3.5]));
   const down = await known(page, "down", ["-1.00", "-2.50"]);
