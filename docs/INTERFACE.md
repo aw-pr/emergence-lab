@@ -72,6 +72,13 @@ export interface SimKernel {
    * Initialise or re-initialise the simulation.
    * Must be idempotent: calling again resets to initial conditions.
    *
+   * One permitted refinement (v1.4.0, decision 9): a kernel may name some of
+   * its parameters LIVE. When init() is called again with the same width and
+   * height and with every other parameter unchanged since the previous
+   * init(), the kernel may keep its state and only apply the new live
+   * values. The first init(), and any call that changes the grid or a
+   * parameter that is not live (the seed included), is a full reset.
+   *
    * @param width   Grid columns. The renderer chooses this; it is the
    *                 simulation's compute resolution, NOT the canvas pixel width.
    * @param height  Grid rows. Renderer-chosen compute resolution, not canvas
@@ -241,6 +248,24 @@ export interface SimKernel {
    change; bumps the minor version because the interface gains two members
    and a descriptor type.
 
+9. **Live parameters may survive `init`.** The renderer re-initialises the
+   kernel on every parameter change, which is right for a sim whose state is
+   cheap to rebuild and wrong for one whose state is the point: a network
+   that has spent a minute learning must not start again because the visitor
+   paused training, moved a blend slider or switched what the picture shows.
+   A kernel may therefore treat some parameters as live. If `init` arrives
+   with the grid size and every non-live parameter unchanged since the
+   previous `init`, the kernel may keep its state and apply only the new live
+   values; the first `init` and any other change is a full reset to initial
+   conditions. The renderer's Reset changes the `seed` parameter, which is
+   never live, so Reset always resets. Determinism holds over the whole call
+   sequence: the same sequence of `init`, `step` and `applyImpulse` calls
+   gives the same state. A kernel that uses this says which parameters are
+   live in each one's `info` text and tests both paths. Kernels that do not
+   use it behave exactly as before. This refines the meaning of an existing
+   member and adds none, so it shares v1.4.0 with decision 8, which no code
+   yet implemented when it was written (2026-11-28).
+
 ## Resolved design decisions (v1.2.0)
 
 6. **Optional `isComplete` for run auto-cycling.** Kernels whose runs reach a
@@ -333,6 +358,9 @@ export interface SimKernel {
 - `metricSchema` and `readMetrics` are optional and come as a pair; implement
   them only where a number over time helps the visitor read the picture. Keep
   `readMetrics` a pure, allocation-free read that writes finite values.
+- A parameter may be live (decision 9): changing only live parameters need
+  not reset the run. Everything else, the seed included, resets it. Say which
+  parameters are live in their `info` text.
 - Do not import from `src/app/**`. The kernel has no knowledge of the renderer.
 
 ## Notes for renderer authors
