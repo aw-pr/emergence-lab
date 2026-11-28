@@ -110,6 +110,8 @@ Write `state/envelopes/189-lab-docs-currency.json` with `stage_id`, `status` (pa
 
 None. No browser is needed by either role. The oracle compiles `src/app/registry.ts` in memory with the repo's TypeScript, so run `npm run build:test` first as the oracle command does.
 
+Running this card's acceptance commands writes git-ignored build and evidence output (`.test-build/`, `dist/`, `test-results/` and `state/uat/189-lab-docs-currency/`); that is expected, is not a change to the tree, and both seats may do it.
+
 ## Readiness review
 
 Baselines on `4a270fcf4`, 2026-11-27: `npm run verify` exit 0 (526 tests, 443 pass, 0 fail, 83 skipped, before the oracle was added); the oracle red as stated and all-skip without its flag; the contract gate exit 2 on the clean tree. Every count and list statement in the four named documents found by reading them and by `grep` for numbers next to "simulations", "sims" and "kernels"; MODELS.md has none. Truth from the implementation on purpose: the documents must agree with whatever the registry holds when the card runs, so the oracle derives the count and names at test time; the only literals are the five planned slugs and the document passages. Claims closure: nothing reads these documents except people and this oracle.

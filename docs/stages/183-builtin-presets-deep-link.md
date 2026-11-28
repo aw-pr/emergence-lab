@@ -104,6 +104,8 @@ Both roles need a browser, and this card declares Requires GUI. Run browser chec
 
 The operator's look server on port 5174 serves the primary checkout; leave it alone. The oracle's config starts its own server on 5283 from the run worktree; check `lsof -nP -iTCP:5283 -sTCP:LISTEN` first and stop only a server you started. Headless Chromium needs `--use-angle=metal --enable-gpu` for WebGL2 on this machine; the Playwright config already passes them. Do not edit a source file while a Playwright run is using the dev server: Vite reloads the page under the test. The machine may be heavily loaded; the oracle allows 120 s a test and 30 s an expectation, and nothing in it is timed.
 
+Running this card's acceptance commands writes git-ignored build and evidence output (`.test-build/`, `dist/`, `test-results/` and `state/uat/183-builtin-presets-deep-link/`); that is expected, is not a change to the tree, and both seats may do it.
+
 ## Readiness review
 
 Baselines on `4a270fcf4` on 2026-11-27: `npm run verify` exit 0 (526, 443, 0, 83); the oracle 2 of 4 red for the stated reason and 4 skipped without its flag. Claims closure: `resolveSavedPreset` has one caller (`renderSimView`); `presetHref` and the presets library build links only for personal and trial presets and are untouched; `mount.ts` passes `presetId` for both the standalone and the site-embedded view, so the embedded `/labs/run#/<slug>?preset=<id>` page gets the same parameters without the status line. How a spec reads applied parameters: every parameter control carries `data-param-key` (`src/app/controls.ts`), and its value is the applied value (`exactSliderStep` keeps off-step preset values such as Mitosis's `F` 0.0367 exact), the same hook card 157's and card 150's oracles use.

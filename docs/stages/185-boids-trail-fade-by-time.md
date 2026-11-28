@@ -104,6 +104,8 @@ Write `state/envelopes/185-boids-trail-fade-by-time.json` with `stage_id`, `stat
 
 None. No browser is needed by either seat.
 
+Running this card's acceptance commands writes git-ignored build and evidence output (`.test-build/`, `dist/`, `test-results/` and `state/uat/185-boids-trail-fade-by-time/`); that is expected, is not a change to the tree, and both seats may do it.
+
 ## Readiness review
 
 Baselines on `4a270fcf4` on 2026-11-27: `npm run verify` exit 0 (526 tests, 443 pass, 0 fail, 83 skipped before the oracle; 534, 443, 0, 91 with it); the oracle red as stated, all skipped without its flag. Claims closure: `trailFadeFor` has two call sites, both in `src/app/webglRenderer.ts`; `RendererBackendFrame` is built by `src/app/renderer.ts`, `src/app/thumbnail.ts` and in-page code in `e2e/smoke.spec.ts` and `e2e/sandpile-palettes.spec.ts`, which is why the new field is optional and those files are not claimed. `src/app/canvasRenderer.ts` has its own fade expression and is left alone.
