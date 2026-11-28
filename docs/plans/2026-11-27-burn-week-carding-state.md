@@ -1,6 +1,6 @@
 # Burn week carding state (run starts Monday 30 November 2026, 00:30)
 
-**Status (2026-11-28, midday):** 14 cards are review-complete on `dev` (170 to 172, 174, 176, 181, 183 to 185, 187 to 191). Eleven more are committed on lane branches and being finished by fresh drafters: 173 (done, waiting to integrate), 177 and 179 (cold read being folded in), 175, 178 and 180 (cold read running), 192 (done), 193 to 195 (drafted, proofs outstanding), 196 and 197 (cold read folded in, proofs outstanding). 181 is getting one follow-up fix. Not yet written: 182, 186 and 198's card text. Nothing is queued and no cap has been changed.
+**Status (2026-11-28, afternoon):** all 29 cards (170 to 198) are review-complete on `dev` at `34e3cd256`: cold-read, re-frozen, lint and digest clean, `npm run verify` green on the integrated tree. Nothing is queued and no cap has been changed. The run sheet for the orchestrator, the decisions taken for the operator and five open questions are in `HANDOFF.md`.
 
 This file is the place to resume from. Replace the Status line; do not stack new ones. The first carding chat (Claude Fable 5.2, `promo-card-build-clf 27-11`, opened in promo-flow) ended at a provider cap at 02:51 on 2026-11-28 and the machine then rebooted, which destroyed its scratch folder: the lane worktrees, the uncommitted edits in them, three cold reads and every throwaway reference. A second chat, opened in this repo, rebuilt the lost drafts from the drafters' transcripts, committed them, and carries on from here. Its drafters cannot be continued by message from another chat; a fresh chat works from this file.
 
@@ -23,32 +23,32 @@ State key: DONE = on `dev`, cold-read folded in, lint and digest clean. DRAFTED 
 | 170-metrics-chart | Live chart for the v1.4.0 metrics hook; Ising adopts it | none | Fable / Astra | DONE | `dev` |
 | 171-self-sorting-cells-kernel | Sorting kernel after Zhang, Goldstein and Levin | none | Opus / Sol | DONE | `dev` |
 | 172-capture-script | Slug and preset in, MP4 and GIF out | none | Opus / Sol | DONE | `dev` |
-| 173-weights-as-tissue-kernel | Trainable network kernel | none | Fable / Sol | DRAFTED, cold read folded in, not yet integrated | `carding/w` |
+| 173-weights-as-tissue-kernel | Trainable network kernel | none | Fable / Sol | DONE | `dev` |
 | 174-self-sorting-cells-exhibit | Registration, views, presets, essay | 171 | Fable / Astra | DONE | `dev` |
-| 175-nca-cpu-kernel | NCA CPU kernel with the spike's weights | none | Opus / Sol | DRAFTED, cold read running | `carding/n` |
+| 175-nca-cpu-kernel | NCA CPU kernel with the spike's weights | none | Opus / Sol | DONE | `dev` |
 | 176-naming-game-harness | Harness on local Ollama models, recorded runs | none | Opus / Sol | DONE | `dev` |
-| 177-weights-as-tissue-exhibit | Registration, targets, presets, essay | 173 | Fable / Astra | DRAFTED, cold read (`coldread/w-177-179.md`) being folded in | `carding/w` |
-| 178-nca-training-pipeline | Reproducible PyTorch training and export | none | Opus / Sol | DRAFTED, cold read running | `carding/n` |
-| 179-network-merging | Merging sim on 173's network module | 173 | Fable / Astra | DRAFTED, cold read being folded in | `carding/w` |
-| 180-nca-exhibit | Registration, wipe brush presets, essay | 175 | Fable / Astra | DRAFTED, cold read running | `carding/n` |
-| 181-naming-game-exhibit | Replay sim | 176 | Fable / Astra | DONE on `dev`; one follow-up in hand (pixel checks must hide the About popover and the chart) | `dev`, fix on `carding/l` |
-| 182-nca-gpu-runtime | WebGL2 NCA engine, CPU kernel as fallback | 175 | Fable / Astra | not started | `carding/n` |
+| 177-weights-as-tissue-exhibit | Registration, targets, presets, essay | 173 | Fable / Astra | DONE | `dev` |
+| 178-nca-training-pipeline | Reproducible PyTorch training and export | none | Opus / Sol | DONE | `dev` |
+| 179-network-merging | Merging sim on 173's network module | 173 | Fable / Astra | DONE | `dev` |
+| 180-nca-exhibit | Registration, wipe brush presets, essay | 175 | Fable / Astra | DONE | `dev` |
+| 181-naming-game-exhibit | Replay sim | 176 | Fable / Astra | DONE | `dev` |
+| 182-nca-gpu-runtime | WebGL2 NCA engine, CPU kernel as fallback | 175 | Fable / Astra | DONE | `dev` |
 | 183-builtin-presets-deep-link | A built-in preset id resolves in the deep link | none | Opus / Sol | DONE | `dev` |
 | 184-em-dash-sweep | No em dash in essays, catalogue or About text | none | Sonnet / Sol | DONE | `dev` |
 | 185-boids-trail-fade-by-time | Trail fade follows elapsed time | none | Opus / Sol | DONE | `dev` |
-| 186-nca-more-targets | AW mark weights and presets | 178, 180 | Opus / Astra | not started | `carding/n` |
+| 186-nca-more-targets | AW mark weights and presets | 178, 180 | Opus / Astra | DONE | `dev` |
 | 187-naming-game-group-sizes | More recorded runs | 176 | Opus / Sol | DONE | `dev` |
 | 188-webgl-engine-registry | Three GPU field engines behind one table | none | Opus / Sol | DONE | `dev` |
 | 189-lab-docs-currency | Docs name the registered sims | none | Sonnet / Sol | DONE | `dev` |
 | 190-thumbnail-single-slug | `generate-thumbnails.mjs --only <slug>` | none | Opus / Sol | DONE | `dev` |
 | 191-smoke-serves-its-own-tree | Smoke starts its own server, never another tree's | none | Opus / Sol | DONE | `dev` |
-| 192-fractal-view-hook | Fractal viewers expose view, setter and settled signal to tests | none | see card | DRAFTED and proven, no cold read yet | `carding/mb` |
-| 193-fractal-sharper-detail | 16 samples a pixel, anti-aliased | 192 | Opus / Astra | DRAFTED, proofs and truth fixture outstanding | `carding/mb` |
-| 194-fractal-smooth-navigation | Re-projected, eased gestures and tablet pinch | 192 | Fable / Astra | DRAFTED, proofs outstanding | `carding/mb` |
-| 195-mandelbrot-deep-zoom | Zoom to 1e30 by perturbation | 192 | Fable / Sol | DRAFTED, proofs outstanding | `carding/mb` |
-| 198-fractal-lit-colouring | A lit colour mode (Frax's look) | 192 | drafter decides | frozen test committed, card not written | `carding/mb` |
-| 196-boids-gpu-tablet-phone | Boids GPU engine on tablet and phone tiers | none | Opus / Astra or Sol | DRAFTED, cold read (no blockers) folded in, proofs outstanding | `carding/boids` |
-| 197-boids-tablet-desktop-grid | Tablet opens with the desktop look | drafter decides | Opus / Astra | DRAFTED, cold read (no blockers) folded in, proofs outstanding | `carding/boids` |
+| 192-fractal-view-hook | Fractal viewers expose view, setter and settled signal to tests | none | Opus / Sol | DONE | `dev` |
+| 193-fractal-sharper-detail | 16 samples a pixel, anti-aliased | 192 | Opus / Astra | DONE | `dev` |
+| 194-fractal-smooth-navigation | Re-projected, eased gestures and tablet pinch | 192 | Fable / Astra | DONE | `dev` |
+| 195-mandelbrot-deep-zoom | Zoom to 1e30 by perturbation | 192 | Fable / Sol | DONE | `dev` |
+| 198-fractal-lit-colouring | A lit colour mode (Frax's look) | 192 | Fable / Astra | DONE | `dev` |
+| 196-boids-gpu-tablet-phone | Boids GPU engine on tablet and phone tiers | none | Opus / Astra | DONE | `dev` |
+| 197-boids-tablet-desktop-grid | Tablet opens with the desktop look | 196 | Opus / Astra | DONE | `dev` |
 | promo-flow 84-pending-lab-cards | Lab cards written ahead of a release | none | Opus / Sol | DONE, on promo-flow `dev` at `8404282b`, pushed | promo-flow |
 
 Another chat owns promo-flow cards 81 to 83 (see `.scratch/burn-week/spec.md` in the `promo-flow-burn-week` worktree).
@@ -75,13 +75,9 @@ Another chat owns promo-flow cards 81 to 83 (see `.scratch/burn-week/spec.md` in
 - `--worktree` as the gate criterion: it exits 2 when only untracked files were added; use `--verify-card`.
 - Telling a worker to run the full thumbnail generator: it does not finish in one command on this machine.
 
-## Queue order (draft, for the repo orchestrator; serial dispatch throughout)
+## Queue order
 
-191, 190, 170, 171, 173, 175, 172, 174, 176, 177, 178, 179, 180, 188, 182, 181, then the Mandelbrot arc and 196, 197, then 183, 185, 184, 186, 187, and 189 last.
-
-Why: 191 protects how later cards are checked; 190 goes ahead of every exhibit (they use `--only`); 188 goes before 182 so the NCA engine is one table entry; 189 goes last or it is stale again. A failed card blocks only the cards that name it under `Depends on`. Cards 176 and 187 allow 300 and 240 minutes of worker time (local model runs), so place them where a slow stretch costs least. If the Fable weekly window refuses a Fable-seated card the whole queue stalls: re-seat that worker to Opus 5.5 at high.
-
-Before queueing: reset this repo's stale budget counters (`state/budget.json` read 123M of a 150M cap on 2026-11-27 with an empty queue), set the caps the operator wants, and confirm card 194 in the Autometta repo landed before using `Dispatch: pipeline` anywhere (every card here is written serial, with claims recorded so pairing is a metadata edit).
+Superseded by the run sheet in `HANDOFF.md` (2026-11-28), which adds the Mandelbrot arc and the Boids cards and moves 184 after every essay.
 
 ## Decisions taken for the operator, each reversible
 
@@ -95,6 +91,6 @@ Before queueing: reset this repo's stale budget counters (`state/budget.json` re
 
 ## Next steps
 
-1. Integrate each lane as its drafter hands back: `state/carding-2026-11-27/integrate.sh carding/<lane>`, then lint and `scripts/check-contract-test-gate.sh --verify-card <card>` on `../emergence-lab-carding/el-int`, `npm run verify` there, fast-forward `dev`, push. For 181's fix use `FOLLOWUP=1`.
-2. Cold-read every card that has not had one (192 to 195 and 198; 182 and 186 once written), fold the findings in, integrate.
-3. Update `HANDOFF.md` with the run sheet for the orchestrator, then remove the lane worktrees and `carding/*` branches.
+1. The repo orchestrator queues from the run sheet in `HANDOFF.md` after resetting the stale budget counters and setting the caps.
+2. The operator answers the five open questions there; any that re-opens a card goes back through its lane (`../emergence-lab-carding/el-<lane>`), a cold read and `integrate.sh` with `FOLLOWUP=1`.
+3. Once the queue is loaded, remove the lane worktrees and the local `carding/*` branches.
