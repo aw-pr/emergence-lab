@@ -9,6 +9,8 @@
 - **Verifier change:** GPT-6.2 Sol to GPT-6.1 Sol on the operator's fleet decision of 30 November 2026.
 - **Base branch:** dev
 - **Run branch:** autometta/178-nca-training-pipeline
+- **Requires GUI:** true
+- **Requires network:** true
 - **Worker effort:** high
 - **Verifier effort:** high
 - **Verifier panel:** false
