@@ -11,8 +11,8 @@
 - **Worker effort:** high
 - **Verifier effort:** high
 - **Verifier panel:** false
-- **Recovery attempts:** 5
-- **Recovery attempt:** 2
+- **Recovery attempts:** 8
+- **Recovery attempt:** 3
 - **Path claims:** src/sims/self-sorting-cells/kernel.ts, src/sims/self-sorting-cells/kernel.test.cjs
 - **Dispatch:** serial
 - **Pairing rationale:** a self-contained CPU kernel written from a specification, with incremental bookkeeping (per-row sortedness, aggregation and delayed gratification kept up to date swap by swap) that is easy to get subtly wrong; Opus has written most of this repo's kernels. Sol is the cross-family coding verifier: the acceptance is a frozen Node oracle plus a line-by-line reading of the rules against the code, with no look to judge, so the frontier visual seat is not needed.
@@ -204,3 +204,5 @@ Neither role needs a browser or the network; everything runs in Node. Running th
 ## Recovery log
 
 - **Attempt 1:** dispatched 2026-11-30T01:06:54Z on base `5b0591319`. Worker pass, verifier FAIL on criterion 5 only (GPT-6.2 Sol): `applyImpulse(1e200, 1e200, 1.1e200, 1)` on a 2 by 2 grid broke all four cells. Preserved at `bf6ef8e3f` on `wip/171-self-sorting-cells-kernel-attempt-1`. Diagnosis: implementation defect; the squared distances overflow to Infinity, so the rejection never fires. Repair: orchestrator child commit `a9706ea11` on `repair/171-self-sorting-cells-kernel-attempt-2` (compare `Math.hypot` with the radius; one regression test), run-level limit of three attempts in force. Next: attempt 2, verifier reassessment of `a9706ea11`.
+- **Attempt 2:** orchestrator repair `a9706ea11`, reassessed 2026-11-30T01:24:41Z. Verifier FAIL on criterion 5 (GPT-6.2 Sol), two points: the `Math.hypot` comparison rounds an exact inclusive edge outward (`applyImpulse(2.6875, 8, 7.8125, 1)` on 10 by 10 leaves cell (0.5, 0.5) active), a regression the repair introduced; and zero-length placeholder arrays are created at construction and in `destroy`, against "Buffers are allocated in `init` only". Verdict kept at `state/uat/171-self-sorting-cells-kernel/verdict-attempt-2-FAIL.json`. Next: attempt 3.
+- **Attempt 3:** operator instruction, 2026-11-30: "Fix manually up yo 8 attempts and verify." (allowance raised from the run's 3 to 8 on that instruction). Orchestrator repair `2088fc1a7`, child of `a9706ea11`: squares decide the edge and `Math.hypot` only when a square overflows; one shared zero-length view per type before `init` and after `destroy`; two regression tests. Awaiting independent verification.
