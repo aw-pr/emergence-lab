@@ -15,7 +15,8 @@
 - **Recovery attempts:** 5
 - **Recovery attempt:** 1
 - **Depends on:** 176-naming-game-harness
-- **Dispatch:** serial
+- **Dispatch:** stacked
+- **Path claims:** src/sims/naming-game/kernel.ts, src/sims/naming-game/kernel.test.cjs, src/app/registry.ts, src/app/about.ts, src/app/presets.ts, src/app/renderModes.ts, src/app/colormap.ts, src/app/qualityProfiles.ts, tsconfig.test.json, docs/audits/2026-09-12-param-groups-before.json, e2e/smoke.spec.ts, essays/naming-game.md, public/thumbnails/naming-game.png, scripts/generate-thumbnails.mjs
 - **Pairing rationale:** a new exhibit end to end (kernel, visual design of a categorical block grid, registration across shared app files, an essay that must state the science exactly) is high-complexity UI work, so the frontier Fable tier writes it. The verifier must judge a look pack against a Visual goal as well as run a Playwright contract, which is a look to judge: the frontier Codex tier, Astra, with a browser through Requires GUI.
 - **Open decisions:** none
 - **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in.
