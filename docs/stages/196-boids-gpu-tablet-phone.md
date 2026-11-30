@@ -5,7 +5,8 @@
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
-- **Verifier:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
+- **Verifier comparison:** Verifier set by the operator's comparison of 30 November 2026 (P-20261130-4abc), arm 6.1-sol
 - **Base branch:** dev
 - **Run branch:** autometta/196-boids-gpu-tablet-phone
 - **Worker effort:** high

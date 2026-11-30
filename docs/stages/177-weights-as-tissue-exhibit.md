@@ -6,6 +6,7 @@
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Worker:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Verifier:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier comparison:** Verifier set by the operator's comparison of 30 November 2026 (P-20261130-4abc), arm astra
 - **Base branch:** dev
 - **Run branch:** autometta/177-weights-as-tissue-exhibit
 - **Worker effort:** high
