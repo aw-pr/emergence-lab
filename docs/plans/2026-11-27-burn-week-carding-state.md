@@ -1,8 +1,24 @@
 # Burn week carding state
 
-**Status (2026-11-28, evening):** all 32 cards (170 to 201) are review-complete on `dev` at `3dc9cb8aa`: cold-read, re-frozen, lint and digest clean, `npm run verify` green on the integrated tree. 199 (wheel anchor), 200 (cut-trained default) and 201 (sticky zoom) were added from the operator's answers on 2026-11-28. Nothing is queued and no cap has been changed. The run sheet for the orchestrator, the decisions taken for the operator and his answers are in `HANDOFF.md`.
+**Status (2026-11-30):** The operator approved the new seats and order for all 30 pending cards. Cards 191 and 190 have landed. The queue is paused pending a separate start instruction after the Autometta queue finishes.
 
 This file is the place to resume from. Replace the Status line; do not stack new ones. The first carding chat (Claude Fable 5.2, `promo-card-build-clf 27-11`, opened in promo-flow) ended at a provider cap at 02:51 on 2026-11-28 and the machine then rebooted, which destroyed its scratch folder: the lane worktrees, the uncommitted edits in them, three cold reads and every throwaway reference. A second chat, opened in this repo, rebuilt the lost drafts from the drafters' transcripts, committed them, and carries on from here. Its drafters cannot be continued by message from another chat; a fresh chat works from this file.
+
+## Approved running order (2026-11-30)
+
+| Positions | Stage numbers |
+| --- | --- |
+| 1–10 | 170, 188, 175, 180, 182, 199, 192, 194, 195, 193 |
+| 11–20 | 198, 201, 196, 197, 171, 174, 173, 179, 177, 176 |
+| 21–30 | 181, 178, 186, 200, 185, 183, 172, 187, 184, 189 |
+
+The five stacked starts are 171 → 174, 173 → 179, 175 → 180, 176 → 181 and 196 → 197. Each child can start work during its head's verification. The head must land before the child is verified or landed. All other starts are serial. Card 182 waits for both the CPU kernel (175) and the exhibit (180). All five children of the fractal view hook share files with 192. The punctuation and documentation sweeps run last.
+
+Twenty workers use GPT-6.2 Astra, seven use GPT-6.2 Sol and three use GPT-6.1 Sol (184, 187 and 189). Fifteen cards verify on Claude Fable 5.2 and fifteen on Claude Opus 5.5. Only the workers for 182, 194 and 195 use xhigh. All other seats use high. Each stage card records its pairing and rationale.
+
+On this base, all 30 frozen suites reached their expected red state and all three batches received a Claude cold read. All 30 approved cards passed strict lint and the digest check. Their numbered criteria, frozen tests, recovery counters and allowances match the review base (`34446d98f`). Cards 170 and 171 resume at attempt 4 of 8. Card 170's approved plot and readings threshold is 520 px of stage height. The private readiness receipt is `state/uat/2026-11-30-reseat/readiness.json`.
+
+One upcoming attempt per pending stage is estimated at 146M Codex and 109M Claude tokens including cache reads. Five average repair rounds would add about 42M tokens. The timing estimate is 15–21 active hours before provider waits or retries. Provider windows govern timing under the existing mandate.
 
 ## What the operator asked for and decided (2026-11-27)
 
