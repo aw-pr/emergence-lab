@@ -222,7 +222,17 @@ Three verifiers read criterion 5's brush and allocation rules three ways. Asked 
 
 The implementation exists; do not rewrite it. Every deliverable of this card, with both repairs, is committed at `45393c0eb81c65609e3bfdda30394a645191b42b` on the local branch `repair/171-self-sorting-cells-kernel-attempt-2`.
 
-1. Restore it into your worktree: `git checkout 45393c0eb81c65609e3bfdda30394a645191b42b -- src/sims/self-sorting-cells/kernel.ts src/sims/self-sorting-cells/kernel.test.cjs`, then `git reset -q` so the two files are left as untracked additions, as a first attempt would leave them. The frozen `kernel.contract.test.cjs` is already in your tree; do not touch it.
+1. Restore the two files from the pinned repair and verify the contents from the worktree root.
+
+   ```sh
+   repair_commit=45393c0eb81c65609e3bfdda30394a645191b42b
+   for file in src/sims/self-sorting-cells/kernel.ts src/sims/self-sorting-cells/kernel.test.cjs; do
+     git show "$repair_commit:$file" > "$file" || exit 1
+     test "$(git hash-object "$file")" = "$(git rev-parse "$repair_commit:$file")" || exit 1
+   done
+   ```
+
+   Both files should show as untracked additions. The frozen oracle is already in the worktree.
 2. Read the Amendment and the Recovery log above and confirm in your own run: `init(10, 10, {}); applyImpulse(2.6875, 8, 7.8125, 1)` breaks cell 0; `init(2, 2, {})` then each of `applyImpulse(1e200, 1e200, 1.1e200, 1)`, `applyImpulse(-1e200, 0.5, 1e200, 1)` and `applyImpulse(-1e16, 0.5, 1e16, 1)` breaks none; `applyImpulse(-1e9, 0.5, 1e9, 1)` on 2 by 2 breaks none and `applyImpulse(1, 1, 1e9, 1)` breaks all four.
 3. Run acceptance criteria 1 to 4 and 6 once each and report the commands and exits in the envelope. Change the implementation only if one of them fails or you find the brush rule or the allocation rule as amended (no grid-sized buffer outside `init`; `step`, `readState`, `readMetrics`, `isComplete` and `applyImpulse` allocate nothing) still broken, and say exactly what you changed.
 
