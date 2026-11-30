@@ -14,7 +14,7 @@
 - **Verifier panel:** false
 - **Recovery attempts:** 5
 - **Recovery attempt:** 1
-- **Depends on:** 175-nca-cpu-kernel
+- **Depends on:** 175-nca-cpu-kernel, 180-nca-exhibit
 - **Dispatch:** serial
 - **Pairing rationale:** a new GPU-resident engine in the WebGL2 backend: sixteen float channels across several render targets, a two-pass update with an alive mask before and after, a 6,144-weight network read from a texture in every fragment, a hashed random fire draw, a live re-initialisation rule, a failure fallback and two possible wirings depending on whether card 188 has landed. That is high-complexity graphics work where the frontier tier lands in fewer attempts, so Fable works it. Astra verifies because the deciding question beyond the numbers is visual (does the GPU picture read as the same crisp planarian as the CPU picture, with no speckle, seams, shift or mirror), which needs the frontier visual seat in the other family; the numeric half is a frozen headless Playwright oracle it runs.
 - **Open decisions:** none
