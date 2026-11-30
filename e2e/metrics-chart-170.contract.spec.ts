@@ -41,9 +41,9 @@ function hist(s: S) {
 }
 function line(s: S, key: string) {
   return chart(s).locator(`[data-metric-line="${key}"]`).evaluate((el) => {
-    const g = el as unknown as SVGGeometryElement, len = g.getTotalLength(), m = g.getScreenCTM()!, b = g.getBBox();
+    const g = el as unknown as SVGGeometryElement, len = g.getTotalLength(), m = g.getScreenCTM()!, b = g.getBBox(), s = g.ownerSVGElement!.getBoundingClientRect();
     const at = (l: number) => { const p = g.getPointAtLength(l); return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f }; };
-    return { len, first: at(0), last: at(len), top: b.x * m.b + b.y * m.d + m.f, height: b.height * m.d };
+    return { len, first: at(0), last: at(len), top: b.x * m.b + b.y * m.d + m.f, height: b.height * m.d, plotTop: s.top, plotHeight: s.height };
   });
 }
 async function clear(s: S, c: Box, what: string) {
@@ -166,7 +166,7 @@ contract("170 Ising kernel metrics", async ({ page }) => {
     return { ...out, sampled: await hex(stepped(true).readState()), downRead, afterImpulse: read(down) };
   }) as Record<string, number[] | string | null>;
   expect(r.plain, "stepping unchanged").toBe(ISING_GOLDEN);
-  expect(JSON.parse(JSON.stringify(r.schema))).toEqual([{ key: "magnetisation", label: "Magnetisation", range: [-1, 1] }, { key: "energy", label: "Energy per spin" }]);
+  expect(JSON.parse(JSON.stringify(r.schema))).toEqual([{ key: "magnetisation", label: "Magnetisation" }, { key: "energy", label: "Energy per spin" }]);
   expect(r.sampled, "sampled").toBe(ISING_GOLDEN);
   expect(r.downRead).toEqual([-1, -2]);
   expect(r.afterImpulse, "after applyImpulse").toEqual([1, -2]);
@@ -195,11 +195,13 @@ contract("170 values, sampling, whole run, reset", async ({ page }) => {
   const down = await known(page, "down", ["-1.00", "-2.50"]);
   expect(new Set(down.h.data[0]), "all-down magnetisation").toEqual(new Set([-1]));
   expect(new Set(down.h.data[1]), "all-down energy").toEqual(new Set([-2.5]));
-  const top = up.m.top, extent = down.m.top - top, left = up.m.first.x, right = up.m.last.x;
+  const top = up.m.plotTop, extent = up.m.plotHeight, left = up.m.first.x, right = up.m.last.x;
   expect(extent >= 60 && right - left >= 240, `plot ${right - left}x${extent}`).toBe(true);
   for (const k of [up, down]) {
-    for (const l of [k.m, k.e]) expect(l.height, "flat line").toBeLessThan(1);
-    expect(Math.abs(k.e.first.y - (top + extent / 2)), "mid-height").toBeLessThanOrEqual(0.1 * extent);
+    for (const l of [k.m, k.e]) {
+      expect(l.height, "flat line").toBeLessThan(1);
+      expect(Math.abs(l.first.y - (top + extent / 2)), "mid-height").toBeLessThanOrEqual(0.1 * extent);
+    }
   }
 
   await run(page, null);
@@ -211,8 +213,9 @@ contract("170 values, sampling, whole run, reset", async ({ page }) => {
   expect(n2 <= CAPACITY && h2.stride >= 2 && h2.times[0] === 0, `${n2}, ${h2.stride}, ${h2.times[0]}`).toBe(true);
   expect(Math.abs(m2.first.x - left) <= 1.5 && Math.abs(m2.last.x - right) <= 1.5, "spans").toBe(true);
   expect(Math.max(...h2.data[1]) - Math.min(...h2.data[1]) >= 0.3 && e2.height >= 0.8 * extent, "energy").toBe(true);
-  const mLast = h2.data[0][n2 - 1];
-  expect(Math.abs(m2.last.y - (top + ((1 - mLast) / 2) * extent)), "newest point").toBeLessThanOrEqual(1.5 + 0.02 * extent);
+  const mLast = h2.data[0][n2 - 1], mLo = Math.min(...h2.data[0]), mHi = Math.max(...h2.data[0]);
+  expect(mHi > mLo && m2.height >= 0.8 * extent, "magnetisation fills the plot").toBe(true);
+  expect(Math.abs(m2.last.y - (m2.top + ((mHi - mLast) / (mHi - mLo)) * m2.height)), "newest point").toBeLessThanOrEqual(1.5 + 0.02 * extent);
   await btn(page, "Reset").click();
   await page.waitForTimeout(300);
   expect((await hist(page)).data.map((d) => d.length), "reset clears").toEqual([0, 0]);
