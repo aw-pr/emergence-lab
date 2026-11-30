@@ -4,8 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Verifier:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Base branch:** dev
 - **Run branch:** autometta/180-nca-exhibit
 - **Worker effort:** high
@@ -17,9 +17,9 @@
 - **Depends on:** 175-nca-cpu-kernel
 - **Dispatch:** stacked
 - **Path claims:** src/app/registry.ts, src/app/about.ts, src/app/presets.ts, src/app/colormap.ts, src/app/renderModes.ts, src/app/qualityProfiles.ts, src/app/thumbnail.ts, scripts/generate-thumbnails.mjs, docs/audits/2026-09-12-param-groups-before.json, e2e/smoke.spec.ts, essays/neural-cellular-automaton.md, public/thumbnails/neural-cellular-automaton.png
-- **Pairing rationale:** UI and presentation work across a dozen shared app files plus writing from a paper (essay and About text), where the worker must also judge a look and capture a look pack: frontier work for Fable. Astra verifies because the deciding question is visual (does a living organism grow, read crisply on the dark page, lose what the brush crosses and grow it back), which needs the frontier visual seat in the other family; the numeric half is a frozen Playwright contract it runs headless.
+- **Pairing rationale:** Astra registers the CPU exhibit. Fable judges growth, damage and orientation. It only reads 175's kernel.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 
 ## Surfacing concern
 
@@ -128,7 +128,7 @@ Any change to `src/sims/neural-cellular-automaton/**` (cards 175, 178 and 186); 
 
 - **Worker wall-clock:** 120 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 16M tokens an attempt (Fable worker and Astra verifier, about 3M for the verifier, cache-inclusive, from this repo's cost log); five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.9M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

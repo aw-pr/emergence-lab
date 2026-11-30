@@ -4,8 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Verifier:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Base branch:** dev
 - **Run branch:** autometta/170-metrics-chart
 - **Worker effort:** high
@@ -16,9 +16,9 @@
 - **Recovery attempt:** 4
 - **Path claims:** src/app/types.ts, src/app/metricsHistory.ts, src/app/metricsHistory.test.cjs, src/app/metricsChart.ts, src/app/renderer.ts, src/app/simView.ts, src/app/styles.css, src/sims/ising-model/kernel.ts, src/sims/ising-model/kernel.test.cjs, tsconfig.test.json
 - **Dispatch:** serial
-- **Pairing rationale:** new UI in the lab chrome that has to sit well in four layouts (standalone, embedded in a shadow root, phone, immersive) beside a renderer seam and a kernel change, so the frontier Claude tier works it: the judgement is in placement and look, not in volume of code. The verifier is the frontier Codex tier because the card is visual: besides running the frozen Playwright contract it must open the look pack and judge it against the Visual goal, which is a look to judge, not a number to read.
+- **Pairing rationale:** Astra restores the chart repair. Fable judges the named panel sizes, strokes and PNGs.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in. Claude Fable 5.2 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (coordinator, 2026-11-28, contract rule):** `docs/INTERFACE.md` v1.4.0 decision 9, "Live parameters may survive init": the chart's history survives a re-initialisation in which every changed parameter is live (`live: true` on its descriptor) and the grid is unchanged, and is cleared on every other one. No Ising parameter becomes live.
 - **Decided (operator, through the coordinator, 2026-11-27):** the chart shows the whole run since the last init, never a scrolling window, because the demos this hook exists for are judged by the shape of the whole curve; a bounded history merges adjacent pairs when full (deliverable 2). The opening rule (`featured`) is frozen in the oracle. A frame stepped by a GPU engine takes no sample (decision (c) below), confirmed.
 - **Decided (orchestrator, 2026-11-27, for the operator to revisit):** (b) it sits at the stage's bottom left, directly above the colour legend, because on desktop the About panel opens over the right side of the stage on every view and would bury a chart there; (c) frames stepped by a GPU engine (`directStepHandled` in `Renderer.tick`) take no sample, because the CPU kernel's state is stale then; (d) whether the chart is expanded is not remembered: every view opens by the `featured` rule; (e) the chart shows in immersive mode and on phones, like the legend. Each is written into the sections below as fixed.
@@ -129,7 +129,7 @@ Any other kernel's metrics (cards 171, 173, 175 and 179 add theirs and do not de
 
 - **Worker wall-clock:** 120 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 16M tokens an attempt (Fable worker and Astra verifier, from this repo's cost log), five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.9M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Risks
 

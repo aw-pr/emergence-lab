@@ -4,9 +4,8 @@
 
 - **Authored:** 2026-11-28
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
-- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
-- **Verifier change:** GPT-6.2 Sol to GPT-6.1 Sol on the operator's fleet decision of 30 November 2026.
+- **Worker:** GPT-6.2 Sol <gpt-6-2-sol@local>
+- **Verifier:** Claude Opus 5.5 <claude-opus-5-5@local>
 - **Base branch:** dev
 - **Run branch:** autometta/200-nca-cut-trained-default
 - **Worker effort:** high
@@ -16,9 +15,9 @@
 - **Recovery attempt:** 1
 - **Depends on:** 186-nca-more-targets
 - **Dispatch:** serial
-- **Pairing rationale:** mechanical work decided by a frozen measurement: run the comparison, change one default (and the copy that names it) or change nothing, and record the readings. Opus does that reliably. Sol verifies across families: acceptance is a frozen Node oracle plus a short reading. There is nothing to judge by eye, because both weight sets grow the same planarian (each meets MSE under 1e-4 against it at update 300) and the thumbnail is not regenerated.
+- **Pairing rationale:** Sol evaluates the seeded promotion rule. Opus checks the numbers and whether the resulting change or empty diff follows.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 
 ## Surfacing concern
 
@@ -142,7 +141,7 @@ Retraining, mirroring or editing any weight set, export, candidate or the genera
 
 - **Worker wall-clock:** 90 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 10M tokens an attempt (Opus worker median 7.3M, largest 14.1M, and Sol verifier median 2.6M, cache-inclusive, from this repo's cost log); five attempts at most.
+- **Spend basis:** One attempt is estimated at 3.6M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

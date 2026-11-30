@@ -4,8 +4,8 @@
 
 - **Authored:** 2026-11-28
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
-- **Verifier:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Base branch:** dev
 - **Run branch:** autometta/201-fractal-sticky-zoom
 - **Worker effort:** high
@@ -16,9 +16,9 @@
 - **Recovery attempt:** 1
 - **Depends on:** 192-fractal-view-hook
 - **Dispatch:** serial
-- **Pairing rationale:** interaction work of a known shape (an animation loop that drives the page's existing preview and commit path, a HUD toggle, a key and a set of stop conditions); a throwaway reference of about 80 lines passed the frozen oracle on today's path, so the Opus coding tier as worker. The verifier is the frontier Codex tier because a look must be judged: whether the running zoom reads as a steady, continuous dive with no stutter, blank edges or jumps when it steers or stops, which the oracle's numbers bound but cannot see. That answers card-lint's frontier-tier note.
+- **Pairing rationale:** Astra implements continuous zoom. Fable judges steering, stopping and palette motion in the named evidence.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Fable 5.2 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (operator, 2026-11-28):** describing what he likes in the Frax iPad app (described here in words only; no Frax screenshot or asset is used): "There is also a stick zoom that keeps going without action". Asked whether he wants a zoom that carries on by itself once started: "yes lets build the zoom". What he values in this arc: "its mainly the zoom capability and colour cycling that i like and the really slick zoom and reposition".
 - **Decided (orchestrator, 2026-11-28, for the operator to revisit):** he did not say how it starts or stops, so: (1) a toggle in the zoom HUD beside the existing buttons, a `<button>` with `aria-label="Keep zooming"` and `aria-pressed` reading `"true"` while it runs, and the `z` key (`z` or Shift with `z`, no other modifier, not in an editable field; a held key's repeats are ignored, so holding it toggles once) toggle it; `z` is free (today's fractal keys are `+`, `=`, `-` and `0` for the view, ArrowUp and ArrowDown for the cycle speed, Escape for the About panel and immersive view). (2) While it runs the view zooms in about the centre of the canvas at one doubling a second of elapsed time, a named constant (for example `STICKY_ZOOM_DOUBLINGS_PER_SECOND = 1`); nothing asserts the rate, the envelope reports it. (3) A drag steers: it moves the centre as a drag does today and the zoom carries on. (4) The dive ends, the toggle reading unpressed, when the visitor taps or clicks the picture without dragging, wheels, starts a pinch (Safari gesture events, or two pointers if card 194 is in the tree), presses Home (the HUD's "Reset fractal view" button or the `0` key, which are what the viewer calls Home today; a keyboard Home key does nothing in the viewer today and still does nothing), presses Escape, presses the toggle or `z` again, when the zoom ceiling is reached, when the page is hidden, or when the next frame could only be drawn on the slow CPU path (on WebGL2 today that is past a zoom of 3 / (shorter canvas side x 1e-7), 39,682.5 at 1280x756; with card 195's deep engine present, Mandelbrot runs on to its deep ceiling). It stops at the last view it could draw on the GPU. Escape stops it whatever else Escape does; it neither claims nor blocks the event; an Escape the browser consumes to leave native fullscreen never reaches the page and is not a required stop. Where the toggle cannot zoom at all (the canvas-2D backend, or a view already past the GPU limit) it stays in the HUD and a press ends at once: it reads unpressed and nothing moves. (5) What follows the end depends on the cause. After the toggle, `z`, Escape, a click, the ceiling, the GPU limit or a hidden page, the view stays exactly where the dive stopped and commits as a gesture's end does today (stored values, as the HUD and gestures store them, and a full-quality frame). After Home, a wheel notch or a pinch, the dive ends and that input then does what it does today: Home restores the factory view; the wheel or pinch zooms from where the dive stopped. (6) Palette cycling keeps running while it zooms. (7) Under `prefers-reduced-motion: reduce` the toggle is still offered, because the motion is started, steered and stopped by the visitor; the repo turns off only motion nobody asked for (the logistic-Mandelbrot orbit's auto-rotation, `src/app/renderer.ts`), and card 194 lands its glides at once, which is a different thing from a zoom the visitor explicitly runs.
 
@@ -104,7 +104,7 @@ Zooming out by itself; a speed control; starting by long-press, flick or any ges
 
 - **Worker wall-clock:** 120 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 13M tokens an attempt (Opus worker median 7.3M, largest 14.1M; Astra verifier about 3M; cache-inclusive, from this repo's cost log); five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.9M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

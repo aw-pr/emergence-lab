@@ -4,9 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
-- **Verifier change:** GPT-6.2 Sol to GPT-6.1 Sol on the operator's fleet decision of 30 November 2026.
+- **Worker:** GPT-6.2 Sol <gpt-6-2-sol@local>
+- **Verifier:** Claude Opus 5.5 <claude-opus-5-5@local>
 - **Base branch:** dev
 - **Run branch:** autometta/173-weights-as-tissue-kernel
 - **Worker effort:** high
@@ -16,9 +15,9 @@
 - **Recovery attempt:** 1
 - **Path claims:** src/sims/weights-as-tissue/kernel.ts, src/sims/weights-as-tissue/network.ts, src/sims/weights-as-tissue/targets.ts, src/sims/weights-as-tissue/kernel.test.cjs, scripts/build-weights-targets.mjs
 - **Dispatch:** serial
-- **Pairing rationale:** Fable as worker because this is high-complexity numerical work with no precedent in the repo: a hand-written trainer (forward, backward, Adam) that must stay allocation-free and deterministic inside `step()`, a composite grid layout that must work at every grid size, and a module stage 179 builds on, so its API has to be right first time. Sol as verifier because acceptance is entirely Node: a frozen unit contract, determinism and byte-identity checks and a code read of the hot path; there is no look to judge in this card (stage 177 owns the look).
+- **Pairing rationale:** Sol implements training and typed-array kernels. Opus checks the seeded maths, targets and allocation rules.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (orchestrator, 2026-11-27, for the operator to revisit):** (1) The learning rate, steps per frame, brush mode and training switch are live parameters under `docs/INTERFACE.md` v1.4.0 decision 9 ("Live parameters may survive init"): the renderer calls `init` on every parameter change (`updateParams` ends in `reinitGrid`, `src/app/renderer.ts`), so without it the training switch would restart training. Target and opening lesion are not live; a grid change or a new seed (every Reset) is a full reset, as decision 9 says. (2) The seed is the renderer's `seed` param, not a schema control: the renderer overwrites `seed` with `nextSeed()` on every load and Reset (`src/app/renderer.ts:64`, 806), so a control of that name would be dead. (3) The brush over the picture panel does nothing. (4) The "heavy damage" start is a structural param, `openingLesion`, applied once after 600 training steps. (5) The picture is drawn so it reads upright on the WebGL2 backend, where grid row 0 is the bottom of the screen (`pointerToCell` flips y for `webgl2` only); the canvas-2D fallback will show it upside down until a renderer card says otherwise.
 
 ## Surfacing concern
@@ -115,7 +114,7 @@ Registration of any kind (`src/app/registry.ts`, `src/app/about.ts`, `src/app/pr
 
 - **Worker wall-clock:** 150 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** a Fable worker and Astra-class verifier card is about 16M tokens an attempt from this repo's cost log; this one has a Sol verifier and a Node-only acceptance, so plan about 14M tokens an attempt, five attempts at most.
+- **Spend basis:** One attempt is estimated at 3.6M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

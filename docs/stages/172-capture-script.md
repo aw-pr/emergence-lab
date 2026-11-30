@@ -4,9 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
-- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
-- **Verifier change:** GPT-6.2 Sol to GPT-6.1 Sol on the operator's fleet decision of 30 November 2026.
+- **Worker:** GPT-6.2 Sol <gpt-6-2-sol@local>
+- **Verifier:** Claude Opus 5.5 <claude-opus-5-5@local>
 - **Base branch:** dev
 - **Run branch:** autometta/172-capture-script
 - **Worker effort:** high
@@ -17,9 +16,9 @@
 - **Recovery attempt:** 1
 - **Path claims:** scripts/capture-sim.mjs, .gitignore
 - **Dispatch:** serial
-- **Pairing rationale:** a small, well-specified Node script built on two patterns the repo already has (`scripts/capture-boids-flow.mjs` and `scripts/generate-thumbnails.mjs`), with a frozen Node test as the whole acceptance, so the mid Claude tier works it. The cross-family Codex coding tier verifies by running the frozen test and reading the script; nothing here is a look to judge. Requires GUI because the verifier's run of the test launches headless Chromium, which aborts in the Codex sandbox without it.
+- **Pairing rationale:** Sol builds the capture CLI. Frame counts, codecs, dimensions and process exits decide the verdict.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (orchestrator, 2026-11-27, for the operator to revisit):** (a) by default a capture shows the sim's canvas only (no bar, legend, pills, panel tab, hint, chart or exit control), and `--region stage` shows the stage element instead, the canvas with whatever sits on it (legend, and the metrics chart once card 170 has landed), decided by the operator through the coordinator on 2026-11-27 so a post about the sorting or weights demo can carry its curve; (b) the page runs at twice the output size (`--scale 2`) and ffmpeg downscales, so a 640x400 GIF shows the 1280x800 desktop look rather than a crowded small-window grid; (c) the simulation advances at 60 rendered frames per simulated second, the 60 Hz display a visitor sees, and `--fps` must divide 60; (d) the defaults are 6 seconds, 20 frames a second, 640x400, output in `captures/`.
 
 ## Surfacing concern
@@ -94,7 +93,7 @@ Built-in presets in deep links (card 183); any region beyond `canvas` and `stage
 
 - **Worker wall-clock:** 90 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 10M tokens an attempt (Opus worker and Sol verifier, from this repo's cost log), five attempts at most.
+- **Spend basis:** One attempt is estimated at 3.6M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Risks
 

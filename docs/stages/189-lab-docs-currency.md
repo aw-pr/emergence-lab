@@ -4,21 +4,20 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Sonnet 5.5 <claude-sonnet-5-5@local>
-- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
-- **Verifier change:** GPT-6.2 Sol to GPT-6.1 Sol on the operator's fleet decision of 30 November 2026.
+- **Worker:** GPT-6.1 Sol <gpt-6-1-sol@local>
+- **Verifier:** Claude Opus 5.5 <claude-opus-5-5@local>
 - **Base branch:** dev
 - **Run branch:** autometta/189-lab-docs-currency
-- **Worker effort:** medium
+- **Worker effort:** high
 - **Verifier effort:** high
 - **Verifier panel:** false
 - **Recovery attempts:** 5
 - **Recovery attempt:** 1
 - **Path claims:** README.md, CLAUDE.md, AGENTS.md
 - **Dispatch:** serial
-- **Pairing rationale:** a short documentation edit checked by a frozen oracle that reads the truth from the registry, so the Sonnet tier is enough as worker. The Codex coding tier verifies across families: it runs the oracle, reads the diff and judges that the new bullets are accurate one-line descriptions; no browser and no look.
+- **Pairing rationale:** Sol updates the inventory. Opus checks names, counts and contract version against the final registry.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 
 ## Surfacing concern
 
@@ -103,7 +102,7 @@ The verifier will check each of these. Failure of any one is a failure of the st
 
 - **Worker wall-clock:** 90 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** a Sonnet worker on a short documentation edit, below the repo's Opus median of 7.3M cache-inclusive tokens; the Sol verifier median is 2.6M. Plan about 8M tokens an attempt, five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.8M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

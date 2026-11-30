@@ -4,8 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
-- **Verifier:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Base branch:** dev
 - **Run branch:** autometta/197-boids-tablet-desktop-grid
 - **Worker effort:** high
@@ -17,9 +17,10 @@
 - **Depends on:** 196-boids-gpu-tablet-phone
 - **Dispatch:** stacked
 - **Path claims:** src/app/qualityProfiles.ts, src/app/simView.ts, src/app/qualityProfiles.test.cjs
-- **Pairing rationale:** an opening-default change across the quality profile and the sim view's start-up, with a persistence subtlety (a CPU-path opening value must never be stored as the user's choice), in code the Opus 5.5 family has changed before (cards 165, 168 and 169). The verifier is Astra, the frontier verification seat, because the point of the card is a look: whether the tablet frames read as the desktop's, scaled to the screen, and not as the coarse grid they replace. The acceptance itself is a frozen Playwright contract both seats run.
+- **Pairing rationale:** Astra sets tier-dependent openings. Fable judges tablet density and fallback across the named profiles.
+- **Criterion 4 judge:** Claude Fable 5.2 judges the listed frames. “Verifier (Astra)” in criterion 4 refers to the earlier verifier assignment.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Fable 5.2 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (orchestrator, 2026-11-27, for the operator to revisit after his own iPad look):** the tablet tier opens Boids on the Ultra grid, the desktop's, with 21000 boids and the glyph size unchanged (`pointSize` 4), stepped on the GPU engine; when the backend steps Boids on the CPU kernel (`?simulationRenderer=cpu`, no float render targets, an engine that fails to build) the tablet keeps today's opening, the Balanced grid and 7000 boids, so the CPU path costs what it does today. The phone and the desktop do not change. No adaptive quality. Which opening a session gets is decided once, right after the renderer is built, by whether the GPU engine took the flock at that moment: a session that reopens with a saved obstacle layout other than `none` is ineligible from the first frame and gets the CPU opening; a session that reopens with saved dropped boulders gets the GPU opening, because the saved field is restored into the kernel after that decision, and the first frame then hands that 21000-boid flock to the CPU kernel exactly as a boulder dropped mid-session does. Accepted: the desktop does the same with 28000 boids today, Clear boulders hands the flock back to the GPU, and moving the decision after the restore is not a one-line change (the restore writes into a kernel the renderer has already seeded, and the engine notices obstacles only on its next draw). "Reset to defaults" (the panel's button, which clears the stored values and returns every control to the opening defaults) returns the path's opening, 7000 on the CPU path and 21000 on the GPU path; inside a preset session it does the same, as it already returns the other opening defaults there, and the preset's own count stays until it is pressed. The transport's "Reset" re-seeds with the current values and is unchanged.
 
 ## Surfacing concern
@@ -130,7 +131,7 @@ The desktop and phone openings; the GPU engine and its gate (card 196); any fram
 
 - **Worker wall-clock:** 90 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 11M tokens an attempt (Opus worker median 7.3M from this repo's cost log, Astra verifier about 3M), five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.9M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Risks
 

@@ -4,8 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Verifier:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Base branch:** dev
 - **Run branch:** autometta/177-weights-as-tissue-exhibit
 - **Worker effort:** high
@@ -16,9 +16,9 @@
 - **Recovery attempt:** 1
 - **Depends on:** 173-weights-as-tissue-kernel
 - **Dispatch:** serial
-- **Pairing rationale:** Fable as worker because this is UI and presentation work with taste in it: how the picture and the weight panels share the screen, which colours make a weight legible, presets that tell a story, an essay and an About text in the operator's register. Astra as verifier because the stage leaves a look to judge: the verifier opens the look pack and fails the stage if a frame shows a named failure look even when every number passes, and it drives a real browser for the frozen Playwright contract.
+- **Pairing rationale:** Astra presents the tissue model. Fable judges visible injury and healing. The card may edit 173's kernel.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (orchestrator, 2026-11-27, for the operator to revisit):** (1) Family `Neural Networks`, shared with `network-merging` (stage 179), a new gallery group. (2) The opening shows the planarian learnt live from a random network, one training step a frame; the AW mark and a heavy-damage start are presets. (3) Colour is direct RGB at gamma 1 and contrast 1, so the screen shows the artwork's own colours. (4) The sim uses the crisp `grid` render mode, not the smoothed `field` default. (5) The kernel's decisions recorded on card 173 stand: its learning rate, steps per frame, brush mode and training switch are live parameters under `docs/INTERFACE.md` v1.4.0 decision 9 (`live: true` on their descriptors, so the picture and the chart survive a change), the renderer owns the seed, and the brush never edits the picture's pixels. Card 173's footprint rule governs: a disc that touches a weight block damages that weight wherever the disc is centred, so a stroke over the edge of the picture next to a weight panel can still nick the nearest weights, and a disc that touches no weight block changes nothing. (6) Known and out of scope: on a phone the Parameters drawer shortens the canvas, so a change made with the drawer open re-derives the grid, and under decision 9 a grid change is a full reset; this card does not change the renderer, and its phone test changes no control.
 
 ## Surfacing concern
@@ -109,7 +109,7 @@ The metrics chart and `src/app/types.ts` (stage 170, which may or may not have l
 
 - **Worker wall-clock:** 120 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 16M tokens an attempt (a Fable worker and Astra verifier card in this repo's cost log), five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.9M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

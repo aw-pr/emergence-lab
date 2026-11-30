@@ -4,12 +4,12 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
-- **Verifier change:** GPT-6.2 Sol to GPT-6.1 Sol on the operator's fleet decision of 30 November 2026.
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Base branch:** dev
 - **Run branch:** autometta/195-mandelbrot-deep-zoom
-- **Worker effort:** high
+- **Worker effort:** xhigh
+- **Effort approved:** The operator approved worker xhigh on 30 November 2026 for GPU perturbation and exact coordinates through the handover at magnifications up to 1e30. “I think yor proposal is fine so approved.”
 - **Verifier effort:** high
 - **Requires GUI:** true
 - **Verifier panel:** false
@@ -17,9 +17,9 @@
 - **Recovery attempt:** 1
 - **Depends on:** 192-fractal-view-hook
 - **Dispatch:** serial
-- **Pairing rationale:** the hardest numerics of the arc (perturbation against a high-precision reference orbit, rebasing, float32 range, a new exact view representation through pan, zoom, persistence and the hook), so the frontier tier as worker: high-complexity work, which answers card-lint's frontier-tier note. The verifier is the cross-family Codex coding tier: every acceptance line is a number the oracle computes against its own BigInt reference, with no look to judge, so Astra is not needed.
+- **Pairing rationale:** Astra integrates high-precision perturbation and recovery. Fable checks the named deep frames alongside the numerical oracle.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Fable 5.2 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (operator, 2026-11-27):** the classic escape-time viewer ("The Mandelbrot set sim"), not the parked logistic-Mandelbrot arc, which stays parked. "Deeper zoom": far past today's floating-point limit without the picture breaking into blocks. The quality bar is the Frax iPad app, described here in words only; no Frax screenshot or asset is used anywhere.
 - **Decided (orchestrator, 2026-11-27, for the operator to revisit):** (1) the promised depth is a zoom of 1e30, Mandelbrot only; Julia and Burning Ship keep their 1e8 ceiling and their current paths (Julia perturbation is easy and could follow; Burning Ship's folding makes it a separate problem). (2) A deep view survives a reload with its full-precision centre, because losing the place on reload at 1e30 lands on an arbitrary point. (3) The automatic iteration rule is unchanged up to a zoom of 1e8 (every view that can open today); beyond that the worker chooses a rule that reaches the escapes of the oracle's seahorse view, and reports it. (4, 2026-11-28) The escape rule is today's: the shader and the CPU kernel count an escape at exactly the iteration limit as interior, and so do `escape()` and the oracle's reference, so no existing pixel changes colour. (5) `escape()` reports from whichever path drew the frame (direct shader, deep engine, or the CPU kernel and canvas-2D paths where those still run); `point()` is the c that path actually iterated, so on today's direct shader it is the float32-rounded point. (6) Every view at a zoom of 1e3 or less stays on today's direct shader, unchanged; above that the deep engine may take over wherever the worker measures the direct shader to be irregular or inexact (it must by the point a float32 pixel would be lost), and the envelope reports the takeover zoom. (7) The canvas-2D and no-float-target paths keep the 1e8 ceiling and clamp a stored deeper view to it. (8) A stored numeric zoom is restored as stored up to 1e30 (above 1e30 it is clamped); its numeric centre is used as an exact decimal. (9) The 1e15 look-pack frame uses the oracle's seahorse centre.
 
@@ -119,7 +119,7 @@ Julia and Burning Ship deep zoom; zooms beyond 1e30 (extended-exponent deltas); 
 
 - **Worker wall-clock:** 150 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 16M tokens an attempt (a Fable worker and a Codex verifier, from this repo's cost log: Opus worker median 7.3M, largest 14.1M; Sol verifier median 2.6M); five attempts at most.
+- **Spend basis:** One attempt is estimated at 7.4M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Risks
 

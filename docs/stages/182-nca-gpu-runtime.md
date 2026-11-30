@@ -4,11 +4,12 @@
 
 - **Authored:** 2026-11-28
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Verifier:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Base branch:** dev
 - **Run branch:** autometta/182-nca-gpu-runtime
-- **Worker effort:** high
+- **Worker effort:** xhigh
+- **Effort approved:** The operator approved worker xhigh on 30 November 2026 for the 16-channel GPU update, CPU parity and renderer fallback. “I think yor proposal is fine so approved.”
 - **Verifier effort:** high
 - **Requires GUI:** true
 - **Verifier panel:** false
@@ -16,9 +17,9 @@
 - **Recovery attempt:** 1
 - **Depends on:** 175-nca-cpu-kernel, 180-nca-exhibit
 - **Dispatch:** serial
-- **Pairing rationale:** a new GPU-resident engine in the WebGL2 backend: sixteen float channels across several render targets, a two-pass update with an alive mask before and after, a 6,144-weight network read from a texture in every fragment, a hashed random fire draw, a live re-initialisation rule, a failure fallback and two possible wirings depending on whether card 188 has landed. That is high-complexity graphics work where the frontier tier lands in fewer attempts, so Fable works it. Astra verifies because the deciding question beyond the numbers is visual (does the GPU picture read as the same crisp planarian as the CPU picture, with no speckle, seams, shift or mirror), which needs the frontier visual seat in the other family; the numeric half is a frozen headless Playwright oracle it runs.
+- **Pairing rationale:** Astra implements GPU state, shader parity and fallback. Fable compares the captured CPU and GPU views.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 
 ## Surfacing concern
 
@@ -117,7 +118,7 @@ Presets, defaults, quality profiles, render modes, colours, registration, essay 
 
 - **Worker wall-clock:** 150 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 16M tokens an attempt (Fable worker and Astra verifier, about 3M for the verifier, cache-inclusive, from this repo's cost log); five attempts at most.
+- **Spend basis:** One attempt is estimated at 7.4M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Risks
 

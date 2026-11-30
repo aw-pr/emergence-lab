@@ -4,21 +4,20 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Sonnet 5.5 <claude-sonnet-5-5@local>
-- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
-- **Verifier change:** GPT-6.2 Sol to GPT-6.1 Sol on the operator's fleet decision of 30 November 2026.
+- **Worker:** GPT-6.1 Sol <gpt-6-1-sol@local>
+- **Verifier:** Claude Opus 5.5 <claude-opus-5-5@local>
 - **Base branch:** dev
 - **Run branch:** autometta/184-em-dash-sweep
-- **Worker effort:** medium
+- **Worker effort:** high
 - **Verifier effort:** high
 - **Verifier panel:** false
 - **Recovery attempts:** 5
 - **Recovery attempt:** 1
 - **Path claims:** essays, src/app/registry.ts, src/app/about.ts
 - **Dispatch:** serial
-- **Pairing rationale:** a mechanical punctuation edit with a frozen oracle that decides almost everything, so the Sonnet tier is enough as worker; the judgement left (does each replacement read correctly) is light. The Codex coding tier verifies across families: it runs the oracle, reads the diff line by line and judges the readings, with no browser and no look.
+- **Pairing rationale:** Sol handles the punctuation sweep. Opus checks the word-preserving diff after the exhibit essays land.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 
 ## Surfacing concern
 
@@ -92,7 +91,7 @@ The verifier will check each of these. Failure of any one is a failure of the st
 
 - **Worker wall-clock:** 90 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** a Sonnet worker on a mechanical text edit, below the repo's Opus median of 7.3M cache-inclusive tokens; the Sol verifier median is 2.6M. Plan about 8M tokens an attempt, five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.8M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

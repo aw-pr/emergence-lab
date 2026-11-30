@@ -4,9 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
-- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
-- **Verifier change:** GPT-6.2 Sol to GPT-6.1 Sol on the operator's fleet decision of 30 November 2026.
+- **Worker:** GPT-6.2 Sol <gpt-6-2-sol@local>
+- **Verifier:** Claude Opus 5.5 <claude-opus-5-5@local>
 - **Base branch:** dev
 - **Run branch:** autometta/178-nca-training-pipeline
 - **Requires GUI:** true
@@ -18,9 +17,9 @@
 - **Recovery attempt:** 1
 - **Path claims:** training/nca, .gitignore
 - **Dispatch:** serial
-- **Pairing rationale:** a Python training pipeline ported from a working spike, run as resumable chunks on the Mac GPU, where the hard part is discipline (checkpoints, provenance, staying inside every shell command's ten minutes) rather than judgement; Opus suits that and holds a long session together. Sol verifies across families without training anything: the acceptance is a frozen Node oracle over the exported file plus a reading of the pipeline and its log against this card, with no look to judge.
+- **Pairing rationale:** Sol ports the MPS trainer. Opus checks the export, training log and provenance.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 
 ## Surfacing concern
 
@@ -130,7 +129,7 @@ The kernel, the lab's weights (`src/sims/neural-cellular-automaton/weights/**`),
 
 - **Worker wall-clock:** 150 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 10M tokens an attempt (Opus worker median 7.3M, largest 14.1M, and Sol verifier median 2.6M, cache-inclusive, from this repo's cost log); five attempts at most. A later attempt resumes the checkpoint under `state/uat/178-nca-training-pipeline/` unless the training code changed.
+- **Spend basis:** One attempt is estimated at 3.6M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate. A later attempt resumes the checkpoint under `state/uat/178-nca-training-pipeline/` unless the training code changed.
 
 ## Dispatch envelope
 
@@ -138,4 +137,4 @@ Write `state/envelopes/178-nca-training-pipeline.json` with `stage_id`, `status`
 
 ## Family-specific notes
 
-Claude Code (worker): `pip install` needs the network and MPS needs the host GPU; both worked for the spike on this machine. The machine is shared and loaded (other training jobs, local models, browsers): measure, do not assume, the iteration rate. Codex (verifier): needs no venv, no PyTorch, no network and no browser; it runs Node, git reads (`git merge-base --is-ancestor`, `git check-ignore`, `git ls-files` and `git diff --quiet` inside the oracle only read) and the gate script, which uses the system `python3`. Running this card's acceptance commands writes git-ignored build and evidence output (`.test-build/`, `dist/`, `test-results/` and `state/uat/178-nca-training-pipeline/`); that is expected, is not a change to the tree, and both seats may do it.
+The Codex worker uses the declared GUI and network access to install the pinned packages and train on Metal. A fresh environment with PyTorch 2.15.0 performed a tensor sum on MPS during readiness. Measure the iteration rate on the shared host. The Claude verifier uses Node and read-only Git commands for the export checks. The gate script uses system `python3`. Both seats may write the ignored output under `.test-build/`, `dist/`, `test-results/` and `state/uat/178-nca-training-pipeline/`.

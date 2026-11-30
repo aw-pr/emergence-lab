@@ -4,11 +4,12 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Verifier:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Base branch:** dev
 - **Run branch:** autometta/194-fractal-smooth-navigation
-- **Worker effort:** high
+- **Worker effort:** xhigh
+- **Effort approved:** The operator approved worker xhigh on 30 November 2026 for gesture reprojection, easing and the transition to a fully settled frame. “I think yor proposal is fine so approved.”
 - **Verifier effort:** high
 - **Requires GUI:** true
 - **Verifier panel:** false
@@ -16,9 +17,9 @@
 - **Recovery attempt:** 1
 - **Depends on:** 192-fractal-view-hook
 - **Dispatch:** serial
-- **Pairing rationale:** UI and interaction work whose quality is a feel (re-projection under a moving gesture, eased glides, touch pinch and double-tap on one gesture state machine shared by three sims), so the frontier tier as worker: UI work, which answers card-lint's frontier-tier note. The frontier Codex tier verifies because the look pack (frames mid-glide, mid-pinch and mid-drag) must be judged for tearing, blank edges and jumps that the numbers bound but cannot see.
+- **Pairing rationale:** Astra unifies gesture state, reprojection and settling. Fable judges the specified navigation frames.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Fable 5.2 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (operator, 2026-11-27):** "Smooth navigation" (pinch and drag that stay fluid while the picture refines, on desktop and iPad) and "Smooth zooming and reframing", in the classic escape-time viewer, toward the feel of the Frax iPad app (described in words only; no Frax screenshot or asset is used). iPad matters to him.
 - **Decided (orchestrator, 2026-11-27, for the operator to revisit):** (1) all three classic fractals gain this; they share `src/app/fractalCanvas.ts`. (2) The wheel's step per notch is unchanged (deltaY -100 in pixel mode zooms by e^0.25); only its delivery changes. (3) Double-click and double-tap zoom in by exactly 2 about the point; no gesture zooms out on a double-tap. (4) The Home button ("Reset fractal view") and the `0` key are the reframe control: they glide home. (5) No momentum: a drag stops where it is released. (6) Under reduced motion every move lands at once. (7) A glide lasts between 250 and 500 ms of elapsed time, whatever the frame rate, so that it is visibly smooth; the oracle requires only one recorded intermediate zoom and prints how many it saw. (8) Every pointer-anchored zoom (wheel, double-click, double-tap, pinch) keeps the picture point under the pointer where it is on screen. On `4a270fcf4` it does not (see the Surfacing concern). Card 199 (`199-fractal-wheel-anchor`, queued ahead of this one) fixes it for today's wheel and Safari pinch, so the fix may already be in the tree when you start; either way it is required here for every anchored zoom this card adds or reshapes. This card has no `Depends on` for 199: if 199 has landed, keep its anchoring; if not, this card does the fix itself. (9, 2026-11-28) Where a view bound (the zoom range or a centre limit) stops the anchored move, the bound wins and the anchor gives way, as today's clamping does. (10) Re-projection, glides and pinch are required on the WebGL2 path; the canvas-2D backend keeps today's behaviour (it may adopt the glides if that is trivial, and must stay correct either way). (11) The base frames in the look pack, where the base jumps rather than glides, are taken 100 ms after the input and once settled.
 
@@ -110,7 +111,7 @@ Momentum or fling; rotation gestures; a zoom-out double-tap or two-finger tap; a
 
 - **Worker wall-clock:** 120 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 16M tokens an attempt (a Fable worker and an Astra verifier, from this repo's cost log: Opus worker median 7.3M, largest 14.1M; Astra verifier about 3M); five attempts at most.
+- **Spend basis:** One attempt is estimated at 7.4M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Risks
 

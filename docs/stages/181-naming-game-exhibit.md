@@ -4,8 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Verifier:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Base branch:** dev
 - **Run branch:** autometta/181-naming-game-exhibit
 - **Worker effort:** high
@@ -17,9 +17,9 @@
 - **Depends on:** 176-naming-game-harness
 - **Dispatch:** stacked
 - **Path claims:** src/sims/naming-game/kernel.ts, src/sims/naming-game/kernel.test.cjs, src/app/registry.ts, src/app/about.ts, src/app/presets.ts, src/app/renderModes.ts, src/app/colormap.ts, src/app/qualityProfiles.ts, tsconfig.test.json, docs/audits/2026-09-12-param-groups-before.json, e2e/smoke.spec.ts, essays/naming-game.md, public/thumbnails/naming-game.png, scripts/generate-thumbnails.mjs
-- **Pairing rationale:** a new exhibit end to end (kernel, visual design of a categorical block grid, registration across shared app files, an essay that must state the science exactly) is high-complexity UI work, so the frontier Fable tier writes it. The verifier must judge a look pack against a Visual goal as well as run a Playwright contract, which is a look to judge: the frontier Codex tier, Astra, with a browser through Requires GUI.
+- **Pairing rationale:** Astra builds the replay exhibit. Fable judges agent colours and pairing cues. The generated recording modules are inputs.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 
 ## Surfacing concern
 
@@ -135,7 +135,7 @@ The verifier will check each of these. Failure of any one is a failure of the st
 
 - **Worker wall-clock:** 120 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 16M tokens an attempt (Fable worker and Astra verifier, from this repo's cost log), five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.9M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

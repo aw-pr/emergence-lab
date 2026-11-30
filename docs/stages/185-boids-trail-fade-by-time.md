@@ -4,9 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
-- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
-- **Verifier change:** GPT-6.2 Sol to GPT-6.1 Sol on the operator's fleet decision of 30 November 2026.
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Opus 5.5 <claude-opus-5-5@local>
 - **Base branch:** dev
 - **Run branch:** autometta/185-boids-trail-fade-by-time
 - **Worker effort:** high
@@ -16,9 +15,9 @@
 - **Recovery attempt:** 1
 - **Path claims:** src/app/trailFade.ts, src/app/webglRenderer.ts, src/app/renderer.ts, src/app/rendererBackend.ts, tsconfig.test.json
 - **Dispatch:** serial
-- **Pairing rationale:** a small, exactly specified change across the renderer seam (one pure function, one optional frame field, one call chain), the kind of TypeScript plumbing the Opus 5.5 worker tier lands first time in this repo. The verifier is the cross-family Codex coding tier: the acceptance is a pure-function unit test, a type check and a diff read, with no browser and nothing to look at.
+- **Pairing rationale:** Astra wires time-based fading through both renderers. Opus can judge the numeric law and call sites.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (orchestrator, 2026-11-27, for the operator to revisit):** a frame longer than a tenth of a second fades as if it were exactly a tenth (six sixtieths), so returning to a stalled tab dims the trail to at most 0.93 to the sixth (about 0.65) instead of wiping it. A draw with no elapsed time (a redraw while paused, after a colour or display change, or a resize) fades by the per-frame factor exactly as today. The canvas-2D fallback renderer keeps its per-frame fade.
 
 ## Surfacing concern
@@ -97,7 +96,7 @@ The canvas-2D renderer's fade; scaling Boids steering or stepping by time; the G
 
 - **Worker wall-clock:** 90 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 10M tokens an attempt (Opus worker median 7.3M, Sol verifier median 2.6M, from this repo's cost log), five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.9M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

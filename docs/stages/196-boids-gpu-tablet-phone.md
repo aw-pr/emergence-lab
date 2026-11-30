@@ -4,8 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
-- **Verifier:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Base branch:** dev
 - **Run branch:** autometta/196-boids-gpu-tablet-phone
 - **Worker effort:** high
@@ -16,9 +16,10 @@
 - **Recovery attempt:** 1
 - **Path claims:** src/app/webglRenderer.ts, src/app/boidsGpu.ts, src/app/boidsGpu.test.cjs
 - **Dispatch:** serial
-- **Pairing rationale:** a small gate change in the WebGL2 backend that the Opus 5.5 family already knows: it wrote the engine (card 168) and made it the desktop default (card 169), each in one attempt. The verifier is Astra, the frontier verification seat, because a look is judged here: the look pack of desktop, tablet and phone frames must be read against the Visual goal, and a frame showing a named failure look fails the stage even when the numbers pass. The acceptance itself is a frozen Playwright contract both seats run.
+- **Pairing rationale:** Astra enables mobile GPU flocking. Fable judges flock shape and parity across device frames.
+- **Criterion 4 judge:** Claude Fable 5.2 judges the listed frames. “Verifier (Astra)” in criterion 4 refers to the earlier verifier assignment.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Fable 5.2 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (orchestrator, 2026-11-27, for the operator to revisit after his own iPad look):** the GPU engine is allowed on every tier, with the same capability checks and the same CPU fallback as on the desktop; nothing about what opens changes in this card (the tablet keeps the Balanced grid and 7000 boids, the phone 5000). The finer tablet opening is card 197, which depends on this one.
 
 ## Surfacing concern
@@ -114,7 +115,7 @@ The tablet's grid and boid count (card 197); any frame-rate, frame-interval or s
 
 - **Worker wall-clock:** 90 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 11M tokens an attempt (Opus worker median 7.3M from this repo's cost log, Astra verifier about 3M), five attempts at most. Card 169, the same size of gate change, took its Opus worker one attempt and about 38 minutes.
+- **Spend basis:** One attempt is estimated at 4.9M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate. Card 169, the same size of gate change, took its Opus worker one attempt and about 38 minutes.
 
 ## Risks
 

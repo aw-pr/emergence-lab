@@ -4,9 +4,8 @@
 
 - **Authored:** 2026-11-28
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
-- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
-- **Verifier change:** GPT-6.2 Sol to GPT-6.1 Sol on the operator's fleet decision of 30 November 2026.
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Opus 5.5 <claude-opus-5-5@local>
 - **Base branch:** dev
 - **Run branch:** autometta/199-fractal-wheel-anchor
 - **Worker effort:** high
@@ -17,9 +16,9 @@
 - **Recovery attempt:** 1
 - **Path claims:** src/app/fractalCanvas.ts, src/app/fractalView.ts, src/app/fractalView.test.cjs, tsconfig.test.json, e2e/fractal-wheel-anchor-199.contract.spec.ts, e2e/fractal-wheel-anchor-199.config.ts
 - **Dispatch:** serial
-- **Pairing rationale:** a few lines in one interaction module, with the measurement already done, so the Opus coding tier as worker. The cross-family Codex coding tier verifies: the oracle reads the view from the parameter inputs and measures the anchor in the picture's own pixel mapping, and the orchestrator has confirmed on the picture itself that this measure tracks what the eye sees (below), so there is no look to judge.
+- **Pairing rationale:** Astra fixes pointer-space navigation. Opus checks the anchor from measured coordinates before the larger gesture changes.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Fable 5.2 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (operator, 2026-11-28):** split the wheel-anchor fix out of card 194 into its own small card that lands first, so the fix survives whatever happens to 194. What he values in this arc, in his words: "its mainly the zoom capability and colour cycling that i like and the really slick zoom and reposition"; of today's viewer: "it doesnt reposition dynamically we just move a screen and then redraw when its dropped". This card only makes the zoom land where he points; the slick, dynamic part is card 194.
 - **Decided (orchestrator, 2026-11-28, for the operator to revisit):** (1) the fix covers every pointer-anchored zoom the three classic viewers have today: the wheel and Safari's `gesturechange` pinch, both of which go through `zoomAroundCursor` in `src/app/fractalCanvas.ts`. There is no double-click zoom today (the only `dblclick` handler in that file belongs to the logistic-Mandelbrot camera), the HUD's Zoom in and Zoom out and the `+` and `-` keys zoom about the current centre, where the mirror and the true point coincide, and Home and the `0` key restore the factory view. (2) `markus-lyapunov`, shelved and with a mapping that does not invert y, keeps its behaviour. (3) `complexAtPoint` and `zoomAroundPoint` keep their meaning: `e2e/smoke.spec.ts` ("shared fractal transforms preserve the pointer coordinate") pins their mutual consistency, so the fix belongs where the pointer becomes a grid point, as the drag already does through `PAN_INVERTS_BITMAP_Y`. (4, 2026-11-28) Where a view bound (the zoom range or a centre limit) stops the anchored move, the bound wins and the anchor gives way, as today's clamping does (the same rule as card 194). For example, at Mandelbrot `centerX = 1` a zoom in to the right of centre would need `centerX > 1`, which the clamp discards; that is correct.
 
@@ -86,7 +85,7 @@ Glides, re-projection, double-click and double-tap zoom, pointer pinch (card 194
 
 - **Worker wall-clock:** 90 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 10M tokens an attempt (Opus worker median 7.3M, Sol verifier median 2.6M, cache-inclusive, from this repo's cost log); five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.9M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

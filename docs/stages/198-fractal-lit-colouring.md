@@ -4,8 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Verifier:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Base branch:** dev
 - **Run branch:** autometta/198-fractal-lit-colouring
 - **Worker effort:** high
@@ -16,9 +16,9 @@
 - **Recovery attempt:** 1
 - **Depends on:** 192-fractal-view-hook
 - **Dispatch:** serial
-- **Pairing rationale:** a new look whose quality is aesthetic (a lit, glossy, textured surface that has to read as Frax-like rather than as a filter over flat bands), built in the fractal shader with new controls and persistence, so the frontier tier as worker: UI and rendering work where taste decides as much as correctness, which answers card-lint's frontier-tier note. The frontier Codex tier verifies because the look pack must be judged for the named failure looks (speckled highlights, terraces, swimming texture, a uniform wash) that the oracle's numbers bound but cannot see.
+- **Pairing rationale:** Astra implements relief shading. Fable judges light direction, highlights, texture and the flat control.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Fable 5.2 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (operator, 2026-11-27):** "Frax's lit look": height-shaded, glossy, textured colouring in the style of the Frax iPad app, rather than flat palette bands, in the classic escape-time viewer ("The Mandelbrot set sim"; Julia and Burning Ship share its canvas code), as part of "Mandlebrot complex plane refinement. Improve resolution and zoom capability it should approach the quality of frax the ipad app". Frax is described here in words only; no Frax screenshot or asset is used anywhere. iPad matters to him.
 - **Decided (orchestrator, 2026-11-27, for the operator to revisit):** (1) Lit is a selectable mode and Flat stays the default on all three sims, so nothing that opens today changes (thumbnails, presets, and the frames cards 193 and 194 measure all rest on Flat). (2) Mandelbrot, Julia and Burning Ship all gain it; they share one shader. (3) The controls and their defaults are fixed by the oracle: Shading (Flat or Lit, default Flat), Light angle (degrees, 0 to 360 in steps of 1, default 135, the light from the upper left), Relief (0 to 2 in steps of 0.05, default 1), Gloss (0 to 1 in steps of 0.05, default 0.5), Texture (0 to 1 in steps of 0.05, default 0.3). (4) Lit adds light of its own: the default palettes are dark (Flat Mandelbrot at the oracle's busy view has mean luminance 0.06, Burning Ship 0.028), so palette colour multiplied by a light term alone would read as a darker Flat. The lit surface is brighter than Flat: in the oracle's crop its mean luminance is at least 0.1. (5) Shading is a per-sim display preference stored with the render options and follows them exactly: in a saved-preset session the render options come from the snapshot and nothing is written to storage, so shading opens at its defaults there and a change is not stored; "Reset to defaults" clears the stored render options outside a preset session and returns shading to its defaults in either case (`resetToDefaults` and `persistRenderOptions` in `src/app/controls.ts`). A saved preset neither captures nor restores shading (the saved-preset schema is unchanged). (7, 2026-11-28) Texture stays attached to the picture: during a gesture it moves and scales with the picture, and between settled views its scale may be re-chosen so its features stay about three device pixels or more across at any zoom; it never swims during a pan or crawls while the palette cycles. (6) Where a fractal is drawn without the WebGL2 fractal shader (the canvas-2D backend, or the CPU kernel that today draws Mandelbrot beyond a zoom of about 1.75e4 at 2880 pixels), Lit falls back to Flat and the controls stay.
 
@@ -113,7 +113,7 @@ Making Lit the default; a lighting model beyond one directional light (no shadow
 
 - **Worker wall-clock:** 120 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 16M tokens an attempt (a Fable worker and an Astra verifier, from this repo's cost log: Opus worker median 7.3M, largest 14.1M; Astra verifier about 3M); five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.9M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Risks
 

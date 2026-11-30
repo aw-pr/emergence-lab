@@ -4,8 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
-- **Verifier:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Base branch:** dev
 - **Run branch:** autometta/193-fractal-sharper-detail
 - **Worker effort:** high
@@ -16,9 +16,9 @@
 - **Recovery attempt:** 1
 - **Depends on:** 192-fractal-view-hook
 - **Dispatch:** serial
-- **Pairing rationale:** renderer work of a known shape (jittered sample accumulation in a float render target, the same family as the Gray-Scott and Boids GPU engines that Opus workers wrote), so the Opus coding tier as worker. The verifier is the frontier Codex tier because a look must be judged: whether the settled frames read as anti-aliased and crisp rather than speckled or soft, which the numbers bound but cannot settle alone. That answers card-lint's frontier-tier note.
+- **Pairing rationale:** Astra implements progressive sampling. Fable judges detail, edges and palette behaviour.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Fable 5.2 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (operator, 2026-11-27):** "Sharper detail": full device resolution, anti-aliasing and progressive refinement, crisp at any zoom, in the classic escape-time viewer, as part of approaching the quality of the Frax iPad app (described in words only; no Frax screenshot or asset is used). iPad matters to him.
 - **Decided (orchestrator, 2026-11-27, for the operator to revisit):** all three classic fractals (Mandelbrot, Julia, Burning Ship) gain this, because they share one shader and one presentation path. Settled sample targets per device pixel: 16 on desktop, 8 on the tablet tier, 4 on the phone tier. The reconstruction filter is the pixel's own box (samples inside the pixel's footprint); a wider filter reads as blur against the oracle's truth.
 
@@ -106,7 +106,7 @@ Deeper zoom (card 195); gesture feel and re-projection (card 194); new colour mo
 
 - **Worker wall-clock:** 120 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 13M tokens an attempt (Opus worker median 7.3M, largest 14.1M; Astra verifier about 3M; cache-inclusive, from this repo's cost log); five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.9M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

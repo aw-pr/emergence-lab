@@ -4,9 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
-- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
-- **Verifier change:** GPT-6.2 Sol to GPT-6.1 Sol on the operator's fleet decision of 30 November 2026.
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Opus 5.5 <claude-opus-5-5@local>
 - **Base branch:** dev
 - **Run branch:** autometta/192-fractal-view-hook
 - **Worker effort:** high
@@ -17,9 +16,9 @@
 - **Recovery attempt:** 1
 - **Path claims:** src/app/simView.ts, src/app/fractalCanvas.ts, src/app/renderer.ts, src/app/fractalHook.ts, e2e/fractal-hook-192.contract.spec.ts, e2e/fractal-hook-192.config.ts
 - **Dispatch:** serial
-- **Pairing rationale:** a small, mechanical seam in the page (no rendering change), so the Opus coding tier as worker. The cross-family Codex coding tier verifies: the acceptance is a frozen Playwright contract and a reading of the diff, with no look to judge.
+- **Pairing rationale:** Astra instruments the canvas and renderer. Opus checks the hook and its counters through the browser oracle.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Fable 5.2 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (operator, 2026-11-27):** the week's Mandelbrot work is the classic escape-time viewer ("The Mandelbrot set sim"; Julia and Burning Ship share its canvas code). The logistic-Mandelbrot deep-zoom arc is parked and stays parked. This card is the first of the arc that answers "Mandlebrot complex plane refinement. Improve resolution and zoom capability it should approach the quality of frax the ipad app": 193 (sharper detail), 194 (smooth navigation), 195 (deeper zoom) and 198 (the lit look) all depend on it.
 - **Decided (orchestrator, 2026-11-27, for the operator to revisit):** the hook is not strictly read-only. Besides reading the view it carries one setter, `setView`, which goes through the page's own commit path (the one the Home button uses), because a deep view (card 195) cannot be reached through the range inputs, which hold a double and clamp to their step, and a frozen test must not depend on gesture feel that card 194 is about to change.
 - **Decided (orchestrator, 2026-11-28, for the operator to revisit; each is the behaviour closest to the Home button today):** (1) `view()` is the view the page holds and commits (the values the renderer was given, the controls show and storage keeps), not the shader's float32 rounding of it. (2) `setView` does not cancel a gesture in progress: a wheel or Safari pinch commit still pending, or a drag released afterwards, lands later and wins, exactly as after a Home press; tests call `setView` only once `idle()` has resolved. (3) `setView` persists as Home does: stored values on a normal route, nothing in a saved-preset session. (4) `setView` validates every member before it changes anything: a string that is not a plain decimal, a non-finite number or a value of another type throws a `TypeError` and leaves the view untouched. (5) `full` counts every full-quality computation of the picture, whatever caused it (a new view, new parameters, a resize, a reset with the same parameters); colour-option, display-option and palette-cycling redraws are not computations and count nowhere. (6) At teardown every pending `idle()` promise resolves, so no caller hangs, and the expando is deleted.
@@ -98,7 +97,7 @@ Any change to what the viewer shows or how it responds (cards 193, 194, 195 and 
 
 - **Worker wall-clock:** 120 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 10M tokens an attempt (Opus worker median 7.3M, Sol verifier median 2.6M, cache-inclusive, from this repo's cost log); five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.9M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

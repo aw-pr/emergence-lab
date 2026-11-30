@@ -4,8 +4,8 @@
 
 - **Authored:** 2026-11-28
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
-- **Verifier:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Base branch:** dev
 - **Run branch:** autometta/186-nca-more-targets
 - **Worker effort:** high
@@ -16,9 +16,9 @@
 - **Recovery attempt:** 1
 - **Depends on:** 178-nca-training-pipeline, 180-nca-exhibit
 - **Dispatch:** serial
-- **Pairing rationale:** installing two weight files, rerunning a generator, adding two presets and a few sentences of copy, then capturing a look pack: careful, well-specified work with no new mechanism, which Opus does reliably. Astra verifies because the deciding question is visual (does the operator's AW mark read upright and recognisably on the default renderer, and does the cut-trained planarian look like the planarian), which needs the frontier visual seat in the other family; the numbers are a frozen headless Playwright oracle it runs.
+- **Pairing rationale:** Astra integrates both trained organisms. Fable judges the upright mark and regrowth on the exhibit.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 
 ## Surfacing concern
 
@@ -102,7 +102,7 @@ Retraining anything, the AW mark included, and changing any weight value (cards 
 
 - **Worker wall-clock:** 120 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 11M tokens an attempt (Opus worker median 7.3M, largest 14.1M, and Astra verifier about 3M, cache-inclusive, from this repo's cost log); five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.9M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

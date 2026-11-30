@@ -4,9 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
-- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
-- **Verifier change:** GPT-6.2 Sol to GPT-6.1 Sol on the operator's fleet decision of 30 November 2026.
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Opus 5.5 <claude-opus-5-5@local>
 - **Base branch:** dev
 - **Run branch:** autometta/183-builtin-presets-deep-link
 - **Worker effort:** high
@@ -17,9 +16,9 @@
 - **Recovery attempt:** 1
 - **Path claims:** src/app/simView.ts, src/app/presetLibrary.ts
 - **Dispatch:** serial
-- **Pairing rationale:** a small, fully specified change to how one route resolves, in code that already handles personal and trial presets the same way; the Opus 5.5 worker tier lands this kind of TypeScript change first time. The verifier is the cross-family Codex coding tier: the acceptance is a frozen headless Playwright contract reading parameter values and page text, plus a diff read. Nothing here needs a look judged.
+- **Pairing rationale:** Astra wires preset navigation. Opus checks link precedence and invalid IDs through deterministic route tests.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (orchestrator, 2026-11-27, for the operator to revisit):** (1) Lookup order when ids clash: a personal preset saved in this browser, then a trial preset, then a built-in preset of the route's sim, so every link that resolves today resolves the same way. (2) A built-in id resolves only on the route without a variant (`#/<slug>?preset=<id>`); on a variant route it shows "Preset unavailable", because the Strange Attractors and Clifford and de Jong presets choose their own attractor and would contradict the variant in the path. (3) Ids match exactly, case included. (4) The page opens as a preset session, as a trial link does. Parameters follow one rule, the one the Kernel preset select already applies (`applyParams` in `src/app/controls.ts`): each key the preset gives takes the preset's value, and every other schema key takes the kernel's schema default. The opening overrides (`defaultParamOverridesFor`, `tierParamOverridesFor`) do not survive for keys the preset leaves out, exactly as when a visitor chooses the preset by hand; for example Lorenz's Classic butterfly opens with `cycleSpeed` 0.05, not the plain visit's 0.08. Colour, display and playback settings and auto-cycle are the sim's opening defaults. The grid is the sim's default grid treated as a default, not as a choice, so a CPU fallback withdraws it exactly as on a plain visit (Gray-Scott on the CPU opens at High, not Ultra); the reader's stored grid is neither read nor written. The presets panel says "Built-in preset: <label>. Changes stay in this session until you save a copy." (6) "Nothing saved" means: no write to the saved-preset library (`el:saved-presets:v1`) or to the per-sim stores of parameter values, slider bounds, grid quality, render options or obstacle layouts (`el:values`, `el:bounds`, `el:resolution`, `el:render`, `el:custom-obstacles`, `el:custom-obstacle-layouts` and their per-sim keys). Interface preferences, such as which panel sections are open (`el:sections`) and the controls-discovered flag, are outside this rule and may be written as on any visit. (5) The Kernel preset select is not changed by this card; it shows "Kernel default" during a built-in session, as it does during a trial session today.
 
 ## Surfacing concern
@@ -95,7 +94,7 @@ Changing any preset, adding presets, listing built-in presets on the presets lib
 
 - **Worker wall-clock:** 90 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 10M tokens an attempt (Opus worker median 7.3M, Sol verifier median 2.6M, from this repo's cost log), five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.9M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

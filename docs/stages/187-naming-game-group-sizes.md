@@ -4,9 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
-- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
-- **Verifier change:** GPT-6.2 Sol to GPT-6.1 Sol on the operator's fleet decision of 30 November 2026.
+- **Worker:** GPT-6.1 Sol <gpt-6-1-sol@local>
+- **Verifier:** Claude Opus 5.5 <claude-opus-5-5@local>
 - **Base branch:** dev
 - **Run branch:** autometta/187-naming-game-group-sizes
 - **Worker effort:** high
@@ -17,9 +16,9 @@
 - **Recovery attempt:** 1
 - **Depends on:** 176-naming-game-harness
 - **Dispatch:** serial
-- **Pairing rationale:** the harness exists; this card is careful operation of it (six configurations, long checkpointed foreground runs, provenance) plus a regenerated data module, which the Opus coding tier does reliably without a frontier seat. The verifier is the cross-family Codex coding tier: the evidence is a deterministic test, JSON arithmetic, metadata reads and two short live calls to Ollama through Requires network; no look is judged.
+- **Pairing rationale:** Sol runs the existing recording sweep. Opus checks replay provenance. The harness and this card both claim the generated modules.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 
 ## Surfacing concern
 
@@ -115,7 +114,7 @@ The verifier will check each of these. Failure of any one is a failure of the st
 
 - **Worker wall-clock:** 240 minutes. The brief's 90 minutes for a script card cannot hold about 107 minutes of model time at the caps on a loaded machine; decided by the orchestrator, for the operator to revisit.
 - **Verifier wall-clock:** 45 minutes.
-- **Spend basis:** about 10M tokens an attempt (Opus worker median 7.3M and Sol verifier median 2.6M in this repo's cost log), five attempts at most. Recording invocations are mostly waiting.
+- **Spend basis:** One attempt is estimated at 4.8M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate. Recording invocations are mostly waiting.
 
 ## Dispatch envelope
 
@@ -123,9 +122,9 @@ Return the exact commands and exits, including every recording invocation; the m
 
 ## Family-specific notes
 
-Codex (verifier): this card declares `Requires network`, which opens the socket to `localhost:11434`; no browser is needed and no tracked file needs editing. Criterion 5 loads only `qwen3:4b` and `gemma4:e4b`.
+The Claude verifier reads local Ollama at `http://127.0.0.1:11434`. Criterion 5 loads only `qwen3:4b` and `gemma4:e4b`.
 
-Claude (worker): every shell command dies at ten minutes. Keep `--max-seconds 300` and card 176's default `--deadline-seconds 420`: the deadline bounds an invocation, and a round it cuts is replayed whole on the next `--resume`. A 96-agent `qwen3:4b` round is about 30 s.
+The Codex worker uses the declared network access for local Ollama. Run each recording chunk in its own foreground command. Keep `--max-seconds 300` and card 176's default `--deadline-seconds 420`. Resume an interrupted round in full with `--resume`. A 96-agent `qwen3:4b` round took about 30 s.
 
 Both seats: Running this card's acceptance commands writes git-ignored build and evidence output (`.test-build/`, `dist/`, `test-results/` and `state/uat/187-naming-game-group-sizes/`); that is expected, is not a change to the tree, and both seats may do it.
 

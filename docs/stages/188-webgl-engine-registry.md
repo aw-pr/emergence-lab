@@ -4,9 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
-- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
-- **Verifier change:** GPT-6.2 Sol to GPT-6.1 Sol on the operator's fleet decision of 30 November 2026.
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Opus 5.5 <claude-opus-5-5@local>
 - **Base branch:** dev
 - **Run branch:** autometta/188-webgl-engine-registry
 - **Worker effort:** high
@@ -17,9 +16,9 @@
 - **Recovery attempt:** 1
 - **Path claims:** src/app/webglRenderer.ts
 - **Dispatch:** serial
-- **Pairing rationale:** a behaviour-preserving refactor across a dozen call sites in a 3,732-line WebGL2 backend, where every gate, fall-through and release order must survive exactly; Opus 5.5 wrote the Gray-Scott, sandpile and Boids engines this refactor rewires (2026-11-08, cards 164 and 168). The cross-family verifier is Sol, the Codex coding tier: acceptance is a frozen headless Playwright oracle plus a reading of the diff, with nothing to judge by eye, so no frontier UI seat is needed.
+- **Pairing rationale:** Astra refactors GPU engine selection. Opus checks the gates, backend routes and parity before 182.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 
 ## Surfacing concern
 
@@ -134,7 +133,7 @@ The verifier will check each of these. Failure of any one is a failure of the st
 
 - **Worker wall-clock:** 90 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 10M tokens an attempt (Opus worker median 7.3M, largest 14.1M; Sol verifier median 2.6M, from this repo's cost log), five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.9M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Risks
 

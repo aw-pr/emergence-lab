@@ -4,8 +4,8 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Verifier:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Verifier:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Base branch:** dev
 - **Run branch:** autometta/179-network-merging
 - **Worker effort:** high
@@ -17,9 +17,9 @@
 - **Depends on:** 173-weights-as-tissue-kernel
 - **Dispatch:** stacked
 - **Path claims:** src/sims/network-merging/kernel.ts, src/sims/network-merging/kernel.test.cjs, src/app/registry.ts, src/app/about.ts, src/app/presets.ts, src/app/colormap.ts, src/app/renderModes.ts, src/app/qualityProfiles.ts, src/app/gallery.ts, docs/audits/2026-09-12-param-groups-before.json, e2e/smoke.spec.ts, essays/network-merging.md, public/thumbnails/network-merging.png, scripts/generate-thumbnails.mjs
-- **Pairing rationale:** Fable as worker because the card is a new kernel with a training schedule, exact interpolation guarantees and a layout, plus the whole exhibit (presentation, presets, essay, thumbnail): high complexity and UI in one card. Astra as verifier because the point of the sim is a look (a sibling blend that morphs and a stranger blend that turns to mush) that the verifier must judge from the look pack, beside a frozen contract whose kernel tests run in Node and whose browser tests it runs in a real browser.
+- **Pairing rationale:** Astra builds the live comparison. Fable judges the blend and its two parents. It reads 173's modules.
 - **Open decisions:** none
-- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
+- **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (orchestrator, 2026-11-27, for the operator to revisit):** (1) Siblings share a parent trained for 300 steps on the average of the two artworks, then fork: A fine-tunes on the planarian and B on the AW mark for 600 steps each. Strangers train A and B from different random weights on the same two targets for 900 steps. Measured below, the mixture parent gave the tightest sibling spread; a parent trained on the planarian alone also morphed but less evenly. (2) Training runs live from the first frame and stops for good at 900 training steps, so the parents never drift apart further; after that a frame costs only the blend. (3) The blend, the sweep switch, the sweep length and the steps per frame are live parameters under `docs/INTERFACE.md` v1.4.0 decision 9 (`live: true` on their descriptors): the renderer calls `init` on every parameter change, and without decision 9 every slider move would retrain both parents. The mode and the seed are not live, and a grid change is a full reset, as decision 9 says. Known and out of scope: on a phone the Parameters drawer shortens the canvas, so a change made with the drawer open re-derives the grid and resets. (4) No brush. (5) Family `Neural Networks`, shared with `weights-as-tissue` (stage 177). (6) Direct RGB at gamma 1 and contrast 1, crisp `grid` render mode. (7) Decided 2026-11-28 after the cold read: the panel size floor is the largest scale a line of three allows, not a share of the shorter side (25% of the shorter side cannot be met on a near-square grid such as 162 by 161, where it forces 80-cell panels and three do not fit in 162 cells), and below the layout minimum the blend panel is drawn alone, `layout.a` and `layout.b` `null`: the renderer floors this sim's grid at 64 cells a side, where three 40-cell pictures cannot sit in a line, and the blend is what the sim and its metrics are about.
 
 ## Surfacing concern
@@ -131,7 +131,7 @@ The metrics chart and `src/app/types.ts` (stage 170, which may or may not have l
 
 - **Worker wall-clock:** 150 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** about 16M tokens an attempt (a Fable worker and Astra verifier card in this repo's cost log), five attempts at most.
+- **Spend basis:** One attempt is estimated at 4.9M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 
