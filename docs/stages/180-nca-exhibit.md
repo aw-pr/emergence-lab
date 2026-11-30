@@ -15,7 +15,8 @@
 - **Recovery attempts:** 5
 - **Recovery attempt:** 1
 - **Depends on:** 175-nca-cpu-kernel
-- **Dispatch:** serial
+- **Dispatch:** stacked
+- **Path claims:** src/app/registry.ts, src/app/about.ts, src/app/presets.ts, src/app/colormap.ts, src/app/renderModes.ts, src/app/qualityProfiles.ts, src/app/thumbnail.ts, scripts/generate-thumbnails.mjs, docs/audits/2026-09-12-param-groups-before.json, e2e/smoke.spec.ts, essays/neural-cellular-automaton.md, public/thumbnails/neural-cellular-automaton.png
 - **Pairing rationale:** UI and presentation work across a dozen shared app files plus writing from a paper (essay and About text), where the worker must also judge a look and capture a look pack: frontier work for Fable. Astra verifies because the deciding question is visual (does a living organism grow, read crisply on the dark page, lose what the brush crosses and grow it back), which needs the frontier visual seat in the other family; the numeric half is a frozen Playwright contract it runs headless.
 - **Open decisions:** none
 - **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
