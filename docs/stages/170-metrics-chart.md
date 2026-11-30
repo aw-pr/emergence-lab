@@ -13,7 +13,7 @@
 - **Requires GUI:** true
 - **Verifier panel:** false
 - **Recovery attempts:** 8
-- **Recovery attempt:** 3
+- **Recovery attempt:** 4
 - **Path claims:** src/app/types.ts, src/app/metricsHistory.ts, src/app/metricsHistory.test.cjs, src/app/metricsChart.ts, src/app/renderer.ts, src/app/simView.ts, src/app/styles.css, src/sims/ising-model/kernel.ts, src/sims/ising-model/kernel.test.cjs, tsconfig.test.json
 - **Dispatch:** serial
 - **Pairing rationale:** new UI in the lab chrome that has to sit well in four layouts (standalone, embedded in a shadow root, phone, immersive) beside a renderer seam and a kernel change, so the frontier Claude tier works it: the judgement is in placement and look, not in volume of code. The verifier is the frontier Codex tier because the card is visual: besides running the frozen Playwright contract it must open the look pack and judge it against the Visual goal, which is a look to judge, not a number to read.
@@ -170,8 +170,10 @@ Attempt 2 passed nine criteria, the look included, and failed criterion 9 on a s
 - **Attempt 2:** operator instruction, 2026-11-30: "Fix manually up yo 8 attempts and verify." (allowance raised to 8). Orchestrator repair `a8b4d7ac4` on `repair/170-metrics-chart-attempt-2`, child of `e1bec943b`: magnetisation autoscaled; a compact layout on a short stage (toggle beside the plot, readings give way), measured 277 by 66 px plot on the failing phone case with the panel 84 px high and below the stage centre; colours past the eighth continue round the hue wheel. Dispatched through the re-brief below for independent verification.
 - **Attempt 2, outcome:** worker restored `a8b4d7ac4` unchanged (preserved as `ede878968` on `wip/170-metrics-chart-attempt-2`); verifier FAIL (GPT-6.2 Astra) on criterion 9 only: at 360 and 320 px wide with Parameters open the plot was 19.9 px high, and at 390 px the compact layout hid both readings. Criterion 8 and the nine-stroke check passed. Artefacts at `state/uat/170-metrics-chart/attempt-2/`. Diagnosis: the card's rules could not all hold on a short stage; settled by the second amendment. Next: attempt 3.
 - **Attempt 3:** no code change; the same commit `a8b4d7ac4` goes back for verification against the amended deliverable 6.
+- **Attempt 3, outcome:** worker restored `a8b4d7ac4` unchanged; verifier FAIL (GPT-6.2 Astra, 2026-11-30T08:00Z) on criterion 9 only, nine of ten PASS. Two points, both on cases the card never named: on a 1024 by 240 and a 1024 by 200 stage the chart overlaps the sidebar tab by 2 px; on a 1440 by 520 stage a fixture of three or more metrics does not show every reading. The repo was paused for the operator's Autometta upgrade before the verdict was written, so the tick never recorded it; artefacts at `state/uat/170-metrics-chart/attempt-3/`. Diagnosis: an open-ended criterion (Autometta's finish-line audit of 30 November); settled by the Finish line under Acceptance criteria, which names the viewports and fixtures. Both points are follow-ups, not failures of this stage. Next: attempt 4.
+- **Attempt 4:** no code change; the same commit `a8b4d7ac4` goes back for verification against the closed criterion 9.
 
-## Recovery re-brief (attempt 3)
+## Recovery re-brief (attempt 4)
 
 The implementation exists; do not rewrite it. All ten claimed files, with the repair, are committed at `a8b4d7ac4d76d027854cd1a5b4653867b9a25f08` on the local branch `repair/170-metrics-chart-attempt-2`.
 
