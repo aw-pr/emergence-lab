@@ -14,6 +14,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "verify:kernels": "tsc -p tsconfig.test.json --noEmit && npm test",
     "verify": "npm run typecheck && npm test && npm run build",
+    "test:smoke": "playwright test -c e2e/smoke.config.ts",
     "build:lib": "vite build --config vite.lib.config.ts"
   },
   "dependencies": {

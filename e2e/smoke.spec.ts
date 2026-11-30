@@ -3,7 +3,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { driveKernel } from "./harness/driver.ts";
 import { coverage } from "./harness/metrics.ts";
 
-const REGISTRY_URL = "http://localhost:5173/src/app/registry.ts";
+const registryUrl = () => new URL("/src/app/registry.ts", test.info().project.use.baseURL).href;
 const SHOT_DIR = "e2e/artifacts/smoke";
 
 const ALL_SLUGS = [
@@ -49,7 +49,7 @@ async function fieldCoverage(
   primaryChannel = 0,
 ): Promise<number> {
   const result = await page.evaluate(driveKernel, {
-    registryUrl: REGISTRY_URL,
+    registryUrl: registryUrl(),
     slug,
     params,
     gridWidth: grid,
