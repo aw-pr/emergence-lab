@@ -12,7 +12,7 @@
 - **Verifier effort:** high
 - **Verifier panel:** false
 - **Recovery attempts:** 5
-- **Recovery attempt:** 1
+- **Recovery attempt:** 2
 - **Path claims:** src/sims/self-sorting-cells/kernel.ts, src/sims/self-sorting-cells/kernel.test.cjs
 - **Dispatch:** serial
 - **Pairing rationale:** a self-contained CPU kernel written from a specification, with incremental bookkeeping (per-row sortedness, aggregation and delayed gratification kept up to date swap by swap) that is easy to get subtly wrong; Opus has written most of this repo's kernels. Sol is the cross-family coding verifier: the acceptance is a frozen Node oracle plus a line-by-line reading of the rules against the code, with no look to judge, so the frontier visual seat is not needed.
@@ -200,3 +200,7 @@ Write `state/envelopes/171-self-sorting-cells-kernel.json` with `stage_id`, `sta
 ## Family-specific notes
 
 Neither role needs a browser or the network; everything runs in Node. Running this card's acceptance commands writes git-ignored build and evidence output (`.test-build/`, `dist/`, `test-results/` and `state/uat/<stage-id>/`); that is expected, is not a change to the tree, and both seats may do it.
+
+## Recovery log
+
+- **Attempt 1:** dispatched 2026-11-30T01:06:54Z on base `5b0591319`. Worker pass, verifier FAIL on criterion 5 only (GPT-6.2 Sol): `applyImpulse(1e200, 1e200, 1.1e200, 1)` on a 2 by 2 grid broke all four cells. Preserved at `bf6ef8e3f` on `wip/171-self-sorting-cells-kernel-attempt-1`. Diagnosis: implementation defect; the squared distances overflow to Infinity, so the rejection never fires. Repair: orchestrator child commit `a9706ea11` on `repair/171-self-sorting-cells-kernel-attempt-2` (compare `Math.hypot` with the radius; one regression test), run-level limit of three attempts in force. Next: attempt 2, verifier reassessment of `a9706ea11`.
