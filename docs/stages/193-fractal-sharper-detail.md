@@ -89,6 +89,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 6. Verifier: the dispatch envelope reports, as measurements and not pass or fail lines, the time from a view change to the first frame and to the target sample count at 1280x800 for the Spiral hub view, on the base and after the change, and the frame interval while refining.
 7. Verifier scope: apart from the `state` path the dispatch creates, `git status --porcelain --untracked-files=all` and `git diff --stat HEAD` list only the intended path claims. No frozen block or fixture changes.
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criterion 4 is judged on the PNGs in `state/uat/193-fractal-sharper-detail/look/`: the verifier captures no view or viewport of its own. Criterion 5 is judged by reading the code, diff or text for the items it names, one sentence each: the verifier builds no fixture and runs no input, viewport or scenario of its own for it, and behaviour is exercised only through the frozen oracle, the commands this card names and the worker's tests. These cases are the whole of criteria 4 and 5; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** e2e/fractal-detail-193.contract.spec.ts

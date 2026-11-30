@@ -95,6 +95,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 8. Verifier, reading: the six configs and the README match the run table, and the README records `qwen3-4b-24`'s digest beside the new `qwen3:4b` runs and says whether they match. Card 176's four recordings are tracked by the time this card runs, so criterion 7's `git diff --stat HEAD` would show any change to them. One sentence of evidence each.
 9. Verifier, reported only: one table of the six runs with rounds, `summary.stopReason`, `convergedRound`, `convention`, `provenance.modelSeconds` and the number of decisions that needed more than one attempt. No outcome of the model runs is a pass or fail line.
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criterion 5 is the two replays it names, one round each. Criterion 8 is judged by reading the code, diff or text for the items it names, one sentence each: the verifier builds no fixture and runs no input, viewport or scenario of its own for it, and behaviour is exercised only through the frozen oracle, the commands this card names and the worker's tests. These cases are the whole of criteria 5 and 8; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** tools/naming-game/group-sizes.contract.test.mjs

@@ -91,6 +91,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 6. Verifier, scope: `git status --porcelain --untracked-files=all` and `git diff --stat HEAD` show, apart from the `state` path the dispatch creates, only the claimed files. No frozen block changes.
 7. Operator, not judged by either seat and not a criterion of this stage: his own look on his iPad after the run, comparing the plain page `#/boids` with `?simulationRenderer=cpu#/boids` on the same build. On a build with this card alone the two differ only in what steps the flock, so the comparison says whether stepping was what made it slow; once card 197 has landed they also differ in grid and count, and card 197 names a third comparison that separates the two.
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criterion 4 is the frames it lists by name, on the desktop, tablet and phone profiles the oracle uses and no other profile. Criterion 5 is judged by reading the code, diff or text for the items it names, one sentence each: the verifier builds no fixture and runs no input, viewport or scenario of its own for it, and behaviour is exercised only through the frozen oracle, the commands this card names and the worker's tests. These cases are the whole of criteria 4 and 5; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** e2e/boids-gpu-mobile-196.contract.spec.ts

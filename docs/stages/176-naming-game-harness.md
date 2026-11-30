@@ -166,6 +166,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 8. Verifier, reading (the parts the stub cannot exercise): in the Ollama provider and the CLI, every HTTP call has a timeout, retries are bounded by `maxAttempts` and validate `value` against the presented pool, unloads poll `/api/ps`, the deadline check precedes each call, `message.thinking` is never written, and replay uses the first attempt's seed; the three configs and the README match the run table. One sentence of evidence each; a missing one is a FAIL.
 9. Verifier, reported only: each recording's rounds, `summary.stopReason`, `convergedRound`, `convention` and `provenance.modelSeconds`, and the number of decisions that needed more than one attempt (from `attempts`), in one table. No outcome of the model runs is a pass or fail line.
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criterion 5 is three replays on `qwen3-4b-24.json`, one each in round 0, a middle round and the last round. Criterion 8 is judged by reading the code, diff or text for the items it names, one sentence each: the verifier builds no fixture and runs no input, viewport or scenario of its own for it, and behaviour is exercised only through the frozen oracle, the commands this card names and the worker's tests. These cases are the whole of criteria 5 and 8; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** tools/naming-game/harness.contract.test.mjs

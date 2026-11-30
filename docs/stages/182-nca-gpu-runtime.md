@@ -100,6 +100,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 8. Verifier: `perl -CSD -ne 'print "$ARGV:$.\n" if /[\x{2013}\x{2014}]/' src/app/ncaGpu.ts` prints nothing, and the lines `git diff HEAD -- src/app/webglRenderer.ts` adds contain no en or em dash.
 9. Worker, reported and not judged: which branch of Deliverable 2 you took; the c1 differences at updates 1, 8 and 32; milliseconds per frame on the GPU and the CPU path at the default and at three organisms and eight updates a frame, if the route exists (a reading, not a criterion); `MAX_DRAW_BUFFERS` and whether you used one pass or four.
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criteria 5 and 6 are each judged by reading the code, diff or text for the items it names, one sentence each: the verifier builds no fixture and runs no input, viewport or scenario of its own for it, and behaviour is exercised only through the frozen oracle, the commands this card names and the worker's tests. Criterion 7 is judged on the files it names, as the oracle or the worker captured them: the verifier captures no further viewport, device profile or state: the files of Deliverable 3 for the branch taken. These cases are the whole of criteria 5, 6 and 7; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** e2e/nca-gpu-182.contract.spec.ts

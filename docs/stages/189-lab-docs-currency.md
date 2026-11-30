@@ -83,6 +83,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 4. Verifier, scope: the tree is uncommitted (workers make no commits). `git status --porcelain --untracked-files=all` and `git diff --stat HEAD` list nothing beyond `README.md`, `CLAUDE.md` and `AGENTS.md`, plus the `state` path the dispatch creates in every run worktree (an untracked `state` and the deletions under it); `README.md` is always among them (the four bullets and the version are wrong on the base). Do not compare with `dev`, which may have moved. Each passage in scope is correct, and differs from `HEAD` only where it was wrong: in `git diff -U0 HEAD`, `CLAUDE.md` and `AGENTS.md` show changes on line 6 only if the count was wrong, and on the Related line (139 and 73) only if the version there was not the one `docs/INTERFACE.md` states, and nowhere else; the README shows changes only in the sims section (heading to the line before "## Defaults and presets") and the kernel-contract sentence. No frozen block changed.
 5. Verifier, accuracy: each new or changed README bullet describes its sim in a way its catalogue subtitle or essay supports, in one short line, with no em dash or en dash. One sentence of evidence per new bullet.
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criterion 5 is each new or changed README bullet, read against that sim's catalogue subtitle or essay. These cases are the whole of criterion 5; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** src/app/labDocsCurrency.contract.test.cjs

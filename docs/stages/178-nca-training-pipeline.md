@@ -111,6 +111,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 8. Verifier scope: `git status --porcelain --untracked-files=all` and `git diff --stat HEAD` list, apart from the `state` path the dispatch creates, only paths inside Path claims, with no `.pt`, `.log`, venv or `__pycache__` file among them, and `git diff --quiet HEAD -- src/sims/neural-cellular-automaton/planarian-weights.contract.test.cjs` exits 0.
 9. Worker, reported and not judged: seconds and iterations per invocation; total loop time; the seed or seeds tried; and the oracle's readings for the exported file from `oracle.txt` (update 96, 300 and 500 MSE per seed; the update 400 MSE for each of seeds 1 to 20 after the cut, its median, and how many seeds stay above 1e-4) beside the spike's (median 2.4e-5, 6 of 20 above 1e-4, worst 3.6e-3). Did the half-plane damage help? Say so plainly either way.
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criteria 5 and 6 are each judged by reading the code, diff or text for the items it names, one sentence each: the verifier builds no fixture and runs no input, viewport or scenario of its own for it, and behaviour is exercised only through the frozen oracle, the commands this card names and the worker's tests. These cases are the whole of criteria 5 and 6; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** src/sims/neural-cellular-automaton/planarian-weights.contract.test.cjs

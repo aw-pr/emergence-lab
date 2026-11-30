@@ -80,6 +80,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 4. Verifier, by reading the diff: the value that reaches `trailFadeFor` on a ticked frame is the tick's own `dt` (no second clock), draws outside the tick carry no `frameSeconds`, and all three `drawMappedState` callers pass it. One sentence of evidence each.
 5. Verifier scope: apart from the `state` path the dispatch creates, only the claimed files change (the five paths in Path claims). No frozen block changes, no file under `src/sims/`, `public/` or `e2e/` changes. Every check in this card reads; none asks the verifier to edit a tracked file or run a git command that writes.
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criterion 4 is judged by reading the code, diff or text for the items it names, one sentence each: the verifier builds no fixture and runs no input, viewport or scenario of its own for it, and behaviour is exercised only through the frozen oracle, the commands this card names and the worker's tests. These cases are the whole of criterion 4; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** src/app/trailFade.contract.test.cjs

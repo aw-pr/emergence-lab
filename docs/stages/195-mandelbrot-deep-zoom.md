@@ -98,6 +98,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 6. Verifier: the dispatch envelope reports the time to a settled frame for the c = i and seahorse views at 1280x800, as measurements, not pass or fail lines.
 7. Verifier scope: apart from the `state` path the dispatch creates, `git status --porcelain --untracked-files=all` and `git diff --stat HEAD` list only the intended path claims. No frozen block changes.
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criterion 4 is judged by reading the code, diff or text for the items it names, one sentence each: the verifier builds no fixture and runs no input, viewport or scenario of its own for it, and behaviour is exercised only through the frozen oracle, the commands this card names and the worker's tests. Criterion 5 is the five frames named in deliverable 8. These cases are the whole of criteria 4 and 5; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** e2e/mandelbrot-deep-zoom-195.contract.spec.ts

@@ -78,6 +78,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 4. Verifier, by reading the diff: the built-in lookup runs only after both the personal and the trial lookups miss, is keyed by the route's slug, and the built-in path reuses the existing preset-session branches rather than a second copy of them. One sentence of evidence each.
 5. Verifier scope: apart from the `state` path the dispatch creates, only the claimed files change: `src/app/simView.ts` and, if used, `src/app/presetLibrary.ts`. No frozen block changes. Every check in this card reads; none asks the verifier to edit a tracked file or run a git command that writes.
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criterion 4 is judged by reading the code, diff or text for the items it names, one sentence each: the verifier builds no fixture and runs no input, viewport or scenario of its own for it, and behaviour is exercised only through the frozen oracle, the commands this card names and the worker's tests. These cases are the whole of criterion 4; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** e2e/builtin-presets-183.contract.spec.ts

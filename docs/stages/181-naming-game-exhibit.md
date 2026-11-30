@@ -112,6 +112,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 7. Verifier, reading (what the oracle cannot reach): open `#/naming-game` at one other desktop aspect (for example 1280 by 1024) and confirm the blocks stay crisp, separate and square-ish; read the kernel's palette (at least ten name colours, pairwise distinguishable), that `step`, `readState` and `readMetrics` allocate nothing, and that `roundsPerSecond` scales the replay. One sentence of evidence each.
 8. Verifier: read `essays/naming-game.md` and the About entry against card 176's statement of the paper; any wrong statement of the game, the convention criterion, the collective-bias finding or the committed-minority result, or any claim that the paper tested mixed populations, is a FAIL (one sentence of evidence each).
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criterion 6 is judged on the PNGs in `state/uat/181-naming-game-exhibit/look/` and `public/thumbnails/naming-game.png`. Criterion 7's live check is `#/naming-game` at 1280 by 1024 and at no other size; its other items and criterion 8 are read. These cases are the whole of criteria 6, 7 and 8; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** e2e/naming-game-181.contract.spec.ts

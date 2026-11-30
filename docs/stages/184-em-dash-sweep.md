@@ -71,6 +71,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 4. Verifier, scope: the tree is uncommitted (workers make no commits). `git status --porcelain --untracked-files=all` and `git diff --stat HEAD` list only modified files among the 18 essays, `src/app/registry.ts` and `src/app/about.ts`, plus the `state` path the dispatch creates in every run worktree (an untracked `state` and the deletions under it); no untracked file under `essays/`; `git diff --stat HEAD` reports equal insertions and deletions (planning base reference sweep: 20 files, 93 insertions, 93 deletions). Do not compare with `dev`, which may have moved. No frozen block changed.
 5. Verifier, reading: read every changed line of `git diff -U0 HEAD -- essays src/app/registry.ts src/app/about.ts`. FAIL only on an objective fault: a bracket opened and not closed in the same sentence (or closed without being opened), or a mark that changes what the sentence says (for example a comma that makes an aside read as a list item, or a colon that turns a clause into a definition it was not). Name each such line. A preference for a different mark where both read correctly is not a FAIL; record it in `additional_findings`.
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criterion 5 is every changed line of the one diff it names, judged for the two objective faults it defines and nothing else. These cases are the whole of criterion 5; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** src/app/emDashSweep.contract.test.cjs

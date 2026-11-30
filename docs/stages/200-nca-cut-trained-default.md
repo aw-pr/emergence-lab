@@ -116,6 +116,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 7. **Dashes.** Verifier: `perl -CSD -ne 'print "$ARGV:$.\n" if /[\x{2013}\x{2014}]/' essays/neural-cellular-automaton.md src/sims/neural-cellular-automaton/kernel.ts src/sims/neural-cellular-automaton/kernel.test.cjs` prints nothing, and the lines `git diff HEAD -- src/app/about.ts` adds contain no en or em dash.
 8. **Reported, not judged.** Worker: the readings (both stuck counts of 120, both medians, `flip`), the deciding run's output in `decide.txt`, and both runs' times.
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criteria 4 and 6 are each judged by reading the code, diff or text for the items it names, one sentence each: the verifier builds no fixture and runs no input, viewport or scenario of its own for it, and behaviour is exercised only through the frozen oracle, the commands this card names and the worker's tests. These cases are the whole of criteria 4 and 6; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** src/sims/neural-cellular-automaton/cut-trained-default.contract.test.cjs

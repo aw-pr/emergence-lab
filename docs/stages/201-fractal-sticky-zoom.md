@@ -87,6 +87,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 6. Verifier: the dispatch envelope reports, as measurements and not pass or fail lines, the rate the oracle prints (lines starting `201`) and the frame interval while the dive runs at 1280x800: the interval between animation-frame callbacks, median and worst over a few seconds.
 7. Verifier scope: apart from the `state` path the dispatch creates, `git status --porcelain --untracked-files=all` and `git diff --stat HEAD` list only the intended path claims. No frozen block changes.
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criterion 4 is judged on the PNGs in `state/uat/201-fractal-sticky-zoom/look/`: the verifier drives no gesture and captures no viewport of its own. Criterion 5 is judged by reading the code, diff or text for the items it names, one sentence each: the verifier builds no fixture and runs no input, viewport or scenario of its own for it, and behaviour is exercised only through the frozen oracle, the commands this card names and the worker's tests. Its look items use the same frames. These cases are the whole of criteria 4 and 5; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** e2e/fractal-sticky-zoom-201.contract.spec.ts

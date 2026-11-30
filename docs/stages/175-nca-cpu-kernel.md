@@ -125,6 +125,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 8. Verifier scope: `git status --porcelain --untracked-files=all` and `git diff --stat HEAD` list, apart from the `state` path the dispatch creates, only the paths in Path claims (ignored build output such as `.test-build/` does not appear), and `git diff --quiet HEAD -- src/sims/neural-cellular-automaton/kernel.contract.test.cjs src/sims/neural-cellular-automaton/weights` exits 0.
 9. Worker, reported and not judged: milliseconds per update on a grown organism (updates 100 to 300) at 64 by 64 and at 115 by 68 with 1 and with 3 organisms; the living-cell count at update 300 in each case. Card 180 sizes its grid and presets from these.
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criterion 6 is judged by reading the code, diff or text for the items it names, one sentence each: the verifier builds no fixture and runs no input, viewport or scenario of its own for it, and behaviour is exercised only through the frozen oracle, the commands this card names and the worker's tests. These cases are the whole of criterion 6; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** src/sims/neural-cellular-automaton/kernel.contract.test.cjs

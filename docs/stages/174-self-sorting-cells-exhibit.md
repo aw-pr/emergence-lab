@@ -106,6 +106,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 7. Verifier, reading: the essay describes card 171's rules correctly (three policies, two broken kinds, the three measures), states the departures from the paper, has clickable Markdown links to the paper and the demo as in deliverable 11, and claims nothing the sim does not do; the About text cites the paper and names the demo in plain text, without links or markup, and its brush and view wording matches deliverable 4. One sentence of evidence each.
 8. Worker, reported and not judged: the grid size `data-render-size` at 1440 by 900, 390 by 844 and 2560 by 1440; the iteration count at which each preset's look-pack `end` frame was taken; and the thumbnail step count chosen.
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criterion 6 is judged on the files it names, as the oracle or the worker captured them: the verifier captures no further viewport, device profile or state: the files of deliverable 12 and the thumbnail. Criterion 7 is judged by reading the code, diff or text for the items it names, one sentence each: the verifier builds no fixture and runs no input, viewport or scenario of its own for it, and behaviour is exercised only through the frozen oracle, the commands this card names and the worker's tests. These cases are the whole of criteria 6 and 7; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** e2e/self-sorting-cells-174.contract.spec.ts

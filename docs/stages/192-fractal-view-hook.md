@@ -81,6 +81,8 @@ The verifier will check each of these. Failure of any one is a failure of the st
 4. Verifier, by reading the diff (these are what the oracle cannot see cheaply): `idle()` waits on real state (pending deferred commit, an active drag, render quality, any refinement or animation the page already has), not on a fixed delay alone; `renders()` counts at the renderer, not by watching DOM attributes, and counts resizes and same-parameter resets as `full`; `setView` uses the Home button's commit path and validates before it changes anything; during a gesture `view()` returns the parameters of the frame most recently handed to the renderer, not the settled target; pending `idle()` promises resolve at teardown; the hook is installed on the canvas-2D path too and only for the three slugs.
 5. Verifier scope: apart from the `state` path the dispatch creates, `git status --porcelain --untracked-files=all` and `git diff --stat HEAD` list only the claimed files. No frozen block changes.
 
+**Finish line (operator's fleet instruction, 30 November 2026).** Criterion 4 is judged by reading the code, diff or text for the items it names, one sentence each: the verifier builds no fixture and runs no input, viewport or scenario of its own for it, and behaviour is exercised only through the frozen oracle, the commands this card names and the worker's tests. These cases are the whole of criterion 4; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
+
 ## Contract test
 
 - **Test file:** e2e/fractal-hook-192.contract.spec.ts
