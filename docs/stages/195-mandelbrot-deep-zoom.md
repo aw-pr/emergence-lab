@@ -5,7 +5,8 @@
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Worker:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Verifier:** GPT-6.2 Sol <gpt-6-2-sol@local>
+- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
+- **Verifier change:** GPT-6.2 Sol to GPT-6.1 Sol on the operator's fleet decision of 30 November 2026.
 - **Base branch:** dev
 - **Run branch:** autometta/195-mandelbrot-deep-zoom
 - **Worker effort:** high
