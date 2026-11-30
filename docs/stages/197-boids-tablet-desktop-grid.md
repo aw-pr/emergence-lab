@@ -15,7 +15,8 @@
 - **Recovery attempts:** 5
 - **Recovery attempt:** 1
 - **Depends on:** 196-boids-gpu-tablet-phone
-- **Dispatch:** serial
+- **Dispatch:** stacked
+- **Path claims:** src/app/qualityProfiles.ts, src/app/simView.ts, src/app/qualityProfiles.test.cjs
 - **Pairing rationale:** an opening-default change across the quality profile and the sim view's start-up, with a persistence subtlety (a CPU-path opening value must never be stored as the user's choice), in code the Opus 5.5 family has changed before (cards 165, 168 and 169). The verifier is Astra, the frontier verification seat, because the point of the card is a look: whether the tablet frames read as the desktop's, scaled to the screen, and not as the coarse grid they replace. The acceptance itself is a frozen Playwright contract both seats run.
 - **Open decisions:** none
 - **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
