@@ -15,7 +15,8 @@
 - **Recovery attempts:** 5
 - **Recovery attempt:** 1
 - **Depends on:** 173-weights-as-tissue-kernel
-- **Dispatch:** serial
+- **Dispatch:** stacked
+- **Path claims:** src/sims/network-merging/kernel.ts, src/sims/network-merging/kernel.test.cjs, src/app/registry.ts, src/app/about.ts, src/app/presets.ts, src/app/colormap.ts, src/app/renderModes.ts, src/app/qualityProfiles.ts, src/app/gallery.ts, docs/audits/2026-09-12-param-groups-before.json, e2e/smoke.spec.ts, essays/network-merging.md, public/thumbnails/network-merging.png, scripts/generate-thumbnails.mjs
 - **Pairing rationale:** Fable as worker because the card is a new kernel with a training schedule, exact interpolation guarantees and a layout, plus the whole exhibit (presentation, presets, essay, thumbnail): high complexity and UI in one card. Astra as verifier because the point of the sim is a look (a sibling blend that morphs and a stranger blend that turns to mush) that the verifier must judge from the look pack, beside a frozen contract whose kernel tests run in Node and whose browser tests it runs in a real browser.
 - **Open decisions:** none
 - **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in.
