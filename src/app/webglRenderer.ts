@@ -22,6 +22,7 @@ import {
   createGpuSandpile,
   type SandpileDiagnosticCanvas,
 } from "./sandpileGpu.ts";
+import { createGpuNca, type NcaDiagnosticCanvas } from "./ncaGpu.ts";
 import {
   boidsGpuEligible,
   createGpuBoids,
@@ -1372,6 +1373,19 @@ const GPU_FIELD_ENGINES = [
       delete canvas.sandpileReadGrains;
       delete canvas.sandpileReadState;
       delete canvas.sandpileRoundCount;
+    },
+  }),
+  fieldEngine({
+    create: (gl, quadBuffer) => createGpuNca(gl, quadBuffer),
+    mode: "grid",
+    matchesState: isNcaState,
+    attach(canvas: NcaDiagnosticCanvas, engine) {
+      canvas.ncaReadState = () => engine.readState();
+      canvas.ncaUpdateCount = () => engine.updateCount;
+    },
+    detach(canvas: NcaDiagnosticCanvas) {
+      delete canvas.ncaReadState;
+      delete canvas.ncaUpdateCount;
     },
   }),
 ];
@@ -3483,6 +3497,10 @@ function isGrayScottState(kernel: SimKernel): boolean {
     kernel.channelLabels[0] === "U" &&
     kernel.channelLabels[1] === "V"
   );
+}
+
+function isNcaState(kernel: SimKernel): boolean {
+  return kernel.name === "Neural Cellular Automaton" && kernel.channelCount === 4;
 }
 
 function isSandpileState(kernel: SimKernel): boolean {
