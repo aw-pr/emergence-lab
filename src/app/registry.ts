@@ -422,6 +422,18 @@ const CATALOGUE: readonly SimEntry[] = [
     },
   },
   {
+    slug: "self-sorting-cells",
+    name: "Self-Sorting Cells",
+    family: "Morphogenesis",
+    subtitle: "Shuffled rows sort themselves one cell swap at a time.",
+    description:
+      "Each cell follows its own rule for swapping places until its row runs from dark to bright. Break a few cells to see which rules can still bring the row into order.",
+    load: async () => {
+      const mod = await import("../sims/self-sorting-cells/kernel.ts");
+      return pickKernelExport(mod as Record<string, unknown>);
+    },
+  },
+  {
     slug: "neural-cellular-automaton",
     name: "Neural Cellular Automaton",
     family: "Morphogenesis",

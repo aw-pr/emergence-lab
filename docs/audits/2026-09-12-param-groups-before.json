@@ -500,6 +500,30 @@
     ],
     "view": []
   },
+  "self-sorting-cells": {
+    "sections": [
+      {
+        "keys": [
+          "algotypes",
+          "values"
+        ],
+        "label": "Cells"
+      },
+      {
+        "keys": [
+          "frozenShare",
+          "frozenKind"
+        ],
+        "label": "Damage"
+      }
+    ],
+    "ungrouped": [
+      "activationsPerCell"
+    ],
+    "view": [
+      "view"
+    ]
+  },
   "swarmalators": {
     "sections": [
       {

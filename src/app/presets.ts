@@ -858,6 +858,92 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
       params: { states: 23, threshold: 1, neighbourhood: "moore" },
     },
   ],
+  "self-sorting-cells": [
+    {
+      id: "bubble-sort",
+      label: "Bubble sort",
+      params: {
+        algotypes: "bubble",
+        values: "distinct",
+        frozenShare: 0,
+        frozenKind: "movable",
+        activationsPerCell: 0.25,
+        view: "value",
+      },
+    },
+    {
+      id: "insertion-sort",
+      label: "Insertion sort",
+      params: {
+        algotypes: "insertion",
+        values: "distinct",
+        frozenShare: 0,
+        frozenKind: "movable",
+        activationsPerCell: 4,
+        view: "value",
+      },
+    },
+    {
+      id: "selection-sort",
+      label: "Selection sort",
+      params: {
+        algotypes: "selection",
+        values: "distinct",
+        frozenShare: 0,
+        frozenKind: "movable",
+        activationsPerCell: 0.25,
+        view: "value",
+      },
+    },
+    {
+      id: "mixed-policies",
+      label: "Two policies clump",
+      params: {
+        algotypes: "bubble-selection",
+        values: "distinct",
+        frozenShare: 0,
+        frozenKind: "movable",
+        activationsPerCell: 0.15,
+        view: "algotype",
+      },
+    },
+    {
+      id: "repeated-values",
+      label: "Repeated values stay clumped",
+      params: {
+        algotypes: "insertion-selection",
+        values: "repeated",
+        frozenShare: 0,
+        frozenKind: "movable",
+        activationsPerCell: 1,
+        view: "algotype",
+      },
+    },
+    {
+      id: "broken-pushed-aside",
+      label: "Broken cells pushed aside",
+      params: {
+        algotypes: "bubble",
+        values: "distinct",
+        frozenShare: 0.03,
+        frozenKind: "movable",
+        activationsPerCell: 0.25,
+        view: "value",
+      },
+    },
+    {
+      id: "stuck-routed-around",
+      label: "Stuck cells routed around",
+      params: {
+        algotypes: "selection",
+        values: "distinct",
+        frozenShare: 0.03,
+        frozenKind: "immovable",
+        activationsPerCell: 0.25,
+        view: "value",
+      },
+    },
+  ],
   "neural-cellular-automaton": [
     {
       id: "grow",

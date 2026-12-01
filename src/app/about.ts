@@ -218,6 +218,14 @@ const ABOUT: Readonly<Record<string, SimAbout>> = {
     interaction:
       "Click and drag to add mass to the field. Most blobs you draw are simply the wrong density and dissolve, since the growth function only rewards a neighbourhood close to μ. Some condense into a creature and glide away, which is roughly how Lenia's zoo was found: not designed, but stumbled on.",
   },
+  "self-sorting-cells": {
+    history:
+      "Zhang, Goldstein and Levin first posted their preprint Classical sorting algorithms as a model of morphogenesis in December 2023 (arXiv 2401.05375). They ask how a pattern takes shape when each cell acts as an agent and no central controller directs the moves. An earlier interactive demo, Sorting as Morphogenesis, is at waveplate.github.io.",
+    maths:
+      "A bubble cell checks one random neighbour and swaps an out-of-order pair (sortedness is the share of cells at least as large as their left neighbour, counting the first cell as ordered). An insertion cell swaps left past a larger neighbour once the stretch to its left is ordered, starting a new stretch after each broken cell. A selection cell tries target columns from the left until it can swap with a larger occupant, so even distant cells can become neighbours (aggregation is the share of neighbouring pairs with the same policy).",
+    interaction:
+      "Press or drag to break cells under the brush, which places one disc per pointer event, so a fast drag can leave gaps. Broken cells stop making moves, and the Broken cells can move setting decides whether other cells can push them. Changing the view or activation rate keeps the current run, while changing any other model parameter restarts it from the same seed and clears brush damage.",
+  },
 };
 
 export function aboutFor(slug: string, variant?: string): SimAbout | undefined {

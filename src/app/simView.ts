@@ -72,6 +72,7 @@ interface PointerCellMapper {
  * their whole schema below the View section.
  */
 const VIEW_PARAM_KEYS: Readonly<Record<string, readonly string[]>> = {
+  "self-sorting-cells": ["view"],
   "logistic-mandelbrot": [
     "geometryMode",
     "surfaceOpacity",

@@ -38,6 +38,7 @@ function thumbnailParamOverrides(slug: string, cells: number): SimParams {
  * the area and the flocks never form, so they run at app scale and the still
  * is downsampled into the card. */
 function thumbnailSimScale(slug: string): number {
+  if (slug === "self-sorting-cells") return 0.16;
   if (slug === "neural-cellular-automaton") return 0.18;
   return slug === "boids" ? 2.5 : 1;
 }
