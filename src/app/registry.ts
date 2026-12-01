@@ -422,6 +422,18 @@ const CATALOGUE: readonly SimEntry[] = [
     },
   },
   {
+    slug: "network-merging",
+    name: "Network Merging",
+    family: "Neural Networks",
+    subtitle: "Can you turn a planarian into a monogram by averaging two networks?",
+    description:
+      "Watch two networks learn a picture each. Slide between their weights and see what survives when the networks share a starting point or learn independently.",
+    load: async () => {
+      const mod = await import("../sims/network-merging/kernel.ts");
+      return pickKernelExport(mod as Record<string, unknown>);
+    },
+  },
+  {
     slug: "self-sorting-cells",
     name: "Self-Sorting Cells",
     family: "Morphogenesis",

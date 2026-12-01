@@ -858,6 +858,11 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
       params: { states: 23, threshold: 1, neighbourhood: "moore" },
     },
   ],
+  "network-merging": [
+    { id: "siblings", label: "Siblings", params: { mode: "siblings", autoSweep: true } },
+    { id: "strangers", label: "Strangers", params: { mode: "strangers", autoSweep: true } },
+    { id: "midpoint", label: "Sibling midpoint", params: { mode: "siblings", autoSweep: false, blend: 0.5 } },
+  ],
   "self-sorting-cells": [
     {
       id: "bubble-sort",

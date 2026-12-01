@@ -436,6 +436,27 @@
     ],
     "view": []
   },
+  "network-merging": {
+    "sections": [
+      {
+        "keys": [
+          "mode",
+          "stepsPerFrame"
+        ],
+        "label": "Training"
+      },
+      {
+        "keys": [
+          "blend",
+          "autoSweep",
+          "sweepSteps"
+        ],
+        "label": "Blend"
+      }
+    ],
+    "ungrouped": [],
+    "view": []
+  },
   "neural-cellular-automaton": {
     "sections": [],
     "ungrouped": [

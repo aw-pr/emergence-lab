@@ -34,6 +34,7 @@ const SERVER_STOP_GRACE_MS = 3_000;
 // Slow-developing sims need more than the default 48 steps to reach a
 // representative still. Offline generation makes this free.
 const STEPS_BY_SLUG = {
+  "network-merging": 1080,
   "self-sorting-cells": 200,
   "neural-cellular-automaton": 300,
   "abelian-sandpile": 2000,

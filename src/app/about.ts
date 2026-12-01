@@ -218,6 +218,12 @@ const ABOUT: Readonly<Record<string, SimAbout>> = {
     interaction:
       "Click and drag to add mass to the field. Most blobs you draw are simply the wrong density and dissolve, since the growth function only rewards a neighbourhood close to μ. Some condense into a creature and glide away, which is roughly how Lenia's zoo was found: not designed, but stumbled on.",
   },
+  "network-merging": {
+    history:
+      "Frankle and colleagues studied when two training runs could be joined by a straight line of low error in Linear Mode Connectivity and the Lottery Ticket Hypothesis (ICML, 2020). Wortsman and colleagues averaged models fine-tuned from a common starting point in Model soups (ICML, 2022). A hidden layer can reorder its neurons and compensate in the next layer while drawing exactly the same picture. Mixing weights by position can therefore pair unrelated features. Ainsworth, Hayase and Srinivasa aligned the neurons before averaging in Git Re-Basin (arXiv 2209.04836, 2022).",
+    maths:
+      "The middle network takes (1 - alpha) * A + alpha * B for each weight and bias, then draws its own picture. The marker below it runs from A at zero to B at one. Each loss curve measures the blend's mean squared colour error against one original artwork, the planarian or the AW mark. Lower means a closer match.",
+  },
   "self-sorting-cells": {
     history:
       "Zhang, Goldstein and Levin first posted their preprint Classical sorting algorithms as a model of morphogenesis in December 2023 (arXiv 2401.05375). They ask how a pattern takes shape when each cell acts as an agent and no central controller directs the moves. An earlier interactive demo, Sorting as Morphogenesis, is at waveplate.github.io.",

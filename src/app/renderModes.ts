@@ -8,6 +8,7 @@ const GRID_SLUGS = new Set([
   "cyclic-ca",
   "ising-model",
   "neural-cellular-automaton",
+  "network-merging",
   "self-sorting-cells",
   // Grain counts on a lattice, not a continuous field. Smoothing interpolated
   // between neighbouring terraces and resampled the fractal, which read as
