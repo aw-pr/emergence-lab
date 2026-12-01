@@ -85,6 +85,16 @@ export interface FractalCanvasInteractionOptions {
   commitParams: (next: SimParams) => void;
 }
 
+export function clampFractalParam(
+  schema: readonly ParamDescriptor[],
+  key: string,
+  value: number,
+): number {
+  const descriptor = schema.find((p) => p.key === key);
+  if (descriptor?.type !== "number") return value;
+  return Math.min(descriptor.max ?? Infinity, Math.max(descriptor.min ?? -Infinity, value));
+}
+
 export interface Orbit3DMarkerClientSnapshot {
   re: number;
   im: number;
@@ -311,10 +321,10 @@ export function attachLogisticMandelbrotCanvasInteractions(
  */
 export function attachFractalCanvasInteractions(
   options: FractalCanvasInteractionOptions,
-): () => void {
+): { isPending(): boolean; dispose(): void } {
   const { canvas, paramSchema, getParams, previewParams, commitParams } = options;
   const slug = options.slug;
-  if (!isFractalViewSlug(slug)) return () => {};
+  if (!isFractalViewSlug(slug)) return { isPending: () => false, dispose() {} };
 
   const abort = new AbortController();
   const { signal } = abort;
@@ -332,17 +342,7 @@ export function attachFractalCanvasInteractions(
   let previewFrame = 0;
   let settleTimer = 0;
 
-  const bounds = (key: string): { min: number; max: number } => {
-    const d = paramSchema.find((p) => p.key === key);
-    const min = d?.type === "number" ? d.min ?? -Infinity : -Infinity;
-    const max = d?.type === "number" ? d.max ?? Infinity : Infinity;
-    return { min, max };
-  };
-
-  const clampKey = (key: string, value: number): number => {
-    const { min, max } = bounds(key);
-    return Math.min(max, Math.max(min, value));
-  };
+  const clampKey = (key: string, value: number): number => clampFractalParam(paramSchema, key, value);
 
   const num = (params: SimParams, key: string, fallback: number): number => {
     const v = params[key];
@@ -554,9 +554,12 @@ export function attachFractalCanvasInteractions(
   canvas.addEventListener("pointerup", (ev) => endDrag(ev, true), { signal });
   canvas.addEventListener("pointercancel", (ev) => endDrag(ev, false), { signal });
 
-  return () => {
-    abort.abort();
-    if (previewFrame !== 0) cancelAnimationFrame(previewFrame);
-    window.clearTimeout(settleTimer);
+  return {
+    isPending: () => dragPointerId !== null || gestureStart !== null || pendingParams !== null,
+    dispose() {
+      abort.abort();
+      if (previewFrame !== 0) cancelAnimationFrame(previewFrame);
+      window.clearTimeout(settleTimer);
+    },
   };
 }

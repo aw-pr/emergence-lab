@@ -128,6 +128,7 @@ import {
   shouldUseSmoothCanvasPresentation,
 } from "./renderModes.ts";
 import { isFractalViewSlug, zoomAroundPoint } from "./fractalView.ts";
+import { attachFractalHook } from "./fractalHook.ts";
 import { qualityProfileFor, tierParamOverridesFor } from "./qualityProfiles.ts";
 
 const FORMULAS_BY_SLUG: Readonly<Record<string, readonly string[]>> = {
@@ -879,6 +880,7 @@ export async function renderSimView(
   }
 
   let detachFractalInteractions: (() => void) | undefined;
+  let detachFractalHook: (() => void) | undefined;
   let detachFractalPaletteKeys: (() => void) | undefined;
   let detachFractalViewKeys: (() => void) | undefined;
   let detachOrbit3dInteractions: (() => void) | undefined;
@@ -997,7 +999,7 @@ export async function renderSimView(
       controls.syncParamsFromExternal(next);
       updateZoomHud(next);
     };
-    detachFractalInteractions = attachFractalCanvasInteractions({
+    const interactions = attachFractalCanvasInteractions({
       slug,
       canvas: layout.canvas,
       paramSchema: kernel.paramSchema,
@@ -1005,6 +1007,12 @@ export async function renderSimView(
       previewParams: previewFractalParams,
       commitParams: commitFractalParams,
     });
+    detachFractalInteractions = interactions.dispose;
+    if (slug === "mandelbrot" || slug === "julia-set" || slug === "burning-ship") {
+      detachFractalHook = attachFractalHook(
+        layout.canvas, slug, kernel.paramSchema, renderer, interactions.isPending, commitFractalParams,
+      );
+    }
     detachFractalPaletteKeys = attachFractalPaletteCycleKeyboard({
       slug,
       paramSchema: kernel.paramSchema,
@@ -1110,6 +1118,7 @@ export async function renderSimView(
       layout.aboutPanel?.close();
       exitTopLayer(layout.body);
       detachFractalInteractions?.();
+      detachFractalHook?.();
       detachFractalPaletteKeys?.();
       detachFractalViewKeys?.();
       detachOrbit3dInteractions?.();

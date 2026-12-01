@@ -129,6 +129,8 @@ export class Renderer {
 
   private resizeObserver: ResizeObserver | null = null;
   private resizeFrame = 0;
+  private fractalQuality: "preview" | "full" | undefined;
+  private readonly fractalRenders = { full: 0, preview: 0 };
 
   /** Present only for a kernel whose metrics are charted. */
   private readonly metricsOut: Float32Array | null;
@@ -232,6 +234,14 @@ export class Renderer {
 
   currentParams(): SimParams {
     return { ...this.params };
+  }
+
+  fractalRenderCounts(): { full: number; preview: number } {
+    return { ...this.fractalRenders };
+  }
+
+  isFractalFrameSettled(): boolean {
+    return this.fractalQuality === "full" && this.resizeFrame === 0;
   }
 
   play(): void {
@@ -791,7 +801,10 @@ export class Renderer {
     if (typeof ResizeObserver === "undefined") return;
     this.resizeObserver = new ResizeObserver(() => {
       cancelAnimationFrame(this.resizeFrame);
-      this.resizeFrame = requestAnimationFrame(() => this.handleResize());
+      this.resizeFrame = requestAnimationFrame(() => {
+        this.resizeFrame = 0;
+        this.handleResize();
+      });
     });
     this.resizeObserver.observe(this.canvas);
   }
@@ -881,6 +894,10 @@ export class Renderer {
     }
     this.onIterationChange?.(this.iterationCount);
     this.draw();
+    if (this.renderMode === "fractal") {
+      this.fractalRenders[quality]++;
+      this.fractalQuality = quality;
+    }
   }
 
   private computeDisplaySize(): { width: number; height: number } {
