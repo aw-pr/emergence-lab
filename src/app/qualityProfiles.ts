@@ -90,16 +90,16 @@ const ULTRA_DEFAULTS = new Set([
 
 /**
  * Opening param values that depend on the device tier. Boids' neighbour radii
- * are absolute grid cells, so its count is really a density: the desktop
- * default over the ultra grid is about 0.017 boids a cell, and the same count
- * in a tablet or phone grid packs so tightly that no flock forms.
+ * are measured in grid cells. On a tablet the Ultra grid takes 21000 boids
+ * and on a phone the Balanced grid takes 5000, keeping their density close
+ * to the desktop's 28000 boids on Ultra.
  */
 export function tierParamOverridesFor(
   slug: string,
   tier: DeviceTier = detectDeviceTier(),
 ): Record<string, number> {
   if (tier === "desktop") return {};
-  if (slug === "boids") return { boidCount: tier === "tablet" ? 7000 : 5000 };
+  if (slug === "boids") return { boidCount: tier === "tablet" ? 21000 : 5000 };
   if (slug === "logistic-mandelbrot") {
     // Tail refinement is the costly share of the cloud on a tablet GPU: with
     // it off, the ultra grid moves smoothly under a finger and the bulbs keep
@@ -107,6 +107,13 @@ export function tierParamOverridesFor(
     return tier === "tablet" ? { edgeGlow: 1, tailRefinement: 0 } : { edgeGlow: 1 };
   }
   return {};
+}
+
+export function tierCpuFallbackParamsFor(
+  slug: string,
+  tier: DeviceTier = detectDeviceTier(),
+): Record<string, number> {
+  return slug === "boids" && tier === "tablet" ? { boidCount: 7000 } : {};
 }
 
 export function qualityProfileFor(
@@ -147,8 +154,9 @@ export function qualityProfileFor(
     // tierParamOverridesFor), which is what makes the ultra grid affordable.
     defaultPreset = capPreset(
       defaultPreset,
-      slug === "logistic-mandelbrot" ? "ultra" : "balanced",
+      slug === "logistic-mandelbrot" || slug === "boids" ? "ultra" : "balanced",
     );
+    if (slug === "boids") cpuFallbackPreset = "balanced";
   } else if (tier === "phone") {
     defaultPreset = capPreset(defaultPreset, "balanced");
     if (PHONE_FORCED_PERFORMANCE.has(slug)) defaultPreset = "performance";

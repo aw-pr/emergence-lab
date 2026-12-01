@@ -130,7 +130,12 @@ import {
 } from "./renderModes.ts";
 import { isFractalViewSlug } from "./fractalView.ts";
 import { attachFractalHook } from "./fractalHook.ts";
-import { qualityProfileFor, tierParamOverridesFor } from "./qualityProfiles.ts";
+import {
+  detectDeviceTier,
+  qualityProfileFor,
+  tierCpuFallbackParamsFor,
+  tierParamOverridesFor,
+} from "./qualityProfiles.ts";
 
 const FORMULAS_BY_SLUG: Readonly<Record<string, readonly string[]>> = {
   "gray-scott": [
@@ -446,10 +451,11 @@ export async function renderSimView(
 
   if (options.signal?.aborted) { immersiveAbort.abort(); kernel.destroy(); return { dispose() {} }; }
 
+  const tier = detectDeviceTier();
   const factoryParams: SimParams = {
     ...defaultParamsFromSchema(kernel.paramSchema),
     ...defaultParamOverridesFor(slug),
-    ...tierParamOverridesFor(slug),
+    ...tierParamOverridesFor(slug, tier),
     ...(variantDef?.params ?? {}),
   };
   const restored: SimParams = snapshot ? { ...snapshot.params } : restorePersistedParams(
@@ -502,7 +508,7 @@ export async function renderSimView(
   const speedProfile = speedProfileFor(slug);
   let stepsPerFrame = snapshot?.stepsPerFrame ?? speedProfile.initial;
   const fractal = isFractalSlug(slug);
-  const qualityProfile = qualityProfileFor(slug, renderMode);
+  const qualityProfile = qualityProfileFor(slug, renderMode, tier);
   let defaultResolution = qualityProfile.defaultPreset;
   const chosenResolution = snapshot?.resolution ?? loadResolution(slug);
   let resolution = snapshot?.resolution ?? resolveResolution(slug, defaultResolution);
@@ -552,6 +558,14 @@ export async function renderSimView(
     if (chosenResolution == null) {
       resolution = cpuFallbackPreset;
       renderer.setResolution(resolution);
+    }
+    const fallbackParams = tierCpuFallbackParamsFor(slug, tier);
+    Object.assign(factoryParams, fallbackParams);
+    const fallbackKeys = Object.keys(fallbackParams);
+    if (!snapshot && fallbackKeys.length > 0) {
+      const cpuParams = restorePersistedParams(slug, kernel.paramSchema, factoryParams);
+      for (const key of fallbackKeys) params[key] = cpuParams[key];
+      renderer.reset(params);
     }
   }
 

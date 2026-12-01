@@ -4,6 +4,7 @@ const test = require("node:test");
 const {
   classifyDeviceTier,
   qualityProfileFor,
+  tierCpuFallbackParamsFor,
   tierParamOverridesFor,
 } = require("../../.test-build/app/qualityProfiles.js");
 
@@ -34,8 +35,14 @@ test("qualityProfileFor: logistic-mandelbrot is forced to performance on phone",
 });
 
 test("qualityProfileFor: an ULTRA_DEFAULTS sim caps to balanced on tablet", () => {
-  const profile = qualityProfileFor("boids", "grid", "tablet");
+  const profile = qualityProfileFor("game-of-life", "grid", "tablet");
   assert.equal(profile.defaultPreset, "balanced");
+});
+
+test("qualityProfileFor: tablet Boids opens on Ultra with a Balanced CPU fallback", () => {
+  const profile = qualityProfileFor("boids", "particle", "tablet");
+  assert.equal(profile.defaultPreset, "ultra");
+  assert.equal(profile.cpuFallbackPreset, "balanced");
 });
 
 test("qualityProfileFor: an ULTRA_DEFAULTS sim stays ultra on desktop", () => {
@@ -93,8 +100,15 @@ test("qualityProfileFor: sandpile uses device pixels on desktop and Balanced els
 
 test("tierParamOverridesFor: Boids keeps the desktop density on the smaller tablet and phone grids", () => {
   assert.deepEqual(tierParamOverridesFor("boids", "desktop"), {});
-  assert.deepEqual(tierParamOverridesFor("boids", "tablet"), { boidCount: 7000 });
+  assert.deepEqual(tierParamOverridesFor("boids", "tablet"), { boidCount: 21000 });
   assert.deepEqual(tierParamOverridesFor("boids", "phone"), { boidCount: 5000 });
+});
+
+test("tierCpuFallbackParamsFor: only tablet Boids takes the smaller CPU flock", () => {
+  assert.deepEqual(tierCpuFallbackParamsFor("boids", "tablet"), { boidCount: 7000 });
+  assert.deepEqual(tierCpuFallbackParamsFor("boids", "desktop"), {});
+  assert.deepEqual(tierCpuFallbackParamsFor("boids", "phone"), {});
+  assert.deepEqual(tierCpuFallbackParamsFor("game-of-life", "tablet"), {});
 });
 
 test("tierParamOverridesFor: logistic-Mandelbrot opens with edge glow 1 on tablet and phone, and tail refinement off on tablet", () => {
