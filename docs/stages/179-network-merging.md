@@ -148,3 +148,16 @@ Run browser checks headless by default (WebGL2 works headless on this machine th
 The oracle's kernel tests train eight networks to completion and take several minutes on a loaded machine; if one foreground command risks the ten-minute cap on a shell command, split the run with `--grep` (for example `--grep "179 k"` then `--grep "179 e"`). The browser tests wait for pictures, never for frame rates, with polls of up to 150 s; a slow page is not a failure and is never a reason to change a threshold.
 
 Running this card's acceptance commands writes git-ignored build and evidence output (`.test-build/`, `dist/`, `test-results/` and `state/uat/179-network-merging/`); that is expected, is not a change to the tree, and both seats may do it.
+
+## Referee ruling
+
+Round 1 (amend).
+Criteria: 4
+Reason: Criterion 4 pins the untracked code `??` for the new thumbnail, but this card ran as a stacked dependant of 173: when 173 landed, the harness's stacked replay reset the run worktree's index to the landed base and re-added the worker's new files, so the verifier saw the staged-add code `A` for the same single path and failed the criterion as written. The FAIL is a correct literal reading and the candidate needs no change: what the criterion protects is that the thumbnail is the only path under `public/thumbnails` that differs from the dispatch base and that it is a new file, and the candidate meets that. Accepting a second status code, and comparing trees for a committed candidate, is a change of the criterion's wording and meaning, so it is an amendment, limited to criterion 4. The operator approved this amendment on 1 December 2026 (`state/uat/179-network-merging/operator-amendment.md`). The frozen oracle does not assert Git status and is unchanged; every other criterion stands as written.
+Previous digest: sha256:ad7c1624d697db81906fa0d8e0699dbb74abdfafcdc3407956d961a71ac8d468
+Current digest: sha256:ad7c1624d697db81906fa0d8e0699dbb74abdfafcdc3407956d961a71ac8d468
+Ruling: state/uat/179-network-merging/referee/1/ruling.json
+Criterion: Acceptance criterion 4
+Reads now: 4. Verifier: `git status --porcelain public/thumbnails` prints exactly one line, `?? public/thumbnails/network-merging.png`. Planning base: prints nothing (red: no thumbnail yet).
+Reads after: 4. Verifier: exactly one path under `public/thumbnails` differs from the dispatch base, `public/thumbnails/network-merging.png`, and it is newly added. Where the candidate's changes are uncommitted, `git status --porcelain public/thumbnails` prints exactly one line, for that path, with status `??` (untracked) or `A` in the index column and a blank worktree column (staged for addition, which is how the harness's stacked replay leaves a dependant's new files). Where the candidate is a preserved commit, `git diff --no-renames --name-status <dispatch base> <candidate> -- public/thumbnails` prints exactly one line, status `A` then that path, and `git status --porcelain public/thumbnails` prints nothing. Any other status code (modified, deleted, renamed, or added and then modified), a second line, or any other path under `public/thumbnails` is a FAIL. Planning base: prints nothing (red: no thumbnail yet).
+The referee decided this reading and flagged it for the operator.
