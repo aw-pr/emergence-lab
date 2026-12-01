@@ -102,6 +102,8 @@ const VIEW_PARAM_KEYS: Readonly<Record<string, readonly string[]>> = {
 };
 
 import type { ParamDescriptor, SimKernel, SimParams } from "./types.ts";
+import { createMetricsChart } from "./metricsChart.ts";
+import { sampledMetricSchema } from "./metricsHistory.ts";
 import { presetsFor } from "./presets.ts";
 import {
   channelMappingFor,
@@ -868,6 +870,14 @@ export async function renderSimView(
 
   renderLegend(layout.legend, kernel, colourOptions);
 
+  let detachMetricsChart: (() => void) | undefined;
+  const metricSchema = sampledMetricSchema(kernel);
+  if (metricSchema) {
+    const chart = createMetricsChart(metricSchema);
+    detachMetricsChart = placeAboveLegend(chart.root, layout.stage, layout.legend);
+    renderer.setMetricsSink(chart);
+  }
+
   let detachFractalInteractions: (() => void) | undefined;
   let detachFractalPaletteKeys: (() => void) | undefined;
   let detachFractalViewKeys: (() => void) | undefined;
@@ -1104,6 +1114,7 @@ export async function renderSimView(
       detachFractalViewKeys?.();
       detachOrbit3dInteractions?.();
       detachPointerImpulse?.();
+      detachMetricsChart?.();
       renderer.destroy();
       controls.dispose();
     },
@@ -2053,6 +2064,53 @@ function renderLegend(
 
     container.appendChild(swatch);
   }
+}
+
+const METRICS_CHART_GAP = 8;
+const METRICS_CHART_FALLBACK_BOTTOM = 16;
+const METRICS_CHART_SIDE_MARGIN = 16;
+const METRICS_CHART_MIN_STAGE_WIDTH = 200;
+/** Below this much room under the stage centre the stacked panel would squeeze its plot. */
+const METRICS_CHART_STACKED_ROOM = 160;
+/** The narrowest panel that still holds the toggle beside a full-width plot. */
+const METRICS_CHART_COMPACT_MIN_WIDTH = 330;
+
+/**
+ * Mounts the chart in the stage directly above the legend. The legend's
+ * height grows with its rows and its wrapping, so the offset is measured, and
+ * measured again whenever the legend or the stage changes size. Returns the
+ * detach function.
+ */
+function placeAboveLegend(
+  chart: HTMLElement,
+  stage: HTMLElement,
+  legend: HTMLElement,
+): () => void {
+  const place = (): void => {
+    chart.hidden = stage.clientWidth < METRICS_CHART_MIN_STAGE_WIDTH;
+    let bottom = METRICS_CHART_FALLBACK_BOTTOM;
+    if (legend.offsetHeight > 0) {
+      bottom = stage.clientHeight - legend.offsetTop + METRICS_CHART_GAP;
+      chart.style.setProperty("--metrics-chart-bottom", `${bottom}px`);
+    } else {
+      chart.style.removeProperty("--metrics-chart-bottom");
+    }
+    // On a short stage (a phone with the parameters open) the readings give
+    // way and the toggle moves beside the plot, so the curve keeps its height.
+    const room = stage.clientHeight / 2 - bottom;
+    const widest = stage.clientWidth - chart.offsetLeft - METRICS_CHART_SIDE_MARGIN;
+    chart.toggleAttribute(
+      "data-compact",
+      room < METRICS_CHART_STACKED_ROOM && widest >= METRICS_CHART_COMPACT_MIN_WIDTH,
+    );
+  };
+  legend.after(chart);
+  place();
+  if (typeof ResizeObserver === "undefined") return () => {};
+  const observer = new ResizeObserver(place);
+  observer.observe(stage);
+  observer.observe(legend);
+  return () => observer.disconnect();
 }
 
 function renderUnknownSim(container: HTMLElement, slug: string): void {

@@ -9,6 +9,7 @@ import {
 } from "./rendererBackend.ts";
 import { createWebGLRendererBackend } from "./webglRenderer.ts";
 import type { SimKernel, SimParams } from "./types.ts";
+import { historyOnReinit, sampledMetricSchema } from "./metricsHistory.ts";
 import type { QualityProfile } from "./qualityProfiles.ts";
 
 export type { ResolutionPreset } from "./resolutionPreset.ts";
@@ -51,6 +52,13 @@ const ORBIT_AUTO_ROTATE_CATCHUP_RADIANS_PER_SECOND = 0.7;
 const ORBIT_AUTO_ROTATE_RESUME_SECONDS = 4;
 
 export type { DisplayOptions } from "./rendererBackend.ts";
+
+/** Receives the kernel's metric readings and the moments their history ends. */
+export interface MetricsSink {
+  /** One reading per metric, in metricSchema order. The array is reused. */
+  sample(values: Float32Array): void;
+  clear(): void;
+}
 
 export interface Orbit3DMarkerClientSnapshot {
   re: number;
@@ -122,6 +130,12 @@ export class Renderer {
   private resizeObserver: ResizeObserver | null = null;
   private resizeFrame = 0;
 
+  /** Present only for a kernel whose metrics are charted. */
+  private readonly metricsOut: Float32Array | null;
+  private metricsSink: MetricsSink | null = null;
+  /** The full parameter set of the last kernel.init, the seed included. */
+  private lastInitParams: SimParams | null = null;
+
   constructor(options: RendererOptions) {
     this.canvas = options.canvas;
     this.kernel = options.kernel;
@@ -137,6 +151,8 @@ export class Renderer {
     this.resolution = options.resolution ?? DEFAULT_RESOLUTION;
     this.autoCycle = options.autoCycle ?? false;
     this.qualityProfile = options.qualityProfile;
+    const metricSchema = sampledMetricSchema(this.kernel);
+    this.metricsOut = metricSchema ? new Float32Array(metricSchema.length) : null;
     this.orbitAutoRotateEnabled =
       this.renderMode === "orbit3d" &&
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -179,6 +195,17 @@ export class Renderer {
     listener: ((marker: Orbit3DMarkerClientSnapshot) => void) | null,
   ): void {
     this.onOrbitMarkerChange = listener;
+  }
+
+  /**
+   * Set or clear the receiver of metric readings. A reading is taken once per
+   * frame, after that frame's steps, and only when the CPU kernel itself
+   * stepped: a frame stepped by a GPU engine, a paused frame and a redraw
+   * take none, so a GPU-resident sim's chart stays empty while its engine
+   * steps.
+   */
+  setMetricsSink(sink: MetricsSink | null): void {
+    this.metricsSink = sink;
   }
 
   setStepsPerFrame(value: number): void {
@@ -271,23 +298,23 @@ export class Renderer {
         return;
       }
     }
-    this.reinitGrid();
+    this.reinitGrid(1, "full", true);
   }
 
   /** Reduced-cost fractal render used while a wheel or pinch gesture is active. */
   previewParams(nextParams: SimParams, scale = 0.35): void {
     this.params = { ...nextParams };
     if (this.renderMode !== "fractal") {
-      this.reinitGrid();
+      this.reinitGrid(1, "full", true);
       return;
     }
-    this.reinitGrid(Math.max(0.2, Math.min(0.6, scale)), "preview");
+    this.reinitGrid(Math.max(0.2, Math.min(0.6, scale)), "preview", true);
   }
 
   /** Restore the full display-pixel fractal grid after interaction settles. */
   commitParams(nextParams: SimParams): void {
     this.params = { ...nextParams };
-    this.reinitGrid(1, "full");
+    this.reinitGrid(1, "full", true);
   }
 
   /**
@@ -520,6 +547,7 @@ export class Renderer {
           this.usesDirectRendering() &&
           (this.backend.advanceDirect?.(stepCount, this.params) ?? false);
 
+    let cpuKernelStepped = false;
     if (directStepHandled) {
       // State remains GPU-resident; draw() presents the backend's active texture.
     } else if (this.renderMode === "particle") {
@@ -530,12 +558,15 @@ export class Renderer {
       // smooth. The kernel clamps the time-step, so a long frame can't blow up.
       if (this.stepsPerFrame > 0 && dt > 0) {
         this.kernel.step(dt * this.stepsPerFrame);
+        cpuKernelStepped = true;
       }
     } else {
       for (let i = 0; i < stepCount; i += 1) {
         this.kernel.step(dt);
       }
+      cpuKernelStepped = stepCount > 0;
     }
+    if (cpuKernelStepped) this.sampleMetrics();
     if (stepCount > 0) {
       this.iterationCount += stepCount;
       this.onIterationChange?.(this.iterationCount);
@@ -567,6 +598,14 @@ export class Renderer {
     if (this.kernel.isComplete?.()) {
       this.cycleHold = CYCLE_HOLD_SECONDS;
     }
+  }
+
+  /** The CPU kernel's state is stale while a GPU engine steps, so callers
+   * sample only on a frame in which the kernel itself stepped. */
+  private sampleMetrics(): void {
+    if (!this.metricsOut || !this.metricsSink) return;
+    this.kernel.readMetrics?.(this.metricsOut);
+    this.metricsSink.sample(this.metricsOut);
   }
 
   private prepareOrbit3dAnimations(): void {
@@ -788,10 +827,37 @@ export class Renderer {
     this.backend.resizeDisplay(width, height);
   }
 
-  /** (Re)allocate the compute grid and re-seed the kernel. Resets iterations. */
-  private reinitGrid(fractalScale = 1, quality: "preview" | "full" = "full"): void {
-    const { width, height } = this.computeGridSize(fractalScale);
+  /**
+   * (Re)allocate the compute grid and re-initialise the kernel. The run, that
+   * is the iteration count and the metrics history, ends here unless this is
+   * a parameter change in which every changed parameter is live
+   * (INTERFACE.md decision 9). Load, Reset, a resolution change, a resize
+   * re-init and auto-cycle never pass `paramChange`, so they always end it.
+   */
+  private reinitGrid(
+    fractalScale = 1,
+    quality: "preview" | "full" = "full",
+    paramChange = false,
+  ): void {
+    const initParams: SimParams = { ...this.params, seed: this.seed };
+    const previous = paramChange ? this.lastInitParams : null;
+    const paramSchema = this.kernel.paramSchema;
+    // A live-only change keeps the grid it has: a size re-derived from the
+    // canvas (shortened, say, by an open phone drawer) would force a reset.
+    const keepGrid =
+      previous !== null &&
+      this.gridWidth > 0 &&
+      this.gridHeight > 0 &&
+      historyOnReinit(paramSchema, previous, initParams, false) === "keep";
+    const { width, height } = keepGrid
+      ? { width: this.gridWidth, height: this.gridHeight }
+      : this.computeGridSize(fractalScale);
     if (width === 0 || height === 0) return;
+
+    const gridChanged = width !== this.gridWidth || height !== this.gridHeight;
+    const keepRun =
+      previous !== null &&
+      historyOnReinit(paramSchema, previous, initParams, gridChanged) === "keep";
 
     this.gridWidth = width;
     this.gridHeight = height;
@@ -803,15 +869,16 @@ export class Renderer {
       height,
       this.kernel,
       this.renderMode,
-      { ...this.params, seed: this.seed },
+      { ...initParams },
     );
     const direct = this.usesDirectRendering();
-    this.kernel.init(direct ? 1 : width, direct ? 1 : height, {
-      ...this.params,
-      seed: this.seed,
-    });
+    this.kernel.init(direct ? 1 : width, direct ? 1 : height, { ...initParams });
+    this.lastInitParams = initParams;
     this.cycleHold = -1;
-    this.iterationCount = 0;
+    if (!keepRun) {
+      this.iterationCount = 0;
+      this.metricsSink?.clear();
+    }
     this.onIterationChange?.(this.iterationCount);
     this.draw();
   }

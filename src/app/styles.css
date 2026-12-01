@@ -920,6 +920,208 @@ textarea.boids-obstacle-layouts__input {
   border-radius: 50%;
 }
 
+/* ---------- Metrics chart ----------
+ * A legend-style pill directly above the legend, only for a sim whose kernel
+ * reports metrics. The toggle is the pill; expanded, the panel grows upward
+ * from it, so the toggle and everything else on the page stay where they
+ * were. --metrics-chart-bottom is measured from the legend (simView.ts); the
+ * fallback is the legend's own slot, for a view whose legend is not shown. */
+.metrics-chart {
+  --metrics-chart-bottom: 16px;
+  /* Room kept between the expanded panel and the stage's mid-height, where
+   * the panel tab and the controls hint sit. */
+  --metrics-chart-clearance: 36px;
+  position: absolute;
+  left: calc(var(--stage-inset-left) + 16px);
+  bottom: var(--metrics-chart-bottom);
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100% - var(--stage-inset-left) - 32px);
+  overflow: hidden;
+  color: rgba(230, 232, 236, 0.82);
+  background: rgba(11, 14, 20, 0.62);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  backdrop-filter: blur(12px);
+  font-size: 12px;
+}
+
+.metrics-chart[hidden] {
+  display: none;
+}
+
+/* The width and the plot's box depend on the stage alone, never on the
+ * labels, the readings or the number of points. */
+.metrics-chart[data-expanded="true"] {
+  width: 320px;
+  max-height: min(
+    200px,
+    max(36px, calc(50% - var(--metrics-chart-bottom) - var(--metrics-chart-clearance)))
+  );
+}
+
+.metrics-chart[data-expanded="false"] .metrics-chart__body {
+  display: none;
+}
+
+/* A stage too short to stack the panel under its centre: the toggle keeps its
+ * corner, the plot sits beside it at full height and the readings give way. */
+.metrics-chart[data-expanded="true"][data-compact] {
+  --metrics-chart-clearance: 8px;
+  flex-direction: row-reverse;
+  align-items: flex-end;
+  width: min(360px, calc(100% - var(--stage-inset-left) - 32px));
+}
+
+.metrics-chart[data-expanded="true"][data-compact] .metrics-chart__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 3px 4px 3px 0;
+}
+
+.metrics-chart[data-expanded="true"][data-compact] .metrics-chart__legend {
+  display: none;
+}
+
+.metrics-chart[data-expanded="true"][data-compact] .metrics-chart__plot {
+  flex: 0 0 76px;
+}
+
+.metrics-chart__body {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 8px 8px 0;
+  overflow: hidden;
+}
+
+/* On a stage too short for the whole panel the readings give way before the
+ * curve does. */
+.metrics-chart__legend {
+  display: grid;
+  flex: 0 1000 auto;
+  grid-auto-rows: 16px;
+  gap: 2px;
+  min-height: 0;
+  overflow: hidden auto;
+}
+
+.metrics-chart__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  line-height: 16px;
+}
+
+.metrics-chart__swatch {
+  flex: none;
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.metrics-chart__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metrics-chart__value {
+  flex: none;
+  min-width: 7ch;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.metrics-chart__plot {
+  position: relative;
+  flex: 0 1 76px;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: rgba(2, 4, 10, 0.72);
+}
+
+/* Inset from the plot's frame so a line on the range's edge keeps its whole
+ * stroke. */
+.metrics-chart__svg {
+  position: absolute;
+  inset: 4px;
+  width: calc(100% - 8px);
+  height: calc(100% - 8px);
+  overflow: visible;
+}
+
+.metrics-chart__line {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.metrics-chart__toggle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Drawn rather than typed, so the button's accessible name stays its label. */
+.metrics-chart__toggle::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  margin-top: 3px;
+  border-right: 1.5px solid var(--accent-bright);
+  border-bottom: 1.5px solid var(--accent-bright);
+  transform: rotate(225deg);
+}
+
+.metrics-chart[data-expanded="true"] .metrics-chart__toggle::after {
+  margin-top: -3px;
+  transform: rotate(45deg);
+}
+
+.metrics-chart__toggle:hover {
+  color: #fff;
+}
+
+.metrics-chart__toggle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .metrics-chart__toggle {
+    min-height: 40px;
+  }
+}
+
+/* No panel tab or controls hint at mid-height in these layouts, so the
+ * expanded panel only has to stay below the stage centre. */
+.sim-view--immersive .metrics-chart {
+  --metrics-chart-clearance: 8px;
+}
+
+@media (max-width: 720px) {
+  .metrics-chart {
+    --metrics-chart-clearance: 8px;
+  }
+}
+
 .sim-view__sidebar {
   background: var(--bg-elev);
   border-left: 1px solid var(--border);
