@@ -18,6 +18,8 @@ export interface QualityProfile {
 
 export type DeviceTier = "phone" | "tablet" | "desktop";
 
+export const fractalSamplesPerPixel = { desktop: 16, tablet: 8, phone: 4 } as const;
+
 /**
  * Pure classifier so device-tier logic is unit-testable without a DOM. A
  * coarse pointer (touch) below a phone-sized viewport is a phone; a coarse

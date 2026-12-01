@@ -25,13 +25,14 @@ export type RenderMode =
   | "orbit3d";
 
 export type FractalFrameKind = "full" | "preview" | "reprojected" | "refine";
-export type FractalPass = "sample" | "move" | "redraw";
+export type FractalPass = "sample" | "move" | "redraw" | "refine";
 
 export interface FractalNavigationFrame {
   pass: FractalPass;
   /** Double-precision samples for newly exposed areas past the fragment precision limit. */
   sampleCpuFill(width: number, height: number): Float32Array;
   countPreview(): void;
+  recordRefinement(): void;
 }
 
 export interface RendererBackendFrame {
@@ -57,6 +58,7 @@ export interface Orbit3DMarkerSnapshot {
 export interface RendererBackend {
   readonly supportsDeepMandelbrot?: boolean;
   fractalSettled?(): boolean;
+  needsFractalRefinement?(): boolean;
   escapeFrame?(): EscapeFrame | null;
   readonly kind: "webgl2" | "canvas2d";
   readonly maxTextureSize?: number;

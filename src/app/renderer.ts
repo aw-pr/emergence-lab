@@ -279,8 +279,10 @@ export class Renderer {
   }
 
   private logFractalFrame(kind: FractalFrameKind): void {
-    this.fractalQuality = kind;
-    this.canvas.dataset.renderQuality = kind;
+    if (kind !== "refine") {
+      this.fractalQuality = kind;
+      this.canvas.dataset.renderQuality = kind;
+    }
     this.frameLog.push({ kind, zoom: numericParam(this.params, "zoom", 1) });
     if (this.frameLog.length > 1024) this.frameLog.shift();
   }
@@ -292,6 +294,7 @@ export class Renderer {
   play(): void {
     if (this.running) return;
     this.running = true;
+    cancelAnimationFrame(this.rafHandle);
     this.lastTimestamp = performance.now();
     this.rafHandle = requestAnimationFrame(this.tick);
   }
@@ -300,6 +303,13 @@ export class Renderer {
     if (!this.running) return;
     this.running = false;
     cancelAnimationFrame(this.rafHandle);
+    this.schedulePausedRefinement();
+  }
+
+  private schedulePausedRefinement(): void {
+    if (this.running || !this.backend.needsFractalRefinement?.()) return;
+    cancelAnimationFrame(this.rafHandle);
+    this.rafHandle = requestAnimationFrame(this.tick);
   }
 
   /** Re-initialise the kernel at the current grid size with the given params. */
@@ -319,7 +329,7 @@ export class Renderer {
   updateParams(nextParams: SimParams): void {
     const previous = this.params;
     this.params = this.viewParams(nextParams);
-    if (this.redrawMandelbrotPalette(previous)) return;
+    if (this.redrawFractalPalette(previous)) return;
     if (this.renderMode === "orbit3d") {
       const cascadeStarted =
         booleanParam(this.params, "cascadeReveal", false) &&
@@ -372,8 +382,8 @@ export class Renderer {
     this.reinitGrid(Math.max(0.2, Math.min(0.6, scale)), "preview", true);
   }
 
-  private redrawMandelbrotPalette(previous: SimParams): boolean {
-    if (!this.reprojectsFractal || this.kernel.name !== "Mandelbrot" || this.fractalQuality !== "full") return false;
+  private redrawFractalPalette(previous: SimParams): boolean {
+    if (!this.reprojectsFractal || this.fractalQuality !== "full") return false;
     const next = this.params;
     if (previous.cycleSpeed === next.cycleSpeed && previous.palettePhase === next.palettePhase) return false;
     for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
@@ -387,7 +397,7 @@ export class Renderer {
   commitParams(nextParams: SimParams): void {
     const previous = this.params;
     this.params = this.viewParams(nextParams);
-    if (this.redrawMandelbrotPalette(previous)) return;
+    if (this.redrawFractalPalette(previous)) return;
     this.reinitGrid(1, "full", true);
   }
 
@@ -593,6 +603,7 @@ export class Renderer {
 
   destroy(): void {
     this.pause();
+    cancelAnimationFrame(this.rafHandle);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.backend.destroy();
@@ -600,7 +611,13 @@ export class Renderer {
   }
 
   private tick = (timestamp: number): void => {
-    if (!this.running) return;
+    if (!this.running) {
+      if (this.backend.needsFractalRefinement?.()) {
+        this.draw("refine");
+        this.schedulePausedRefinement();
+      }
+      return;
+    }
 
     const dt = Math.max(0, (timestamp - this.lastTimestamp) / 1000);
     this.lastTimestamp = timestamp;
@@ -646,7 +663,7 @@ export class Renderer {
       this.onIterationChange?.(this.iterationCount);
     }
     this.advanceAutoCycle(dt);
-    this.draw();
+    this.draw(this.backend.needsFractalRefinement?.() ? "refine" : "redraw");
     this.recordFps(dt);
 
     this.rafHandle = requestAnimationFrame(this.tick);
@@ -823,6 +840,7 @@ export class Renderer {
   }
 
   private countFractalPreview = (): void => { this.fractalRenders.preview++; };
+  private recordFractalRefinement = (): void => { this.logFractalFrame("refine"); };
 
   private sampleCpuFill = (width: number, height: number): Float32Array => {
     // The presentation shader owns the palette clock on a cached field.
@@ -849,6 +867,7 @@ export class Renderer {
         pass: fractalPass,
         sampleCpuFill: this.sampleCpuFill,
         countPreview: this.countFractalPreview,
+        recordRefinement: this.recordFractalRefinement,
       } : undefined,
       state,
       kernel: this.kernel,
@@ -978,6 +997,7 @@ export class Renderer {
     if (this.renderMode === "fractal") {
       this.fractalRenders[quality]++;
       this.logFractalFrame(quality);
+      this.schedulePausedRefinement();
     }
   }
 
