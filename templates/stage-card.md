@@ -8,6 +8,11 @@ Stage card template, part of the dispatch-contract pattern library. Reusable in 
 - **Authored:** <<date-authored>>
 - **Orchestrator:** <<orchestrator-identity>>
 - **Worker:** <<worker-identity>>
+- **Fixer:** <<optional, defaults to Worker and must use the same family>>
+- **Referee:** <<optional, defaults to the frontier model in the other family from the fixer>>
+- **Referee effort:** <<optional, defaults to high. xhigh or max needs Effort approved>>
+- **Amendment authority:** <<optional, decide-and-flag or park. The stricter card or run setting applies>>
+- **Fixer effort:** <<optional, defaults to medium. xhigh or max needs Effort approved>>
 - **Verifier:** <<verifier-identity>>
 - **Base branch:** <<base-branch>>
 - **Run branch:** <<autometta/stage-id>>
@@ -29,10 +34,15 @@ Omit it to use the usual worktree setup. -->
 - **Verifier panel:** false
 - **Recovery attempts:** 10
 - **Recovery attempt:** 1
-<!-- Three total worker attempts, including the initial one. Explicit operator
+<!-- Ten total worker attempts, including the initial one. Explicit operator
 limits override this default. Diagnose and repair before requeue; preserve
 failed evidence and append actual dispatches to a Recovery log. Existing
-budget/quota gates remain binding. See skills/autometta-escalations. -->
+budget/quota gates remain binding. See skills/autometta-escalations.
+Optional fix loop lines, omitted unless a card needs to change a default:
+`Fix rounds` (10 when absent, falling back to Recovery attempts), `Loop
+allowance` (three times the leading figure in Spend basis when absent) and
+`Amendment authority` (decide-and-flag when absent; park records a proposed
+amendment for the operator instead of applying it). -->
 <!--
 Optional dispatch gate. Omit the Gate line for an ungated stage. These are the
 only accepted forms; a prerequisite always uses its full stage id:
@@ -46,9 +56,9 @@ card being queued and does not change its pending status.
 
 For an explicit landed-code prerequisite graph, use `Depends on` instead of a
 Gate. List full stage IDs in queue order. A dependency card cannot also
-declare a Gate. It declares serial dispatch with no Path claims, or opts in to
-overlap with `Dispatch: pipeline` and Path claims; any other combination is
-refused at queue time. Two adjacent siblings with the same Depends on set that
+declare a Gate. Use `Dispatch: serial` without claims, `Dispatch: pipeline`
+with claims for ready siblings, or `Dispatch: stacked` with optional claims.
+Two adjacent siblings with the same Depends on set that
 both opt in may overlap once their prerequisites have landed and while the base
 still sits at the first sibling's dispatch tip. The first then lands first: the
 second is held while the first is unresolved or awaiting integration, never
@@ -62,14 +72,21 @@ Siblings that edit the same file stay serial:
     - **Dispatch:** pipeline
     - **Path claims:** docs/frontend.md
 
-Required dispatch metadata. Every card must choose exactly how it dispatches:
-declare Path claims for pairing eligibility, or declare serial dispatch. Write
-at most one line beginning `- **Dispatch` anywhere in the card, examples and
-fenced blocks included; a card with two is refused. On a dependency card its
-value is exactly `serial` or `pipeline`. Every pipeline pair, with or without
-prerequisites, lands head first as described above. Use
-comma-separated repo-relative file or directory paths; add-stage refuses
-absolute paths, dot segments and empty entries at queue time:
+Stacked dispatch requires `Depends on`. When the adjacent head is the sole
+unlanded prerequisite, the dependant can start from its snapshot during head
+verification. The dependant is verified only after replay onto the landed
+base. A failed head holds the dependant and preserves its work. See Stacked
+start in docs/tick-loop.md for rules S1 to S8 and the state and stall fields.
+
+    - **Depends on:** 21-backend
+    - **Dispatch:** stacked
+
+Cards without `Depends on` declare Path claims or serial dispatch.
+Write at most one line beginning `- **Dispatch` anywhere in the card, including
+examples and fenced blocks. On a dependency card its value is exactly `serial`,
+`pipeline` or `stacked`. Write Path claims as comma-separated repo-relative
+files or directories. Admission refuses absolute paths, dot segments and empty
+entries:
 
     - **Path claims:** scripts/report.sh, docs/report.md
     - **Dispatch:** serial
