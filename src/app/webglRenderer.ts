@@ -13,15 +13,13 @@ import {
   type RendererBackendFrame,
   type Orbit3DMarkerSnapshot,
 } from "./rendererBackend.ts";
-import type { SimKernel } from "./types.ts";
+import type { SimKernel, SimParams } from "./types.ts";
 import {
   createGpuGrayScott,
-  type GpuGrayScottSimulation,
   type GrayScottDiagnosticCanvas,
 } from "./grayScottGpu.ts";
 import {
   createGpuSandpile,
-  type GpuSandpileSimulation,
   type SandpileDiagnosticCanvas,
 } from "./sandpileGpu.ts";
 import {
@@ -944,7 +942,19 @@ interface FractalUniformLocations {
   escapeMaskOutput: WebGLUniformLocation;
 }
 
-class GpuKuramotoSimulation {
+interface GpuFieldEngine {
+  readonly ready: boolean;
+  readonly failed: boolean;
+  initialise(width: number, height: number, params: SimParams): boolean;
+  advance(steps: number, params: SimParams): boolean;
+  applyImpulse(x: number, y: number, radius: number, strength: number): boolean;
+  bindForPresentation(): boolean;
+  releaseState(): void;
+  destroy(): void;
+}
+
+class GpuKuramotoSimulation implements GpuFieldEngine {
+  readonly failed = false;
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
   private readonly vao: WebGLVertexArrayObject;
@@ -1029,7 +1039,7 @@ class GpuKuramotoSimulation {
     width: number,
     height: number,
     params: Record<string, number | boolean | string>,
-  ): void {
+  ): boolean {
     this.releaseState();
     this.width = Math.max(1, Math.floor(width));
     this.height = Math.max(1, Math.floor(height));
@@ -1060,6 +1070,7 @@ class GpuKuramotoSimulation {
     this.activeIndex = 0;
     this.iteration = 0;
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
+    return true;
   }
 
   advance(
@@ -1292,6 +1303,79 @@ class GpuKuramotoSimulation {
   }
 }
 
+interface RegisteredFieldEngine {
+  engine: GpuFieldEngine | null;
+  matchesState(kernel: SimKernel): boolean;
+  claims(mode: RenderMode, kernel: SimKernel): boolean;
+  attachDiagnostics(): void;
+  release(): void;
+}
+
+function fieldEngine<T extends GpuFieldEngine>(definition: {
+  create(gl: WebGL2RenderingContext, quadBuffer: WebGLBuffer): T | null;
+  mode: RenderMode;
+  matchesState(kernel: SimKernel): boolean;
+  canStep?(kernel: SimKernel): boolean;
+  attach?(canvas: HTMLCanvasElement, engine: T): void;
+  detach?(canvas: HTMLCanvasElement): void;
+}) {
+  return (gl: WebGL2RenderingContext, quadBuffer: WebGLBuffer, floatTargets: boolean): RegisteredFieldEngine => {
+    const engine = floatTargets ? definition.create(gl, quadBuffer) : null;
+    const canvas = gl.canvas as HTMLCanvasElement;
+    return {
+      engine,
+      matchesState: definition.matchesState,
+      claims: (mode, kernel) =>
+        engine !== null && !engine.failed && mode === definition.mode &&
+        definition.matchesState(kernel) && (definition.canStep?.(kernel) ?? true),
+      attachDiagnostics() {
+        if (engine) definition.attach?.(canvas, engine);
+      },
+      release() {
+        engine?.releaseState();
+        definition.detach?.(canvas);
+      },
+    };
+  };
+}
+
+const GPU_FIELD_ENGINES = [
+  fieldEngine({
+    create: (gl, quadBuffer) => new GpuKuramotoSimulation(gl, quadBuffer),
+    mode: "field",
+    matchesState: isKuramotoState,
+  }),
+  fieldEngine({
+    create: (gl, quadBuffer) => createGpuGrayScott(gl, quadBuffer),
+    mode: "field",
+    matchesState: isGrayScottState,
+    attach(canvas: GrayScottDiagnosticCanvas, engine) {
+      canvas.grayScottReadState = (x, y, width, height) => engine.readState(x, y, width, height);
+      canvas.grayScottPassCount = () => engine.passCount;
+    },
+    detach(canvas: GrayScottDiagnosticCanvas) {
+      delete canvas.grayScottReadState;
+      delete canvas.grayScottPassCount;
+    },
+  }),
+  fieldEngine({
+    create: (gl, quadBuffer) => createGpuSandpile(gl, quadBuffer),
+    mode: "grid",
+    matchesState: isSandpileState,
+    canStep: hasSandpileSteppingParams,
+    attach(canvas: SandpileDiagnosticCanvas, engine) {
+      canvas.sandpileReadGrains = () => engine.readGrains();
+      canvas.sandpileReadState = () => engine.readState();
+      canvas.sandpileRoundCount = () => engine.roundCount;
+    },
+    detach(canvas: SandpileDiagnosticCanvas) {
+      delete canvas.sandpileReadGrains;
+      delete canvas.sandpileReadState;
+      delete canvas.sandpileRoundCount;
+    },
+  }),
+];
+
 /**
  * Backing store for the orbit3d ground plane: the Mandelbrot set rendered once
  * per palette via the shared fractal program, spanning the sampled c-domain.
@@ -1358,9 +1442,7 @@ export class WebGLRendererBackend implements RendererBackend {
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
   private readonly fractalProgram: WebGLProgram;
-  private readonly kuramoto: GpuKuramotoSimulation | null;
-  private readonly grayScott: GpuGrayScottSimulation | null;
-  private readonly sandpile: GpuSandpileSimulation | null;
+  private readonly fieldEngines: RegisteredFieldEngine[];
   private readonly forceCpuSimulation = simulationRendererOverrideFromUrl() === "cpu";
   /**
    * Boids steps on the GPU on the desktop tier with float render targets,
@@ -1454,11 +1536,7 @@ export class WebGLRendererBackend implements RendererBackend {
       gl.STATIC_DRAW,
     );
     const floatTargets = gl.getExtension("EXT_color_buffer_float");
-    this.kuramoto = floatTargets
-      ? new GpuKuramotoSimulation(gl, this.quadBuffer)
-      : null;
-    this.grayScott = floatTargets ? createGpuGrayScott(gl, this.quadBuffer) : null;
-    this.sandpile = floatTargets ? createGpuSandpile(gl, this.quadBuffer) : null;
+    this.fieldEngines = GPU_FIELD_ENGINES.map(build => build(gl, this.quadBuffer, !!floatTargets));
     this.boids =
       floatTargets &&
       !this.forceCpuSimulation &&
@@ -1538,9 +1616,7 @@ export class WebGLRendererBackend implements RendererBackend {
     params: Record<string, number | boolean | string>,
   ): boolean {
     if (this.supportsOrbit3d(mode, kernel)) return true;
-    if (this.supportsGpuKuramoto(mode, kernel)) return true;
-    if (this.supportsGpuGrayScott(mode, kernel)) return true;
-    if (this.supportsGpuSandpile(mode, kernel)) return true;
+    if (this.claimingFieldEngine(mode, kernel)) return true;
     if (this.boidsStepping(mode, kernel)) return true;
     if (mode !== "fractal" || fractalKind(kernel) < 0) return false;
     // WebGL2 highp fragment arithmetic is normally 32-bit. Beyond this point
@@ -1563,40 +1639,23 @@ export class WebGLRendererBackend implements RendererBackend {
     // The kernel is re-initialised next; the flock is taken over again from
     // its fresh seed when it is first drawn.
     this.releaseBoids();
-    if (this.supportsOrbit3d(mode, kernel)) {
-      this.kuramoto?.releaseState();
-      this.releaseGrayScott();
-      this.releaseSandpile();
+    const orbit3d = this.supportsOrbit3d(mode, kernel);
+    if (!orbit3d) this.orbit3d?.cancelBuild();
+    const claimant = orbit3d ? undefined : this.claimingFieldEngine(mode, kernel);
+    for (const field of this.fieldEngines) {
+      if (field !== claimant) field.release();
+    }
+    if (orbit3d) {
       this.updateOrbit3dParams(params);
       return;
     }
-    this.orbit3d?.cancelBuild();
-    if (this.supportsGpuKuramoto(mode, kernel)) {
-      this.releaseGrayScott();
-      this.releaseSandpile();
-      this.kuramoto?.initialise(this.gridWidth, this.gridHeight, params);
-      return;
+    if (claimant) {
+      if (claimant.engine?.initialise(this.gridWidth, this.gridHeight, params)) {
+        claimant.attachDiagnostics();
+        return;
+      }
+      claimant.release();
     }
-    this.kuramoto?.releaseState();
-    // A failed initialise marks the simulation failed, so the gate below and
-    // the renderer's next supportsDirectRendering() both fall back to the CPU.
-    if (
-      this.supportsGpuGrayScott(mode, kernel) &&
-      this.grayScott?.initialise(this.gridWidth, this.gridHeight, params)
-    ) {
-      this.releaseSandpile();
-      this.attachGrayScottDiagnostics();
-      return;
-    }
-    this.releaseGrayScott();
-    if (
-      this.supportsGpuSandpile(mode, kernel) &&
-      this.sandpile?.initialise(this.gridWidth, this.gridHeight, params)
-    ) {
-      this.attachSandpileDiagnostics();
-      return;
-    }
-    this.releaseSandpile();
     if (this.supportsDirectRendering(mode, kernel, params)) return;
     this.configureTexture(kernel.channelCount);
   }
@@ -1612,9 +1671,7 @@ export class WebGLRendererBackend implements RendererBackend {
       if (this.boidsHeld) return true;
       return this.boids.step(dt ?? 0);
     }
-    if (this.grayScott?.ready) return this.grayScott.advance(steps);
-    if (this.sandpile?.ready) return this.sandpile.advance(steps);
-    return this.kuramoto?.advance(steps, params) ?? false;
+    return this.readyFieldEngine()?.advance(steps, params) ?? false;
   }
 
   applyDirectImpulse(
@@ -1623,13 +1680,7 @@ export class WebGLRendererBackend implements RendererBackend {
     radius: number,
     strength: number,
   ): boolean {
-    if (this.grayScott?.ready) {
-      return this.grayScott.applyImpulse(x, y, radius, strength);
-    }
-    if (this.sandpile?.ready) {
-      return this.sandpile.applyImpulse(x, y, radius, strength);
-    }
-    return this.kuramoto?.applyImpulse(x, y, radius, strength) ?? false;
+    return this.readyFieldEngine()?.applyImpulse(x, y, radius, strength) ?? false;
   }
 
   orbit3dMarker(): Orbit3DMarkerSnapshot | null {
@@ -1734,16 +1785,9 @@ export class WebGLRendererBackend implements RendererBackend {
       this.drawOrbit3d(frame);
       return;
     }
-    if (this.supportsGpuKuramoto(mode, kernel)) {
-      if (this.kuramoto) this.drawGpuField(this.kuramoto, frame);
-      return;
-    }
-    if (this.supportsGpuGrayScott(mode, kernel)) {
-      if (this.grayScott) this.drawGpuField(this.grayScott, frame);
-      return;
-    }
-    if (this.supportsGpuSandpile(mode, kernel)) {
-      if (this.sandpile) this.drawGpuField(this.sandpile, frame);
+    const field = this.claimingFieldEngine(mode, kernel);
+    if (field?.engine) {
+      this.drawGpuField(field.engine, frame);
       return;
     }
     if (this.boids) this.syncBoids(kernel, mode, frame.params);
@@ -1820,7 +1864,7 @@ export class WebGLRendererBackend implements RendererBackend {
         numericParam(frame.params, "boundaryDetail", 0) > 0
           ? "degraded"
           : "off";
-    } else if (isKuramotoState(kernel) || isGrayScottState(kernel) || isSandpileState(kernel)) {
+    } else if (this.fieldEngines.some(field => field.matchesState(kernel))) {
       canvas.dataset.simulationRenderer = "cpu-kernel";
       delete canvas.dataset.orbit3dSampler;
     } else {
@@ -2327,7 +2371,7 @@ export class WebGLRendererBackend implements RendererBackend {
   }
 
   private drawGpuField(
-    simulation: { bindForPresentation(): boolean },
+    simulation: GpuFieldEngine,
     frame: RendererBackendFrame,
   ): void {
     if (!simulation.bindForPresentation()) return;
@@ -2390,70 +2434,13 @@ export class WebGLRendererBackend implements RendererBackend {
     this.present(rect, sceneTexture, bloom);
   }
 
-  private supportsGpuKuramoto(
-    mode: RenderMode,
-    kernel: SimKernel,
-  ): boolean {
-    return (
-      this.kuramoto !== null &&
-      !this.forceCpuSimulation &&
-      mode === "field" &&
-      isKuramotoState(kernel)
-    );
+  private claimingFieldEngine(mode: RenderMode, kernel: SimKernel): RegisteredFieldEngine | undefined {
+    if (this.forceCpuSimulation) return undefined;
+    return this.fieldEngines.find(field => field.claims(mode, kernel));
   }
 
-  private supportsGpuGrayScott(mode: RenderMode, kernel: SimKernel): boolean {
-    return (
-      this.grayScott !== null &&
-      !this.grayScott.failed &&
-      !this.forceCpuSimulation &&
-      mode === "field" &&
-      isGrayScottState(kernel)
-    );
-  }
-
-  private attachGrayScottDiagnostics(): void {
-    const grayScott = this.grayScott;
-    if (!grayScott) return;
-    const canvas = this.gl.canvas as GrayScottDiagnosticCanvas;
-    canvas.grayScottReadState = (x, y, width, height) =>
-      grayScott.readState(x, y, width, height);
-    canvas.grayScottPassCount = () => grayScott.passCount;
-  }
-
-  private releaseGrayScott(): void {
-    this.grayScott?.releaseState();
-    const canvas = this.gl.canvas as GrayScottDiagnosticCanvas;
-    delete canvas.grayScottReadState;
-    delete canvas.grayScottPassCount;
-  }
-
-  private supportsGpuSandpile(mode: RenderMode, kernel: SimKernel): boolean {
-    return (
-      this.sandpile !== null &&
-      !this.sandpile.failed &&
-      !this.forceCpuSimulation &&
-      mode === "grid" &&
-      isSandpileState(kernel) &&
-      hasSandpileSteppingParams(kernel)
-    );
-  }
-
-  private attachSandpileDiagnostics(): void {
-    const sandpile = this.sandpile;
-    if (!sandpile) return;
-    const canvas = this.gl.canvas as SandpileDiagnosticCanvas;
-    canvas.sandpileReadGrains = () => sandpile.readGrains();
-    canvas.sandpileReadState = () => sandpile.readState();
-    canvas.sandpileRoundCount = () => sandpile.roundCount;
-  }
-
-  private releaseSandpile(): void {
-    this.sandpile?.releaseState();
-    const canvas = this.gl.canvas as SandpileDiagnosticCanvas;
-    delete canvas.sandpileReadGrains;
-    delete canvas.sandpileReadState;
-    delete canvas.sandpileRoundCount;
+  private readyFieldEngine(): GpuFieldEngine | undefined {
+    return this.fieldEngines.find(field => field.engine?.ready)?.engine ?? undefined;
   }
 
   private boidsStepping(mode: RenderMode, kernel: SimKernel): boolean {
@@ -3018,11 +3005,10 @@ export class WebGLRendererBackend implements RendererBackend {
     this.releaseTrailTargets();
     this.releaseSceneTarget();
     this.releaseBloomTargets();
-    this.kuramoto?.destroy();
-    this.releaseGrayScott();
-    this.grayScott?.destroy();
-    this.releaseSandpile();
-    this.sandpile?.destroy();
+    for (const field of this.fieldEngines) {
+      field.release();
+      field.engine?.destroy();
+    }
     this.releaseBoids();
     this.boids?.destroy();
     this.orbit3d?.destroy();
