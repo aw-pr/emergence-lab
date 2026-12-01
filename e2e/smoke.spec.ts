@@ -26,6 +26,7 @@ const ALL_SLUGS = [
   "julia-set",
   "burning-ship",
   "lenia",
+  "neural-cellular-automaton",
 ];
 
 const FRACTALS = new Set(["mandelbrot", "julia-set", "burning-ship"]);

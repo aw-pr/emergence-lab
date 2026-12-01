@@ -858,6 +858,28 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
       params: { states: 23, threshold: 1, neighbourhood: "moore" },
     },
   ],
+  "neural-cellular-automaton": [
+    {
+      id: "grow",
+      label: "Grow from one cell",
+      params: { weights: "planarian", organisms: 1, fireRate: 0.5 },
+    },
+    {
+      id: "three-organisms",
+      label: "Three at once",
+      params: { weights: "planarian", organisms: 3, fireRate: 0.5 },
+    },
+    {
+      id: "slow-cells",
+      label: "A quarter of cells fire",
+      params: { weights: "planarian", organisms: 1, fireRate: 0.25 },
+    },
+    {
+      id: "all-at-once",
+      label: "Every cell at once",
+      params: { weights: "planarian", organisms: 1, fireRate: 1 },
+    },
+  ],
   // muDrift keeps the field reorganising; muDrift 0 is classic static-growth
   // Lenia, which condenses into stationary spots within ~20 s.
   lenia: [

@@ -291,6 +291,8 @@ export function defaultColourOptionsFor(
   // 3-/4-channel sim with a designed look (BZ, boids) must not be forced into
   // raw RGB just because it has three or more channels.
   switch (slug) {
+    case "neural-cellular-automaton":
+      return { ...base, preset: "rgb" };
     case "abelian-sandpile":
       return { ...base, preset: "sandpile-classic" };
     case "belousov-zhabotinsky":

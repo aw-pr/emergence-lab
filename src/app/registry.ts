@@ -421,6 +421,18 @@ const CATALOGUE: readonly SimEntry[] = [
       return pickKernelExport(mod as Record<string, unknown>);
     },
   },
+  {
+    slug: "neural-cellular-automaton",
+    name: "Neural Cellular Automaton",
+    family: "Morphogenesis",
+    subtitle: "A single cell grows into a flatworm with two white eyes.",
+    description:
+      "Every cell follows the same learnt rule as the planarian takes shape. Wipe a band across its body and watch the surviving cells fill the gap.",
+    load: async () => {
+      const mod = await import("../sims/neural-cellular-automaton/kernel.ts");
+      return pickKernelExport(mod as Record<string, unknown>);
+    },
+  },
 ];
 
 export const REGISTRY: readonly SimEntry[] = CATALOGUE.filter(

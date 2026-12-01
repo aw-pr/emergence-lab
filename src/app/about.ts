@@ -202,6 +202,14 @@ const ABOUT: Readonly<Record<string, SimAbout>> = {
     maths:
       "Each cell holds a state in a cycle of n. A cell advances to state k+1 only when enough neighbours already hold k+1, so every state is eaten by its successor and nothing is ever stable. Random noise self-organises into rotating spirals whose cores are topological defects that cannot be removed locally.",
   },
+  "neural-cellular-automaton": {
+    history:
+      "Mordvintsev, Randazzo, Niklasson and Levin published Growing Neural Cellular Automata in Distill in 2020. Their model explores a question from Levin's lab: how do cells agree on a shape and rebuild it after damage? Here the shared rule was trained offline to grow a picture of a planarian.",
+    maths:
+      "Each cell senses sixteen channels through an identity filter, which reads its own values, and two Sobel filters, which measure changes across its neighbours. A small network shared by every cell turns those readings into an update, and a random selection of cells applies it each step. A cell keeps its state only if it or a neighbour shows enough opacity both before and after the step.",
+    interaction:
+      "Click or drag to wipe the cells under the pointer and watch the organism regrow them. A small hole or band closes within seconds, but a cut through half the body can grow back slightly wrong. The fire rate changes live, while changing the organism count restarts growth.",
+  },
   lenia: {
     history:
       "Bert Wang-Chak Chan published Lenia in 2019 after making Life continuous in space, time and state. The payoff was not a smoother Life but a zoo of hundreds of self-organising creatures, many of them with a smooth, unmistakably biological glide, discovered by search rather than designed.",

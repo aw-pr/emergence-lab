@@ -7,6 +7,7 @@ const GRID_SLUGS = new Set([
   "brians-brain",
   "cyclic-ca",
   "ising-model",
+  "neural-cellular-automaton",
   // Grain counts on a lattice, not a continuous field. Smoothing interpolated
   // between neighbouring terraces and resampled the fractal, which read as
   // blur plus moire; the terraces are the whole point of the model.

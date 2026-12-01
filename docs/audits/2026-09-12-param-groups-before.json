@@ -436,6 +436,15 @@
     ],
     "view": []
   },
+  "neural-cellular-automaton": {
+    "sections": [],
+    "ungrouped": [
+      "weights",
+      "organisms",
+      "fireRate"
+    ],
+    "view": []
+  },
   "particle-life": {
     "sections": [
       {
