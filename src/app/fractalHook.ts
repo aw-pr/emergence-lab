@@ -22,6 +22,7 @@ interface FractalCanvas extends HTMLCanvasElement {
     view(): View;
     setView(next: NextView): View;
     idle(): Promise<void>;
+    frameLog(): ReturnType<Renderer["fractalFrameLog"]>;
     renders(): { full: number; preview: number };
   };
 }
@@ -87,6 +88,7 @@ export function attachFractalHook(
       });
     },
     renders: () => renderer.fractalRenderCounts(),
+    frameLog: () => renderer.fractalFrameLog(),
   };
 
   return () => {

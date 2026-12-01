@@ -354,8 +354,10 @@ for (const slug of ["mandelbrot", "julia-set"]) {
       }));
     });
 
-    await expect(canvas).toHaveAttribute("data-render-quality", "preview");
-    expect(Number(await canvas.getAttribute("data-fractal-supersample"))).toBeLessThan(1);
+    const idle = () => canvas.evaluate(element => (element as HTMLCanvasElement & {
+      fractalView: { idle(): Promise<void> };
+    }).fractalView.idle());
+    await idle();
     await expect(canvas).toHaveAttribute("data-render-quality", "full", { timeout: 10_000 });
     expect(Number(await canvas.getAttribute("data-fractal-supersample"))).toBeGreaterThanOrEqual(1);
     expect(Number(await zoomInput.inputValue())).toBeGreaterThan(beforeZoom);
@@ -363,6 +365,7 @@ for (const slug of ["mandelbrot", "julia-set"]) {
     await expect(page.locator(".fractal-hud__zoom")).toContainText("×");
 
     await page.getByRole("button", { name: "Reset fractal view" }).click();
+    await idle();
     expect(Number(await zoomInput.inputValue())).toBe(beforeZoom);
     expect(Number(await centerXInput.inputValue())).toBe(beforeCenterX);
   });

@@ -1,7 +1,8 @@
+import { createFractalMotion } from "./fractalMotion.ts";
 import { isEditableKeyboardEvent } from "./keyboardTarget.ts";
 import type { ParamDescriptor, SimParams } from "./types.ts";
 import {
-  isFractalViewSlug,
+  type FractalSlug,
   panByBitmapDelta,
   zoomAroundPoint,
   type FractalView,
@@ -77,7 +78,7 @@ export function attachFractalPaletteCycleKeyboard(
 }
 
 export interface FractalCanvasInteractionOptions {
-  slug: string;
+  slug: FractalSlug;
   canvas: HTMLCanvasElement;
   paramSchema: readonly ParamDescriptor[];
   getParams: () => SimParams;
@@ -315,251 +316,226 @@ export function attachLogisticMandelbrotCanvasInteractions(
   };
 }
 
-/**
- * Wheel zoom around pointer and drag-to-pan for fractal sims only.
- * Coordinate math matches each kernel's pixel → complex-plane mapping.
- */
-export function attachFractalCanvasInteractions(
-  options: FractalCanvasInteractionOptions,
-): { isPending(): boolean; dispose(): void } {
-  const { canvas, paramSchema, getParams, previewParams, commitParams } = options;
-  const slug = options.slug;
-  if (!isFractalViewSlug(slug)) return { isPending: () => false, dispose() {} };
+interface Contact {
+  x: number;
+  y: number;
+}
 
+interface Grip {
+  point: Contact;
+  spread: number;
+}
+
+interface GripStart {
+  view: FractalView;
+  grip: Grip;
+}
+
+export function attachFractalCanvasInteractions(options: FractalCanvasInteractionOptions) {
+  const { canvas, slug, paramSchema, getParams } = options;
   const abort = new AbortController();
-  const { signal } = abort;
+  const listener = { signal: abort.signal, passive: false };
+  const touchAction = canvas.style.touchAction;
+  canvas.style.touchAction = "none";
 
-  let dragPointerId: number | null = null;
-  let dragOriginClientX = 0;
-  let dragOriginClientY = 0;
-  let dragCurrentCssDx = 0;
-  let dragCurrentCssDy = 0;
-  let dragStartParams: SimParams | null = null;
-  let lastClientX = 0;
-  let lastClientY = 0;
-  let gestureStart: { zoom: number; clientX: number; clientY: number } | null = null;
-  let pendingParams: SimParams | null = null;
-  let previewFrame = 0;
-  let settleTimer = 0;
-
-  const clampKey = (key: string, value: number): number => clampFractalParam(paramSchema, key, value);
-
-  const num = (params: SimParams, key: string, fallback: number): number => {
-    const v = params[key];
-    return typeof v === "number" && Number.isFinite(v) ? v : fallback;
-  };
-
-  const cssDeltaToBitmapDelta = (dxCss: number, dyCss: number): [number, number] => {
-    const rect = canvas.getBoundingClientRect();
-    const sx = rect.width > 0 ? canvas.width / rect.width : 1;
-    const sy = rect.height > 0 ? canvas.height / rect.height : 1;
-    return [dxCss * sx, dyCss * sy];
-  };
-
-  const pixelToCss = (clientX: number, clientY: number): [number, number] => {
-    const rect = canvas.getBoundingClientRect();
-    const sx = rect.width > 0 ? canvas.width / rect.width : 1;
-    const sy = rect.height > 0 ? canvas.height / rect.height : 1;
-    return [(clientX - rect.left) * sx, (clientY - rect.top) * sy];
-  };
-
-  const withCenterZoom = (
-    params: SimParams,
-    centerX: number,
-    centerY: number,
-    zoom: number,
-  ): SimParams => ({
-      ...params,
-      centerX: clampKey("centerX", centerX),
-      centerY: clampKey("centerY", centerY),
-      zoom: clampKey("zoom", zoom),
+  const clamp = (key: keyof FractalView, value: number) => clampFractalParam(paramSchema, key, value);
+  const motion = createFractalMotion({
+    current() {
+      const { centerX, centerY, zoom } = getParams();
+      return { centerX: Number(centerX), centerY: Number(centerY), zoom: Number(zoom) };
+    },
+    constrain: v => ({
+      centerX: clamp("centerX", v.centerX),
+      centerY: clamp("centerY", v.centerY),
+      zoom: clamp("zoom", v.zoom),
+    }),
+    present: view => options.previewParams({ ...getParams(), ...view }),
+    commit: view => options.commitParams({ ...getParams(), ...view }),
   });
 
-  const viewFrom = (params: SimParams): FractalView => ({
-    centerX: num(params, "centerX", 0),
-    centerY: num(params, "centerY", 0),
-    zoom: num(params, "zoom", 1),
+  const bitmap = (point: Contact): Contact => {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (point.x - rect.left) * canvas.width / (rect.width || 1),
+      y: (point.y - rect.top) * canvas.height / (rect.height || 1),
+    };
+  };
+  const anchored = (from: FractalView, point: Contact, zoom: number): FractalView => {
+    // Classic grids measure pixel centres upwards from the lower left.
+    const anchor = slug === "markus-lyapunov" ? point : { x: point.x - 0.5, y: canvas.height - 0.5 - point.y };
+    return zoomAroundPoint(slug, from, canvas.width, canvas.height, anchor, clamp("zoom", zoom));
+  };
+  const zoomBy = (factor: number, pointer?: Contact): void => {
+    const from = motion.current();
+    const zoom = clamp("zoom", motion.targetZoom() * factor);
+    motion.glide(pointer ? anchored(from, bitmap(pointer), zoom) : { ...from, zoom });
+  };
+  const contacts = new Map<number, Contact>();
+  let origin: GripStart | null = null;
+  let multiTouch = false;
+  let moved = false;
+  let lastPointer: Contact = { x: 0, y: 0 };
+  let lastTap: { point: Contact; time: number } | null = null;
+  let doubleTap: { point: Contact; time: number } | null = null;
+  let safari: GripStart | null = null;
+  let pinchOwner: "pointer" | "safari" | null = null;
+  const position = (ev: MouseEvent): Contact => ({ x: ev.clientX, y: ev.clientY });
+
+  function grip(): Grip {
+    const [a, b] = contacts.values();
+    if (!b) return { point: a, spread: 1 };
+    return {
+      point: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      spread: Math.hypot(b.x - a.x, b.y - a.y),
+    };
+  }
+
+  function moveGrip(start: GripStart, next: Grip): void {
+    const from = bitmap(start.grip.point);
+    const to = bitmap(next.point);
+    if (start.grip.spread === 0) {
+      if (next.spread > 0) start.grip = next;
+      return;
+    }
+    const zoom = start.view.zoom * next.spread / start.grip.spread;
+    const view = zoom === start.view.zoom ? start.view : anchored(start.view, from, zoom);
+    motion.move(panByBitmapDelta(slug, view, canvas.width, canvas.height, to.x - from.x, to.y - from.y));
+  }
+
+  canvas.addEventListener("wheel", ev => {
+    ev.preventDefault();
+    if (contacts.size || safari) return;
+    const lines = ev.deltaMode === WheelEvent.DOM_DELTA_LINE;
+    const sensitivity = ev.ctrlKey ? 0.02 : lines ? 0.47 : 0.0025;
+    const ceiling = ev.ctrlKey || lines ? 1.7 : 1.35;
+    zoomBy(Math.min(ceiling, Math.max(1 / ceiling, Math.exp(-ev.deltaY * sensitivity))), position(ev));
+  }, listener);
+
+  canvas.addEventListener("dblclick", ev => {
+    ev.preventDefault();
+    const point = position(ev);
+    // Some browsers also emit a compatibility dblclick for the same two taps.
+    if (doubleTap && performance.now() - doubleTap.time < 500 &&
+        Math.hypot(point.x - doubleTap.point.x, point.y - doubleTap.point.y) < 28) return;
+    zoomBy(2, point);
+  }, listener);
+
+  canvas.addEventListener("pointerdown", ev => {
+    if (ev.button !== 0 || (contacts.size && (ev.pointerType !== "touch" || ev.isPrimary))) return;
+    ev.preventDefault();
+    motion.hold();
+    lastPointer = position(ev);
+    contacts.set(ev.pointerId, lastPointer);
+    canvas.setPointerCapture(ev.pointerId);
+    if (contacts.size === 1) moved = false;
+    else {
+      multiTouch = true;
+      lastTap = null;
+      pinchOwner ??= "pointer";
+    }
+    origin = { view: motion.current(), grip: grip() };
+  }, listener);
+
+  function updatePointer(ev: PointerEvent): void {
+    const previous = contacts.get(ev.pointerId);
+    lastPointer = position(ev);
+    if (!previous || !origin || pinchOwner === "safari") return;
+    if (lastPointer.x === previous.x && lastPointer.y === previous.y) return;
+    ev.preventDefault();
+    contacts.set(ev.pointerId, lastPointer);
+    const next = grip();
+    if (!multiTouch && !moved && ev.pointerType === "touch" &&
+        Math.hypot(next.point.x - origin.grip.point.x, next.point.y - origin.grip.point.y) < 3) return;
+    moved = true;
+    moveGrip(origin, next);
+  }
+  canvas.addEventListener("pointermove", updatePointer, listener);
+
+  function endPointer(ev: PointerEvent): void {
+    if (!contacts.has(ev.pointerId)) return;
+    if (ev.type === "pointerup") updatePointer(ev);
+    contacts.delete(ev.pointerId);
+    if (canvas.hasPointerCapture(ev.pointerId)) canvas.releasePointerCapture(ev.pointerId);
+    if (contacts.size) {
+      if (!safari && pinchOwner === "safari" && contacts.size === 1) pinchOwner = null;
+      origin = { view: motion.current(), grip: grip() };
+      return;
+    }
+    if (!safari || pinchOwner !== "safari") motion.release();
+    if (ev.pointerType === "touch") {
+      const now = performance.now();
+      const point = position(ev);
+      if (ev.type === "pointerup" && !multiTouch && !moved && !safari) {
+        if (lastTap && now - lastTap.time <= 350 && Math.hypot(point.x - lastTap.point.x, point.y - lastTap.point.y) < 28) {
+          doubleTap = { point, time: now };
+          zoomBy(2, point);
+          lastTap = null;
+        } else lastTap = { time: now, point };
+      } else lastTap = null;
+    }
+    origin = null;
+    multiTouch = false;
+    if (!safari) pinchOwner = null;
+  }
+  canvas.addEventListener("pointerup", endPointer, listener);
+  canvas.addEventListener("pointercancel", endPointer, listener);
+  canvas.addEventListener("lostpointercapture", endPointer, listener);
+
+  type GestureEvent = Event & { clientX?: number; clientY?: number; scale?: number };
+  const gesturePoint = (ev: GestureEvent): Contact => ({
+    x: ev.clientX ?? lastPointer.x, y: ev.clientY ?? lastPointer.y,
   });
-
-  const schedulePreview = (next: SimParams): void => {
-    pendingParams = next;
-    if (previewFrame === 0) {
-      previewFrame = requestAnimationFrame(() => {
-        previewFrame = 0;
-        if (pendingParams) previewParams(pendingParams);
-      });
+  canvas.addEventListener("gesturestart", (ev: GestureEvent) => {
+    ev.preventDefault();
+    motion.hold();
+    safari = { view: motion.current(), grip: { point: gesturePoint(ev), spread: 1 } };
+    lastTap = null;
+  }, listener);
+  canvas.addEventListener("gesturechange", (ev: GestureEvent) => {
+    ev.preventDefault();
+    if (!safari || pinchOwner === "pointer" || !(Number(ev.scale) > 0)) return;
+    pinchOwner = "safari";
+    multiTouch = true;
+    moveGrip(safari, { point: gesturePoint(ev), spread: Number(ev.scale) });
+  }, listener);
+  canvas.addEventListener("gestureend", ev => {
+    ev.preventDefault();
+    safari = null;
+    if (pinchOwner === "safari" && contacts.size === 1) {
+      origin = { view: motion.current(), grip: grip() };
+      pinchOwner = null;
     }
-    window.clearTimeout(settleTimer);
-    settleTimer = window.setTimeout(() => {
-      if (previewFrame !== 0) {
-        cancelAnimationFrame(previewFrame);
-        previewFrame = 0;
-      }
-      const settled = pendingParams;
-      pendingParams = null;
-      if (settled) commitParams(settled);
-    }, 140);
-  };
-
-  const zoomAroundCursor = (
-    params: SimParams,
-    clientX: number,
-    clientY: number,
-    factor: number,
-  ): SimParams => {
-    const w = canvas.width;
-    const h = canvas.height;
-    if (w <= 0 || h <= 0) return params;
-
-    const zoom0 = num(params, "zoom", 1);
-    const [fx, fy] = pixelToCss(clientX, clientY);
-    // The classic fractal grids index pixel centres from the bottom left.
-    const point = slug === "markus-lyapunov"
-      ? { x: fx, y: fy }
-      : { x: fx - 0.5, y: h - 0.5 - fy };
-    const zoom1 = clampKey("zoom", zoom0 * factor);
-    const next = zoomAroundPoint(
-      slug,
-      viewFrom(params),
-      w,
-      h,
-      point,
-      zoom1,
-    );
-    return withCenterZoom(params, next.centerX, next.centerY, next.zoom);
-  };
-
-  const panParamsByBitmapDelta = (
-    params: SimParams,
-    dx: number,
-    dy: number,
-  ): SimParams => {
-    const w = canvas.width;
-    const h = canvas.height;
-    if (w <= 0 || h <= 0) return params;
-    const next = panByBitmapDelta(slug, viewFrom(params), w, h, dx, dy);
-    return withCenterZoom(params, next.centerX, next.centerY, next.zoom);
-  };
-
-  canvas.addEventListener(
-    "wheel",
-    (ev) => {
-      ev.preventDefault();
-      const sensitivity = ev.ctrlKey
-        ? 0.02
-        : ev.deltaMode === WheelEvent.DOM_DELTA_LINE
-          ? 0.47
-          : 0.0025;
-      const factor = Math.exp(-ev.deltaY * sensitivity);
-      const ceiling = ev.deltaMode === WheelEvent.DOM_DELTA_LINE || ev.ctrlKey ? 1.7 : 1.35;
-      const clamped = Math.min(ceiling, Math.max(1 / ceiling, factor));
-      const base = pendingParams ?? getParams();
-      schedulePreview(zoomAroundCursor(base, ev.clientX, ev.clientY, clamped));
-    },
-    { passive: false, signal },
-  );
-
-  canvas.addEventListener(
-    "gesturestart",
-    (ev) => {
-      ev.preventDefault();
-      const gesture = ev as any;
-      const params = getParams();
-      gestureStart = {
-        zoom: num(params, "zoom", 1),
-        clientX: typeof gesture.clientX === "number" ? gesture.clientX : lastClientX,
-        clientY: typeof gesture.clientY === "number" ? gesture.clientY : lastClientY,
-      };
-    },
-    { passive: false, signal },
-  );
-
-  canvas.addEventListener(
-    "gesturechange",
-    (ev) => {
-      ev.preventDefault();
-      if (gestureStart === null) return;
-      const gesture = ev as any;
-      const scale = typeof gesture.scale === "number" && Number.isFinite(gesture.scale)
-        ? gesture.scale
-        : 1;
-      const params = getParams();
-      const zoom0 = num(params, "zoom", 1);
-      if (zoom0 <= 0) return;
-      const targetZoom = clampKey("zoom", gestureStart.zoom * scale);
-      const clientX = typeof gesture.clientX === "number" ? gesture.clientX : gestureStart.clientX;
-      const clientY = typeof gesture.clientY === "number" ? gesture.clientY : gestureStart.clientY;
-      schedulePreview(zoomAroundCursor(params, clientX, clientY, targetZoom / zoom0));
-    },
-    { passive: false, signal },
-  );
-
-  canvas.addEventListener(
-    "gestureend",
-    (ev) => {
-      ev.preventDefault();
-      gestureStart = null;
-    },
-    { passive: false, signal },
-  );
-
-  canvas.addEventListener(
-    "pointerdown",
-    (ev) => {
-      if (ev.button !== 0) return;
-      dragPointerId = ev.pointerId;
-      dragOriginClientX = ev.clientX;
-      dragOriginClientY = ev.clientY;
-      dragCurrentCssDx = 0;
-      dragCurrentCssDy = 0;
-      dragStartParams = { ...getParams() };
-      lastClientX = ev.clientX;
-      lastClientY = ev.clientY;
-      canvas.style.transform = "";
-      canvas.setPointerCapture(ev.pointerId);
-    },
-    { signal },
-  );
-
-  canvas.addEventListener(
-    "pointermove",
-    (ev) => {
-      if (dragPointerId === null || ev.pointerId !== dragPointerId) return;
-      dragCurrentCssDx = ev.clientX - dragOriginClientX;
-      dragCurrentCssDy = ev.clientY - dragOriginClientY;
-      canvas.style.transform = `translate3d(${dragCurrentCssDx}px, ${dragCurrentCssDy}px, 0)`;
-    },
-    { signal },
-  );
-
-  const endDrag = (ev: PointerEvent, commit: boolean): void => {
-    if (dragPointerId === null || ev.pointerId !== dragPointerId) return;
-    try {
-      canvas.releasePointerCapture(ev.pointerId);
-    } catch {
-      /* ignore */
+    if (!contacts.size) {
+      motion.release();
+      pinchOwner = null;
+      multiTouch = false;
     }
-    const params = dragStartParams;
-    const [bitmapDx, bitmapDy] = cssDeltaToBitmapDelta(dragCurrentCssDx, dragCurrentCssDy);
-    canvas.style.transform = "";
-    if (commit && params !== null && (bitmapDx !== 0 || bitmapDy !== 0)) {
-      commitParams(panParamsByBitmapDelta(params, bitmapDx, bitmapDy));
-    }
-    dragPointerId = null;
-    dragStartParams = null;
-    dragCurrentCssDx = 0;
-    dragCurrentCssDy = 0;
-  };
+  }, listener);
 
-  canvas.addEventListener("pointerup", (ev) => endDrag(ev, true), { signal });
-  canvas.addEventListener("pointercancel", (ev) => endDrag(ev, false), { signal });
+  function cancel(): void {
+    motion.cancel();
+    for (const id of contacts.keys()) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    contacts.clear();
+    origin = null;
+    safari = null;
+    pinchOwner = null;
+    lastTap = null;
+    doubleTap = null;
+    multiTouch = false;
+    moved = false;
+  }
 
   return {
-    isPending: () => dragPointerId !== null || gestureStart !== null || pendingParams !== null,
+    zoomBy,
+    home: (defaults: SimParams) => motion.glide({
+      centerX: Number(defaults.centerX), centerY: Number(defaults.centerY), zoom: Number(defaults.zoom),
+    }),
+    isPending: () => motion.pending() || contacts.size > 0 || (safari !== null && pinchOwner !== "pointer"),
+    cancel,
     dispose() {
       abort.abort();
-      if (previewFrame !== 0) cancelAnimationFrame(previewFrame);
-      window.clearTimeout(settleTimer);
+      cancel();
+      canvas.style.touchAction = touchAction;
     },
   };
 }

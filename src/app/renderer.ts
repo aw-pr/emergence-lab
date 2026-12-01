@@ -3,6 +3,8 @@ import { DEFAULT_COLOUR_OPTIONS, type ColourMapOptions } from "./colormap.ts";
 import {
   containRect,
   type DisplayOptions,
+  type FractalFrameKind,
+  type FractalPass,
   type Orbit3DMarkerSnapshot,
   type RenderMode,
   type RendererBackend,
@@ -129,7 +131,9 @@ export class Renderer {
 
   private resizeObserver: ResizeObserver | null = null;
   private resizeFrame = 0;
-  private fractalQuality: "preview" | "full" | undefined;
+  private fractalQuality?: FractalFrameKind;
+  private readonly frameLog: { kind: FractalFrameKind; zoom: number }[] = [];
+  private readonly reprojectsFractal: boolean;
   private readonly fractalRenders = { full: 0, preview: 0 };
 
   /** Present only for a kernel whose metrics are charted. */
@@ -161,6 +165,8 @@ export class Renderer {
 
     this.backend =
       createWebGLRendererBackend(this.canvas) ?? new CanvasRendererBackend(this.canvas);
+    this.reprojectsFractal = this.renderMode === "fractal" &&
+      this.backend.supportsFractalReprojection?.(this.kernel) === true;
     this.canvas.dataset.renderer = this.backend.kind;
     console.info(
       `emergence-lab renderer: ${this.backend.kind}`,
@@ -240,6 +246,17 @@ export class Renderer {
     return { ...this.fractalRenders };
   }
 
+  fractalFrameLog() {
+    return this.frameLog.map(entry => ({ ...entry }));
+  }
+
+  private logFractalFrame(kind: FractalFrameKind): void {
+    this.fractalQuality = kind;
+    this.canvas.dataset.renderQuality = kind;
+    this.frameLog.push({ kind, zoom: numericParam(this.params, "zoom", 1) });
+    if (this.frameLog.length > 1024) this.frameLog.shift();
+  }
+
   isFractalFrameSettled(): boolean {
     return this.fractalQuality === "full" && this.resizeFrame === 0;
   }
@@ -316,6 +333,11 @@ export class Renderer {
     this.params = { ...nextParams };
     if (this.renderMode !== "fractal") {
       this.reinitGrid(1, "full", true);
+      return;
+    }
+    if (this.reprojectsFractal) {
+      this.draw("move");
+      this.logFractalFrame("reprojected");
       return;
     }
     this.reinitGrid(Math.max(0.2, Math.min(0.6, scale)), "preview", true);
@@ -548,14 +570,14 @@ export class Renderer {
     this.stepAccumulator -= stepCount;
 
     const particleDt = dt * this.stepsPerFrame;
-    const directStepHandled =
+    const directStepHandled = this.reprojectsFractal || (
       this.renderMode === "particle"
         ? particleDt > 0 &&
           this.usesDirectRendering() &&
           (this.backend.advanceDirect?.(1, this.params, particleDt) ?? false)
         : stepCount > 0 &&
           this.usesDirectRendering() &&
-          (this.backend.advanceDirect?.(stepCount, this.params) ?? false);
+          (this.backend.advanceDirect?.(stepCount, this.params) ?? false));
 
     let cpuKernelStepped = false;
     if (directStepHandled) {
@@ -758,7 +780,15 @@ export class Renderer {
     this.onParamsChange?.({ ...this.params });
   }
 
-  private draw(): void {
+  private countFractalPreview = (): void => { this.fractalRenders.preview++; };
+
+  private sampleCpuFill = (width: number, height: number): Float32Array => {
+    // The presentation shader owns the palette clock on a cached field.
+    this.kernel.init(width, height, { ...this.params, palettePhase: 0, cycleSpeed: 0 });
+    return this.kernel.readState();
+  };
+
+  private draw(fractalPass: FractalPass = "redraw"): void {
     const state = this.kernel.readState();
     const channelCount = this.kernel.channelCount;
     const width = this.gridWidth;
@@ -766,13 +796,18 @@ export class Renderer {
     if (width === 0 || height === 0) return;
 
     const expectedLength = width * height * channelCount;
-    if (!this.usesDirectRendering() && state.length !== expectedLength) {
+    if (!this.reprojectsFractal && !this.usesDirectRendering() && state.length !== expectedLength) {
       // Kernel size and renderer size are out of sync. Skip frame; resize handler
       // will re-init shortly.
       return;
     }
 
     this.backend.draw({
+      fractalNavigation: this.reprojectsFractal ? {
+        pass: fractalPass,
+        sampleCpuFill: this.sampleCpuFill,
+        countPreview: this.countFractalPreview,
+      } : undefined,
       state,
       kernel: this.kernel,
       colourOptions: this.colourOptions,
@@ -859,6 +894,7 @@ export class Renderer {
     // canvas (shortened, say, by an open phone drawer) would force a reset.
     const keepGrid =
       previous !== null &&
+      (this.renderMode !== "fractal" || this.fractalQuality === quality) &&
       this.gridWidth > 0 &&
       this.gridHeight > 0 &&
       historyOnReinit(paramSchema, previous, initParams, false) === "keep";
@@ -885,7 +921,8 @@ export class Renderer {
       { ...initParams },
     );
     const direct = this.usesDirectRendering();
-    this.kernel.init(direct ? 1 : width, direct ? 1 : height, { ...initParams });
+    const kernelParams = this.reprojectsFractal ? { ...initParams, palettePhase: 0, cycleSpeed: 0 } : { ...initParams };
+    this.kernel.init(direct ? 1 : width, direct ? 1 : height, kernelParams);
     this.lastInitParams = initParams;
     this.cycleHold = -1;
     if (!keepRun) {
@@ -893,10 +930,10 @@ export class Renderer {
       this.metricsSink?.clear();
     }
     this.onIterationChange?.(this.iterationCount);
-    this.draw();
+    this.draw("sample");
     if (this.renderMode === "fractal") {
       this.fractalRenders[quality]++;
-      this.fractalQuality = quality;
+      this.logFractalFrame(quality);
     }
   }
 

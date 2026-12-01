@@ -8,11 +8,13 @@ import {
 import {
   containRect,
   type DisplayOptions,
+  type FractalNavigationFrame,
   type RenderMode,
   type RendererBackend,
   type RendererBackendFrame,
   type Orbit3DMarkerSnapshot,
 } from "./rendererBackend.ts";
+import { complexAtPoint } from "./fractalView.ts";
 import type { SimKernel, SimParams } from "./types.ts";
 import {
   createGpuGrayScott,
@@ -610,6 +612,25 @@ void main() {
 }
 `;
 
+const FRACTAL_COLOUR_GLSL = `
+uniform sampler2D u_palette;
+uniform float u_modelPhase;
+uniform float u_palettePhase;
+uniform bool u_paletteReverse;
+uniform bool u_paletteCyclic;
+
+vec3 fractalColour(float value) {
+  if (value > 0.001) value = fract(value + u_modelPhase);
+  if (u_paletteReverse) value = 1.0 - value;
+  float shifted = value;
+  if (u_palettePhase != 0.0) {
+    if (u_paletteCyclic) shifted = fract(value + u_palettePhase);
+    else if (value > 0.001 && value < 0.999) shifted = fract(value + u_palettePhase);
+  }
+  return texture(u_palette, vec2(clamp(shifted, 0.0, 1.0), 0.5)).rgb;
+}
+`;
+
 const FRACTAL_FRAGMENT_SHADER = `#version 300 es
 precision highp float;
 precision highp int;
@@ -620,12 +641,10 @@ uniform vec2 u_center;
 uniform float u_zoom;
 uniform int u_maxIterations;
 uniform vec2 u_juliaC;
-uniform sampler2D u_palette;
-uniform float u_modelPhase;
-uniform float u_palettePhase;
-uniform bool u_paletteReverse;
-uniform bool u_paletteCyclic;
+${FRACTAL_COLOUR_GLSL}
 uniform bool u_escapeMaskOutput;
+uniform bool u_writeField;
+uniform vec4 u_covered;
 
 in vec2 v_uv;
 out vec4 outColor;
@@ -693,17 +712,64 @@ vec2 escapeValue(vec2 point) {
 }
 
 void main() {
-  vec2 escape = escapeValue(complexCoordinate());
-  float value = escape.x;
-  if (value > 0.001) value = fract(value + u_modelPhase);
-  if (u_paletteReverse) value = 1.0 - value;
-  float shifted = value;
-  if (u_palettePhase != 0.0) {
-    if (u_paletteCyclic) shifted = fract(value + u_palettePhase);
-    else if (value > 0.001 && value < 0.999) shifted = fract(value + u_palettePhase);
+  if (u_writeField) {
+    // Leave two fill texels around the overlap for filtering at the join.
+    if (all(greaterThan(v_uv, u_covered.xy)) && all(lessThan(v_uv, u_covered.zw))) discard;
+    float value = floor(escapeValue(complexCoordinate()).x * 65535.0 + 0.5);
+    outColor = vec4(floor(value / 256.0), mod(value, 256.0), 0.0, 255.0) / 255.0;
+    return;
   }
-  vec3 colour = texture(u_palette, vec2(clamp(shifted, 0.0, 1.0), 0.5)).rgb;
-  outColor = vec4(colour, u_escapeMaskOutput ? escape.y : 1.0);
+  vec2 escape = escapeValue(complexCoordinate());
+  outColor = vec4(fractalColour(escape.x), u_escapeMaskOutput ? escape.y : 1.0);
+}
+`;
+
+const FRACTAL_PRESENT_SHADER = `#version 300 es
+precision highp float;
+precision highp int;
+
+${FRACTAL_COLOUR_GLSL}
+uniform highp sampler2D u_field;
+uniform highp sampler2D u_fill;
+uniform vec4 u_transform;
+uniform float u_iterationRatio;
+uniform bool u_hasFill;
+uniform bool u_nativeGrid;
+in vec2 v_uv;
+out vec4 outColor;
+
+vec3 sampleColour(sampler2D field, ivec2 pixel, float iterationRatio) {
+  vec2 rg = texelFetch(field, clamp(pixel, ivec2(0), textureSize(field, 0) - 1), 0).rg;
+  float value = dot(rg, vec2(256.0, 1.0)) / 257.0 * iterationRatio;
+  return fractalColour(value > 1.0 ? 0.0 : value);
+}
+
+// Interpolate colours, so magnifying an exterior/interior boundary cannot
+// introduce palette colours that were never present in the source frame.
+vec3 filteredColour(sampler2D field, vec2 uv, float ratio) {
+  vec2 pixel = uv * vec2(textureSize(field, 0)) - 0.5;
+  ivec2 p = ivec2(floor(pixel));
+  vec2 f = fract(pixel);
+  return mix(mix(sampleColour(field, p, ratio), sampleColour(field, p + ivec2(1,0), ratio), f.x),
+             mix(sampleColour(field, p + ivec2(0,1), ratio), sampleColour(field, p + 1, ratio), f.x), f.y);
+}
+
+void main() {
+  vec2 uv = (v_uv - 0.5) * u_transform.xy + 0.5 + u_transform.zw;
+  if (u_nativeGrid) {
+    outColor = vec4(sampleColour(u_field, ivec2(v_uv * vec2(textureSize(u_field, 0))), 1.0), 1.0);
+    return;
+  }
+  if (!u_hasFill) {
+    outColor = vec4(filteredColour(u_field, uv, u_iterationRatio), 1.0);
+    return;
+  }
+  vec2 edge = min(uv, 1.0 - uv) / fwidth(uv);
+  float weight = smoothstep(0.0, 2.0, min(edge.x, edge.y));
+  vec3 colour = vec3(0.0);
+  if (weight < 1.0) colour = filteredColour(u_fill, v_uv, 1.0);
+  if (weight > 0.0) colour = mix(colour, filteredColour(u_field, uv, u_iterationRatio), weight);
+  outColor = vec4(colour, 1.0);
 }
 `;
 
@@ -929,7 +995,24 @@ interface PostUniformLocations {
   bg: WebGLUniformLocation;
 }
 
+interface FractalField {
+  texture: WebGLTexture;
+  fbo: WebGLFramebuffer;
+  width: number;
+  height: number;
+}
+
+interface FractalProjection {
+  centerX: number;
+  centerY: number;
+  spanX: number;
+  spanY: number;
+  iterations: number;
+}
+
 interface FractalUniformLocations {
+  writeField: WebGLUniformLocation;
+  covered: WebGLUniformLocation;
   kind: WebGLUniformLocation;
   resolution: WebGLUniformLocation;
   center: WebGLUniformLocation;
@@ -1456,6 +1539,22 @@ export class WebGLRendererBackend implements RendererBackend {
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
   private readonly fractalProgram: WebGLProgram;
+  private fractalPresenter: {
+    program: WebGLProgram;
+    vao: WebGLVertexArrayObject;
+    transform: WebGLUniformLocation;
+    iterationRatio: WebGLUniformLocation;
+    hasFill: WebGLUniformLocation;
+    nativeGrid: WebGLUniformLocation;
+    phase: WebGLUniformLocation;
+    modelPhase: WebGLUniformLocation;
+    reverse: WebGLUniformLocation;
+    cyclic: WebGLUniformLocation;
+  } | null = null;
+  private savedField: FractalField | null = null;
+  private savedProjection: FractalProjection | null = null;
+  private fillField: FractalField | null = null;
+  private useFill = false;
   private readonly fieldEngines: RegisteredFieldEngine[];
   private readonly forceCpuSimulation = simulationRendererOverrideFromUrl() === "cpu";
   /**
@@ -1622,6 +1721,10 @@ export class WebGLRendererBackend implements RendererBackend {
   resizeDisplay(displayWidth: number, displayHeight: number): void {
     this.displayWidth = Math.max(1, Math.floor(displayWidth));
     this.displayHeight = Math.max(1, Math.floor(displayHeight));
+  }
+
+  supportsFractalReprojection(kernel: SimKernel): boolean {
+    return fractalKind(kernel) >= 0;
   }
 
   supportsDirectRendering(
@@ -1795,6 +1898,10 @@ export class WebGLRendererBackend implements RendererBackend {
 
   draw(frame: RendererBackendFrame): void {
     const { state, kernel, colourOptions, displayOptions, mode } = frame;
+    if (frame.fractalNavigation) {
+      this.drawNavigableFractal(frame, frame.fractalNavigation);
+      return;
+    }
     if (this.supportsOrbit3d(mode, kernel)) {
       this.drawOrbit3d(frame);
       return;
@@ -2581,7 +2688,162 @@ export class WebGLRendererBackend implements RendererBackend {
     );
   }
 
-  private drawGpuFractal(frame: RendererBackendFrame): void {
+  private drawNavigableFractal(frame: RendererBackendFrame, navigation: FractalNavigationFrame): void {
+    const { rect, scale, renderWidth, renderHeight } = this.fractalDimensions();
+    const gpu = this.supportsDirectRendering("fractal", frame.kernel, frame.params);
+    const width = gpu ? renderWidth : rect.width;
+    const height = gpu ? renderHeight : rect.height;
+    const projection = this.fractalProjection(frame, width, height);
+    const canvas = this.gl.canvas as HTMLCanvasElement;
+    if (gpu) {
+      canvas.dataset.fractalRenderer = "gpu-fragment";
+      canvas.dataset.fractalSupersample = scale.toFixed(2);
+    } else {
+      delete canvas.dataset.fractalRenderer;
+      delete canvas.dataset.fractalSupersample;
+    }
+
+    if (!this.savedField || !this.savedProjection || navigation.pass === "sample") {
+      this.savedField = this.fractalField(this.savedField, width, height);
+      this.sampleFractalField(frame, this.savedField, width, height, gpu ? undefined : frame.state);
+      this.savedProjection = projection;
+      this.useFill = false;
+    }
+    const saved = this.savedProjection;
+    const sx = projection.spanX / saved.spanX;
+    const sy = projection.spanY / saved.spanY;
+    // Subtract in JS double precision before sending small UV offsets to GL.
+    const dx = (projection.centerX - saved.centerX) / saved.spanX;
+    const dy = (projection.centerY - saved.centerY) / saved.spanY;
+    if (navigation.pass === "move") {
+      const left = 0.5 - (0.5 + dx) / sx;
+      const right = 0.5 + (0.5 - dx) / sx;
+      const bottom = 0.5 - (0.5 + dy) / sy;
+      const top = 0.5 + (0.5 - dy) / sy;
+      this.useFill = left > 0 || right < 1 || bottom > 0 || top < 1;
+      if (this.useFill) {
+        // GPU edges get one escape sample per display pixel. At depths that
+        // need the double-precision kernel, bound the interactive fill cost.
+        const fillScale = gpu ? 1 : Math.min(0.35, Math.sqrt(16384 / (rect.width * rect.height)));
+        const fw = Math.max(1, Math.round(rect.width * fillScale));
+        const fh = Math.max(1, Math.round(rect.height * fillScale));
+        this.fillField = this.fractalField(this.fillField, fw, fh);
+        const cpu = gpu ? undefined : navigation.sampleCpuFill(fw, fh);
+        this.sampleFractalField(frame, this.fillField, width, height, cpu,
+          [left + 3 / fw, bottom + 3 / fh, right - 3 / fw, top - 3 / fh]);
+        if (fw < width || fh < height) navigation.countPreview();
+      }
+    }
+
+    const aligned = sx === 1 && sy === 1 && dx === 0 && dy === 0;
+    const bloom = bloomIntensityFor(frame.displayOptions);
+    // Filtering the saved samples already resolves a moving view to display
+    // pixels. Only bloom and the settled supersample need an offscreen scene.
+    const directToCanvas = !aligned && bloom === 0;
+    if (!directToCanvas) this.ensureSceneTarget(width, height);
+    const presenter = this.getFractalPresenter();
+    const gl = this.gl;
+    this.updateFractalPalette(frame.colourOptions);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, directToCanvas ? null : this.sceneFbo);
+    if (directToCanvas) gl.viewport(rect.x, rect.y, rect.width, rect.height);
+    else gl.viewport(0, 0, width, height);
+    gl.useProgram(presenter.program);
+    gl.bindVertexArray(presenter.vao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.savedField.texture);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.useFill && this.fillField ? this.fillField.texture : this.savedField.texture);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.fractalPaletteTexture);
+    gl.uniform4f(presenter.transform, sx, sy, dx, dy);
+    gl.uniform1i(presenter.hasFill, this.useFill ? 1 : 0);
+    gl.uniform1i(presenter.nativeGrid, aligned ? 1 : 0);
+    gl.uniform1f(presenter.iterationRatio, saved.iterations / projection.iterations);
+    gl.uniform1f(presenter.phase, palettePhase(frame.params, frame.elapsedTime, frame.colourOptions, frame.speedScale));
+    gl.uniform1f(presenter.modelPhase, numericParam(frame.params, "palettePhase", 0));
+    gl.uniform1i(presenter.reverse, frame.colourOptions.paletteCycleReverse ? 1 : 0);
+    gl.uniform1i(presenter.cyclic, isCyclic(frame.colourOptions.preset) ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (!directToCanvas && this.sceneTexture) this.present(rect, this.sceneTexture, bloom);
+  }
+
+  private fractalProjection(frame: RendererBackendFrame, width: number, height: number): FractalProjection {
+    const kind = fractalKind(frame.kernel);
+    const slug = (["mandelbrot", "julia-set", "burning-ship"] as const)[kind];
+    const zoom = numericParam(frame.params, "zoom", 1);
+    const corner = complexAtPoint(slug, { zoom, centerX: 0, centerY: 0 },
+      width, height, { x: width - 0.5, y: height - 0.5 });
+    return {
+      centerX: numericParam(frame.params, "centerX", kind === 0 ? -0.5 : 0),
+      centerY: numericParam(frame.params, "centerY", 0),
+      spanX: corner.x * 2,
+      spanY: corner.y * 2,
+      iterations: fractalIterationLimit(numericParam(frame.params, "maxIterations", kind === 0 ? 128 : 180),
+        zoom, frame.params.autoIterations !== false),
+    };
+  }
+
+  private sampleFractalField(
+    frame: RendererBackendFrame, field: FractalField, width: number, height: number,
+    values?: Float32Array, covered: [number, number, number, number] = [1, 1, 0, 0],
+  ): void {
+    const gl = this.gl;
+    if (values) {
+      const bytes = new Uint8Array(values.length * 4);
+      for (let i = 0; i < values.length; i++) {
+        const value = Math.round(values[i] * 65535);
+        bytes[4 * i] = value >>> 8;
+        bytes[4 * i + 1] = value & 255;
+      }
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, field.texture);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, field.width, field.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+      return;
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, field.fbo);
+    gl.viewport(0, 0, field.width, field.height);
+    this.setFractalUniforms(frame, width, height);
+    gl.uniform4f(this.fractalUniforms.covered, ...covered);
+    gl.uniform1i(this.fractalUniforms.writeField, 1);
+    gl.bindVertexArray(this.fractalVao);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.uniform1i(this.fractalUniforms.writeField, 0);
+  }
+
+  private fractalField(field: FractalField | null, width: number, height: number): FractalField {
+    if (field && field.width === width && field.height === height) return field;
+    this.releaseFractalField(field);
+    const [texture, fbo] = this.createRenderTarget(width, height);
+    return { texture, fbo, width, height };
+  }
+
+  private releaseFractalField(field: FractalField | null): void {
+    if (!field) return;
+    this.gl.deleteTexture(field.texture);
+    this.gl.deleteFramebuffer(field.fbo);
+  }
+
+  private getFractalPresenter() {
+    if (this.fractalPresenter) return this.fractalPresenter;
+    const gl = this.gl;
+    const program = createProgram(gl, VERTEX_SHADER, FRACTAL_PRESENT_SHADER);
+    const uniform = (name: string) => mustCreate(gl.getUniformLocation(program, name), name);
+    gl.useProgram(program);
+    gl.uniform1i(uniform("u_field"), 0);
+    gl.uniform1i(uniform("u_fill"), 2);
+    gl.uniform1i(uniform("u_palette"), 3);
+    this.fractalPresenter = {
+      program, vao: this.createQuadVao(program),
+      transform: uniform("u_transform"), iterationRatio: uniform("u_iterationRatio"),
+      nativeGrid: uniform("u_nativeGrid"), hasFill: uniform("u_hasFill"),
+      phase: uniform("u_palettePhase"), modelPhase: uniform("u_modelPhase"),
+      reverse: uniform("u_paletteReverse"), cyclic: uniform("u_paletteCyclic"),
+    };
+    return this.fractalPresenter;
+  }
+
+  private fractalDimensions() {
     const rect = containRect(
       this.displayWidth,
       this.displayHeight,
@@ -2607,6 +2869,11 @@ export class WebGLRendererBackend implements RendererBackend {
           );
     const renderWidth = Math.max(1, Math.round(rect.width * scale));
     const renderHeight = Math.max(1, Math.round(rect.height * scale));
+    return { rect, scale, renderWidth, renderHeight };
+  }
+
+  private drawGpuFractal(frame: RendererBackendFrame): void {
+    const { rect, scale, renderWidth, renderHeight } = this.fractalDimensions();
     this.ensureSceneTarget(renderWidth, renderHeight);
     if (!this.sceneTexture || !this.sceneFbo) return;
 
@@ -3032,6 +3299,12 @@ export class WebGLRendererBackend implements RendererBackend {
     this.releaseOrbit3dAttractionField();
     (gl.canvas as Orbit3DDiagnosticCanvas).orbit3dAttractionField = null;
     gl.deleteTexture(this.texture);
+    this.releaseFractalField(this.savedField);
+    this.releaseFractalField(this.fillField);
+    if (this.fractalPresenter) {
+      gl.deleteProgram(this.fractalPresenter.program);
+      gl.deleteVertexArray(this.fractalPresenter.vao);
+    }
     gl.deleteTexture(this.fractalPaletteTexture);
     gl.deleteVertexArray(this.vao);
     gl.deleteVertexArray(this.fractalVao);
@@ -3169,6 +3442,8 @@ export class WebGLRendererBackend implements RendererBackend {
         `${name} uniform`,
       );
     return {
+      writeField: uniform("u_writeField"),
+      covered: uniform("u_covered"),
       kind: uniform("u_kind"),
       resolution: uniform("u_resolution"),
       center: uniform("u_center"),

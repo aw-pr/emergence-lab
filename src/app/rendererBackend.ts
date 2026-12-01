@@ -23,7 +23,18 @@ export type RenderMode =
   | "particle"
   | "orbit3d";
 
+export type FractalFrameKind = "full" | "preview" | "reprojected" | "refine";
+export type FractalPass = "sample" | "move" | "redraw";
+
+export interface FractalNavigationFrame {
+  pass: FractalPass;
+  /** Double-precision samples for newly exposed areas past the fragment precision limit. */
+  sampleCpuFill(width: number, height: number): Float32Array;
+  countPreview(): void;
+}
+
 export interface RendererBackendFrame {
+  fractalNavigation?: FractalNavigationFrame;
   state: Float32Array;
   kernel: SimKernel;
   colourOptions: ColourMapOptions;
@@ -45,6 +56,7 @@ export interface Orbit3DMarkerSnapshot {
 export interface RendererBackend {
   readonly kind: "webgl2" | "canvas2d";
   readonly maxTextureSize?: number;
+  supportsFractalReprojection?(kernel: SimKernel): boolean;
   /** True when this backend can render the current model without a CPU field. */
   supportsDirectRendering?(
     mode: RenderMode,

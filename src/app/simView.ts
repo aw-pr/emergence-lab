@@ -127,7 +127,7 @@ import {
   getRenderMode,
   shouldUseSmoothCanvasPresentation,
 } from "./renderModes.ts";
-import { isFractalViewSlug, zoomAroundPoint } from "./fractalView.ts";
+import { isFractalViewSlug } from "./fractalView.ts";
 import { attachFractalHook } from "./fractalHook.ts";
 import { qualityProfileFor, tierParamOverridesFor } from "./qualityProfiles.ts";
 
@@ -626,6 +626,7 @@ export async function renderSimView(
     layout.stage.insertBefore(obstacleTools.root, layout.legend);
   }
 
+  let cancelFractalMotion: (() => void) | undefined;
   const controls = new ControlsPanel({
     slug,
     presetSession: !!snapshot,
@@ -673,6 +674,7 @@ export async function renderSimView(
         controls.setPlayState(renderer.isRunning());
       },
       onReset: () => {
+        cancelFractalMotion?.();
         if (slug === "logistic-mandelbrot") renderer.resetOrbit3dCamera();
         renderer.reset(controls.getParams());
       },
@@ -691,6 +693,7 @@ export async function renderSimView(
         renderer.setDisplayOptions(displayOptions);
       },
       onParamChange: (next) => {
+        cancelFractalMotion?.();
         explicitSeed = next.seed;
         renderer.updateParams(next);
       },
@@ -979,7 +982,7 @@ export async function renderSimView(
       );
     }
   }
-  if (fractal) {
+  if (isFractalViewSlug(slug)) {
     layout.canvas.classList.add("sim-view__canvas--fractal");
     const updateZoomHud = (next: SimParams): void => {
       if (!layout.fractalHud) return;
@@ -1003,11 +1006,12 @@ export async function renderSimView(
       slug,
       canvas: layout.canvas,
       paramSchema: kernel.paramSchema,
-      getParams: () => controls.getParams(),
+      getParams: () => renderer.currentParams(),
       previewParams: previewFractalParams,
       commitParams: commitFractalParams,
     });
     detachFractalInteractions = interactions.dispose;
+    cancelFractalMotion = interactions.cancel;
     if (slug === "mandelbrot" || slug === "julia-set" || slug === "burning-ship") {
       detachFractalHook = attachFractalHook(
         layout.canvas, slug, kernel.paramSchema, renderer, interactions.isPending, commitFractalParams,
@@ -1020,37 +1024,9 @@ export async function renderSimView(
       setParams: commitFractalParams,
     });
 
-    if (layout.fractalHud && isFractalViewSlug(slug)) {
-      const zoomDescriptor = kernel.paramSchema.find((p) => p.key === "zoom");
-      const minZoom = zoomDescriptor?.type === "number" ? zoomDescriptor.min ?? 0.25 : 0.25;
-      const maxZoom = zoomDescriptor?.type === "number" ? zoomDescriptor.max ?? 1e8 : 1e8;
-      const zoomBy = (factor: number): void => {
-        const current = controls.getParams();
-        const zoom = typeof current.zoom === "number" ? current.zoom : 1;
-        const centerX = typeof current.centerX === "number" ? current.centerX : 0;
-        const centerY = typeof current.centerY === "number" ? current.centerY : 0;
-        const target = Math.min(maxZoom, Math.max(minZoom, zoom * factor));
-        const next = zoomAroundPoint(
-          slug,
-          { centerX, centerY, zoom },
-          layout.canvas.width,
-          layout.canvas.height,
-          {
-            x: (layout.canvas.width - 1) / 2,
-            y: (layout.canvas.height - 1) / 2,
-          },
-          target,
-        );
-        commitFractalParams({ ...current, ...next });
-      };
-      const home = (): void => {
-        commitFractalParams({
-          ...controls.getParams(),
-          centerX: factoryParams.centerX,
-          centerY: factoryParams.centerY,
-          zoom: factoryParams.zoom,
-        });
-      };
+    if (layout.fractalHud) {
+      const zoomBy = interactions.zoomBy;
+      const home = () => interactions.home(factoryParams);
 
       layout.fractalHud.zoomIn.addEventListener("click", () => zoomBy(2));
       layout.fractalHud.zoomOut.addEventListener("click", () => zoomBy(0.5));
