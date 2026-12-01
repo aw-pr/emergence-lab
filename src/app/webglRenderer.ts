@@ -1775,7 +1775,7 @@ export class WebGLRendererBackend implements RendererBackend {
   private readonly fieldEngines: RegisteredFieldEngine[];
   private readonly forceCpuSimulation = simulationRendererOverrideFromUrl() === "cpu";
   /**
-   * Boids steps on the GPU on the desktop tier with float render targets,
+   * Boids can step on the GPU on every tier with float render targets,
    * unless `?simulationRenderer=cpu` is present or the backend was built with
    * `boidsOnCpu`.
    */
@@ -1869,10 +1869,7 @@ export class WebGLRendererBackend implements RendererBackend {
     this.supportsDeepMandelbrot = !!floatTargets;
     this.fieldEngines = GPU_FIELD_ENGINES.map(build => build(gl, this.quadBuffer, !!floatTargets));
     this.boids =
-      floatTargets &&
-      !this.forceCpuSimulation &&
-      !options.boidsOnCpu &&
-      detectDeviceTier() === "desktop"
+      floatTargets && !this.forceCpuSimulation && !options.boidsOnCpu
         ? createGpuBoids(gl, this.quadBuffer)
         : null;
     this.orbit3d = floatTargets ? createOrbit3DPointCloud(gl) : null;
@@ -2811,7 +2808,6 @@ export class WebGLRendererBackend implements RendererBackend {
     const steering = kernel.steeringConfig();
     const eligible = boidsGpuEligible({
       requested: true,
-      desktop: true,
       floatTargets: true,
       obstacleLayout: params.obstacleLayout,
       hasObstacles: kernel.hasObstacles(),
@@ -4360,7 +4356,7 @@ function orbit3dSamplerOverrideFromUrl(): "cpu" | null {
  * their CPU kernel (field simulations report
  * `data-simulation-renderer="cpu-kernel"`), for A/B timing and for evidence
  * runs that read the kernel's own state. Boids steps on the GPU by default on
- * the desktop tier, so `?simulationRenderer=gpu` is the same as no parameter.
+ * every tier when eligible, so `?simulationRenderer=gpu` is the same as no parameter.
  * Read once when the backend is built; any other value is ignored.
  */
 function simulationRendererOverrideFromUrl(): "cpu" | "gpu" | null {
