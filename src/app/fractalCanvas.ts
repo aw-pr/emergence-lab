@@ -1,3 +1,4 @@
+import { centreDecimal, decimal, fixed, setCentre, type CentreKey } from "./highPrecision.ts";
 import { createFractalMotion } from "./fractalMotion.ts";
 import { isEditableKeyboardEvent } from "./keyboardTarget.ts";
 import type { ParamDescriptor, SimParams } from "./types.ts";
@@ -339,18 +340,54 @@ export function attachFractalCanvasInteractions(options: FractalCanvasInteractio
   canvas.style.touchAction = "none";
 
   const clamp = (key: keyof FractalView, value: number) => clampFractalParam(paramSchema, key, value);
+  // Ease and pan in plane offsets about the start of the gesture. Offsets
+  // stay small even when adding one pixel to the displayed double would do nothing.
+  const centreBounds = {
+    centerX: paramSchema.find(p => p.key === "centerX")!,
+    centerY: paramSchema.find(p => p.key === "centerY")!,
+  };
+  const originCentre = { centerX: 0n, centerY: 0n };
+  let homeTarget: SimParams | null = null;
+  const rebase = () => {
+    if (slug !== "mandelbrot") return;
+    const params = getParams();
+    originCentre.centerX = fixed(centreDecimal(params, "centerX"));
+    originCentre.centerY = fixed(centreDecimal(params, "centerY"));
+  };
+  const relative = (params: SimParams, key: CentreKey) => slug === "mandelbrot"
+    ? Number(decimal(fixed(centreDecimal(params, key)) - originCentre[key])) : Number(params[key]);
+  const limitOffset = (key: CentreKey, offset: number) => {
+    if (slug !== "mandelbrot") return clamp(key, offset);
+    const { min, max } = centreBounds[key];
+    return Math.min(Number(decimal(fixed(max!) - originCentre[key])),
+      Math.max(Number(decimal(fixed(min!) - originCentre[key])), offset));
+  };
+  const paramsFor = (view: FractalView, home?: SimParams | null): SimParams => {
+    const params = { ...getParams(), ...view };
+    if (slug === "mandelbrot") {
+      for (const key of ["centerX", "centerY"] as const) {
+        const { min, max } = centreBounds[key];
+        const value = home ? fixed(centreDecimal(home, key)) : originCentre[key] + fixed(view[key]);
+        setCentre(params, key, value, min!, max!);
+      }
+    }
+    return params;
+  };
   const motion = createFractalMotion({
     current() {
-      const { centerX, centerY, zoom } = getParams();
-      return { centerX: Number(centerX), centerY: Number(centerY), zoom: Number(zoom) };
+      const params = getParams();
+      return { centerX: relative(params, "centerX"), centerY: relative(params, "centerY"), zoom: Number(params.zoom) };
     },
     constrain: v => ({
-      centerX: clamp("centerX", v.centerX),
-      centerY: clamp("centerY", v.centerY),
+      centerX: limitOffset("centerX", v.centerX),
+      centerY: limitOffset("centerY", v.centerY),
       zoom: clamp("zoom", v.zoom),
     }),
-    present: view => options.previewParams({ ...getParams(), ...view }),
-    commit: view => options.commitParams({ ...getParams(), ...view }),
+    present: view => options.previewParams(paramsFor(view)),
+    commit(view) {
+      options.commitParams(paramsFor(view, homeTarget));
+      homeTarget = null;
+    },
   });
 
   const bitmap = (point: Contact): Contact => {
@@ -366,8 +403,13 @@ export function attachFractalCanvasInteractions(options: FractalCanvasInteractio
     return zoomAroundPoint(slug, from, canvas.width, canvas.height, anchor, clamp("zoom", zoom));
   };
   const zoomBy = (factor: number, pointer?: Contact): void => {
-    const from = motion.current();
     const zoom = clamp("zoom", motion.targetZoom() * factor);
+    homeTarget = null;
+    if (slug === "mandelbrot" && !contacts.size && !safari) {
+      motion.cancel();
+      rebase();
+    }
+    const from = motion.current();
     motion.glide(pointer ? anchored(from, bitmap(pointer), zoom) : { ...from, zoom });
   };
   const contacts = new Map<number, Contact>();
@@ -423,6 +465,8 @@ export function attachFractalCanvasInteractions(options: FractalCanvasInteractio
   canvas.addEventListener("pointerdown", ev => {
     if (ev.button !== 0 || (contacts.size && (ev.pointerType !== "touch" || ev.isPrimary))) return;
     ev.preventDefault();
+    homeTarget = null;
+    if (!contacts.size && !safari && !motion.pending()) rebase();
     motion.hold();
     lastPointer = position(ev);
     contacts.set(ev.pointerId, lastPointer);
@@ -487,6 +531,8 @@ export function attachFractalCanvasInteractions(options: FractalCanvasInteractio
   });
   canvas.addEventListener("gesturestart", (ev: GestureEvent) => {
     ev.preventDefault();
+    homeTarget = null;
+    if (!contacts.size && !safari && !motion.pending()) rebase();
     motion.hold();
     safari = { view: motion.current(), grip: { point: gesturePoint(ev), spread: 1 } };
     lastTap = null;
@@ -513,6 +559,7 @@ export function attachFractalCanvasInteractions(options: FractalCanvasInteractio
   }, listener);
 
   function cancel(): void {
+    homeTarget = null;
     motion.cancel();
     for (const id of contacts.keys()) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     contacts.clear();
@@ -527,9 +574,13 @@ export function attachFractalCanvasInteractions(options: FractalCanvasInteractio
 
   return {
     zoomBy,
-    home: (defaults: SimParams) => motion.glide({
-      centerX: Number(defaults.centerX), centerY: Number(defaults.centerY), zoom: Number(defaults.zoom),
-    }),
+    home(defaults: SimParams) {
+      if (!contacts.size && !safari) rebase();
+      homeTarget = defaults;
+      motion.glide({
+        centerX: relative(defaults, "centerX"), centerY: relative(defaults, "centerY"), zoom: Number(defaults.zoom),
+      });
+    },
     isPending: () => motion.pending() || contacts.size > 0 || (safari !== null && pinchOwner !== "pointer"),
     cancel,
     dispose() {

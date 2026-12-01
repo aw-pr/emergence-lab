@@ -1,3 +1,4 @@
+import { centreDecimal, decimalPattern, fixed, setCentre } from "./highPrecision.ts";
 import { clampFractalParam } from "./fractalCanvas.ts";
 import type { Renderer } from "./renderer.ts";
 import type { ParamDescriptor, SimParams } from "./types.ts";
@@ -20,14 +21,13 @@ interface FractalCanvas extends HTMLCanvasElement {
   fractalView?: {
     readonly slug: HookSlug;
     view(): View;
+    escape?(): ReturnType<Renderer["mandelbrotEscape"]>;
     setView(next: NextView): View;
     idle(): Promise<void>;
     frameLog(): ReturnType<Renderer["fractalFrameLog"]>;
     renders(): { full: number; preview: number };
   };
 }
-
-const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 export function attachFractalHook(
   canvas: FractalCanvas,
@@ -38,7 +38,11 @@ export function attachFractalHook(
   commit: (params: SimParams) => void,
 ): () => void {
   const view = (): View => {
-    const { centerX, centerY, zoom } = renderer.currentParams();
+    const params = renderer.currentParams();
+    const { centerX, centerY, zoom } = params;
+    if (slug === "mandelbrot") return {
+      centerX: centreDecimal(params, "centerX"), centerY: centreDecimal(params, "centerY"), zoom: Number(zoom),
+    };
     return { centerX: String(centerX), centerY: String(centerY), zoom: Number(zoom) };
   };
 
@@ -61,6 +65,7 @@ export function attachFractalHook(
   canvas.fractalView = {
     slug,
     view,
+    ...(slug === "mandelbrot" ? { escape: () => renderer.mandelbrotEscape() } : {}),
     setView(next) {
       if (!next || typeof next !== "object" || Array.isArray(next)) {
         throw new TypeError("Expected an object with fractal view parameters");
@@ -70,12 +75,17 @@ export function attachFractalHook(
         if (key !== "centerX" && key !== "centerY" && key !== "zoom") {
           throw new TypeError(`Unknown fractal view parameter: ${key}`);
         }
-        const value = key !== "zoom" && typeof raw === "string" && decimal.test(raw)
+        const value = key !== "zoom" && typeof raw === "string" && decimalPattern.test(raw)
           ? Number(raw) : raw;
         if (typeof value !== "number" || !Number.isFinite(value)) {
           throw new TypeError(`Invalid fractal view value for ${key}`);
         }
-        params[key] = clampFractalParam(schema, key, value);
+        if (slug === "mandelbrot" && key !== "zoom") {
+          const bounds = schema.find(p => p.key === key)!;
+          setCentre(params, key, fixed(raw), bounds.min!, bounds.max!);
+        } else {
+          params[key] = clampFractalParam(schema, key, value);
+        }
       }
       commit(params);
       return view();

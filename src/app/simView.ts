@@ -465,7 +465,7 @@ export async function renderSimView(
   // Prebaked clouds are machine-local, so the option list is only known once
   // the manifest resolves; a persisted selection naming a bake this machine
   // does not have falls back to the live build.
-  const controlsSchema = paramSchemaForControls(
+  let controlsSchema = paramSchemaForControls(
     slug,
     kernel.paramSchema,
     await bakesFor(slug),
@@ -533,6 +533,11 @@ export async function renderSimView(
     autoCycle: initialAutoCycle,
     qualityProfile,
   });
+
+  const viewSchema = slug === "mandelbrot"
+    ? kernel.paramSchema.map(p => p.key === "zoom" ? { ...p, max: renderer.mandelbrotZoomMax } : p)
+    : kernel.paramSchema;
+  if (slug === "mandelbrot") controlsSchema = viewSchema;
 
   // A default that assumes GPU-resident stepping is withdrawn once the backend
   // turns out to step this sim on the CPU; a saved choice is kept as made.
@@ -633,7 +638,7 @@ export async function renderSimView(
     container: layout.sidebar,
     simName: kernel.name,
     paramSchema: snapshot ? controlsSchema.map((descriptor) => {
-      const portable = kernel.paramSchema.find((p) => p.key === descriptor.key);
+      const portable = viewSchema.find((p) => p.key === descriptor.key);
       return descriptor.type === "number" && portable
         ? { ...descriptor, min: portable.min, max: portable.max }
         : descriptor;
@@ -1005,7 +1010,7 @@ export async function renderSimView(
     const interactions = attachFractalCanvasInteractions({
       slug,
       canvas: layout.canvas,
-      paramSchema: kernel.paramSchema,
+      paramSchema: viewSchema,
       getParams: () => renderer.currentParams(),
       previewParams: previewFractalParams,
       commitParams: commitFractalParams,
@@ -1014,7 +1019,7 @@ export async function renderSimView(
     cancelFractalMotion = interactions.cancel;
     if (slug === "mandelbrot" || slug === "julia-set" || slug === "burning-ship") {
       detachFractalHook = attachFractalHook(
-        layout.canvas, slug, kernel.paramSchema, renderer, interactions.isPending, commitFractalParams,
+        layout.canvas, slug, viewSchema, renderer, interactions.isPending, commitFractalParams,
       );
     }
     detachFractalPaletteKeys = attachFractalPaletteCycleKeyboard({

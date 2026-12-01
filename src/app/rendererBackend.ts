@@ -1,3 +1,4 @@
+import type { EscapeFrame } from "./fractalDeep.ts";
 import type { ColourMapOptions } from "./colormap.ts";
 import type { SimKernel, SimParams } from "./types.ts";
 
@@ -54,6 +55,9 @@ export interface Orbit3DMarkerSnapshot {
 }
 
 export interface RendererBackend {
+  readonly supportsDeepMandelbrot?: boolean;
+  fractalSettled?(): boolean;
+  escapeFrame?(): EscapeFrame | null;
   readonly kind: "webgl2" | "canvas2d";
   readonly maxTextureSize?: number;
   supportsFractalReprojection?(kernel: SimKernel): boolean;

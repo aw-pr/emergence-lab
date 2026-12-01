@@ -1,3 +1,7 @@
+import { binaryDecimal } from "./highPrecision.ts";
+import type { EscapeFrame } from "./fractalDeep.ts";
+import type { MandelbrotKernel } from "../sims/mandelbrot/kernel.ts";
+import { MAX_FRACTAL_ZOOM } from "../sims/fractal/detail.ts";
 import { CanvasRendererBackend } from "./canvasRenderer.ts";
 import { DEFAULT_COLOUR_OPTIONS, type ColourMapOptions } from "./colormap.ts";
 import {
@@ -165,6 +169,10 @@ export class Renderer {
 
     this.backend =
       createWebGLRendererBackend(this.canvas) ?? new CanvasRendererBackend(this.canvas);
+    if (this.kernel.name === "Mandelbrot") {
+      (this.kernel as MandelbrotKernel).topDown = this.backend.kind === "canvas2d";
+      this.params = this.viewParams(this.params);
+    }
     this.reprojectsFractal = this.renderMode === "fractal" &&
       this.backend.supportsFractalReprojection?.(this.kernel) === true;
     this.canvas.dataset.renderer = this.backend.kind;
@@ -242,6 +250,26 @@ export class Renderer {
     return { ...this.params };
   }
 
+  get mandelbrotZoomMax(): number {
+    if (!this.backend.supportsDeepMandelbrot) return MAX_FRACTAL_ZOOM;
+    return this.kernel.paramSchema.find(p => p.key === "zoom")?.max ?? MAX_FRACTAL_ZOOM;
+  }
+
+  private viewParams(params: SimParams): SimParams {
+    if (this.kernel.name !== "Mandelbrot") return { ...params };
+    return { ...params, zoom: Math.max(0.25, Math.min(this.mandelbrotZoomMax, numericParam(params, "zoom", 1))) };
+  }
+
+  mandelbrotEscape(): EscapeFrame {
+    const gpu = this.backend.escapeFrame?.();
+    if (gpu) return gpu;
+    const cpu = (this.kernel as MandelbrotKernel).escapeFrame();
+    return { ...cpu, point: (x, y) => {
+      const c = cpu.point(x, y);
+      return { re: binaryDecimal(c.re), im: binaryDecimal(c.im) };
+    } };
+  }
+
   fractalRenderCounts(): { full: number; preview: number } {
     return { ...this.fractalRenders };
   }
@@ -258,7 +286,7 @@ export class Renderer {
   }
 
   isFractalFrameSettled(): boolean {
-    return this.fractalQuality === "full" && this.resizeFrame === 0;
+    return this.fractalQuality === "full" && this.resizeFrame === 0 && (this.backend.fractalSettled?.() ?? true);
   }
 
   play(): void {
@@ -277,7 +305,7 @@ export class Renderer {
   /** Re-initialise the kernel at the current grid size with the given params. */
   reset(nextParams?: SimParams): void {
     if (nextParams) {
-      this.params = { ...nextParams };
+      this.params = this.viewParams(nextParams);
     }
     this.seed = nextSeed();
     this.prepareOrbit3dAnimations();
@@ -290,7 +318,8 @@ export class Renderer {
   /** Update params in-place and re-init (the kernel only consumes params on init). */
   updateParams(nextParams: SimParams): void {
     const previous = this.params;
-    this.params = { ...nextParams };
+    this.params = this.viewParams(nextParams);
+    if (this.redrawMandelbrotPalette(previous)) return;
     if (this.renderMode === "orbit3d") {
       const cascadeStarted =
         booleanParam(this.params, "cascadeReveal", false) &&
@@ -330,7 +359,7 @@ export class Renderer {
 
   /** Reduced-cost fractal render used while a wheel or pinch gesture is active. */
   previewParams(nextParams: SimParams, scale = 0.35): void {
-    this.params = { ...nextParams };
+    this.params = this.viewParams(nextParams);
     if (this.renderMode !== "fractal") {
       this.reinitGrid(1, "full", true);
       return;
@@ -343,9 +372,22 @@ export class Renderer {
     this.reinitGrid(Math.max(0.2, Math.min(0.6, scale)), "preview", true);
   }
 
+  private redrawMandelbrotPalette(previous: SimParams): boolean {
+    if (!this.reprojectsFractal || this.kernel.name !== "Mandelbrot" || this.fractalQuality !== "full") return false;
+    const next = this.params;
+    if (previous.cycleSpeed === next.cycleSpeed && previous.palettePhase === next.palettePhase) return false;
+    for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
+      if (key !== "cycleSpeed" && key !== "palettePhase" && previous[key] !== next[key]) return false;
+    }
+    this.draw();
+    return true;
+  }
+
   /** Restore the full display-pixel fractal grid after interaction settles. */
   commitParams(nextParams: SimParams): void {
-    this.params = { ...nextParams };
+    const previous = this.params;
+    this.params = this.viewParams(nextParams);
+    if (this.redrawMandelbrotPalette(previous)) return;
     this.reinitGrid(1, "full", true);
   }
 
@@ -922,7 +964,9 @@ export class Renderer {
     );
     const direct = this.usesDirectRendering();
     const kernelParams = this.reprojectsFractal ? { ...initParams, palettePhase: 0, cycleSpeed: 0 } : { ...initParams };
-    this.kernel.init(direct ? 1 : width, direct ? 1 : height, kernelParams);
+    if (!(direct && this.kernel.name === "Mandelbrot")) {
+      this.kernel.init(direct ? 1 : width, direct ? 1 : height, kernelParams);
+    }
     this.lastInitParams = initParams;
     this.cycleHold = -1;
     if (!keepRun) {

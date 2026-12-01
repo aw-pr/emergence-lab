@@ -14,6 +14,8 @@ import {
   type RendererBackendFrame,
   type Orbit3DMarkerSnapshot,
 } from "./rendererBackend.ts";
+import { DeepMandelbrot, DIRECT_ZOOM_LIMIT, deepPoint, mandelbrotIterationLimit, PACK_ESCAPE_GLSL, type EscapeFrame } from "./fractalDeep.ts";
+import { binaryDecimal, centreDecimal, decimal, fixed } from "./highPrecision.ts";
 import { complexAtPoint } from "./fractalView.ts";
 import type { SimKernel, SimParams } from "./types.ts";
 import {
@@ -631,25 +633,7 @@ vec3 fractalColour(float value) {
 }
 `;
 
-const FRACTAL_FRAGMENT_SHADER = `#version 300 es
-precision highp float;
-precision highp int;
-
-uniform int u_kind;
-uniform vec2 u_resolution;
-uniform vec2 u_center;
-uniform float u_zoom;
-uniform int u_maxIterations;
-uniform vec2 u_juliaC;
-${FRACTAL_COLOUR_GLSL}
-uniform bool u_escapeMaskOutput;
-uniform bool u_writeField;
-uniform vec4 u_covered;
-
-in vec2 v_uv;
-out vec4 outColor;
-
-const int MAX_ITERATIONS = 4096;
+const fractalEscapeGlsl = (recordCount: boolean) => `const int MAX_ITERATIONS = 4096;
 
 bool mandelbrotMainBody(vec2 c) {
   float x = c.x - 0.25;
@@ -679,12 +663,12 @@ vec2 complexCoordinate() {
   return u_center + (pixel / divisor - vec2(0.5)) * vec2(viewWidth, viewHeight);
 }
 
-vec2 escapeValue(vec2 point) {
+vec2 escapeValue(vec2 point${recordCount ? ", out int escapedAt" : ""}) {
   if (u_kind == 0 && mandelbrotMainBody(point)) return vec2(0.0);
 
   vec2 z = u_kind == 1 ? point : vec2(0.0);
   float magnitudeSquared = dot(z, z);
-  int escapedAt = -1;
+  ${recordCount ? "" : "int "}escapedAt = -1;
   for (int iteration = 0; iteration < MAX_ITERATIONS; iteration += 1) {
     if (iteration >= u_maxIterations) break;
     if (u_kind != 2 && magnitudeSquared > 4.0) {
@@ -709,7 +693,50 @@ vec2 escapeValue(vec2 point) {
   float magnitude = sqrt(max(magnitudeSquared, 4.000001));
   float smoothValue = float(escapedAt) + 1.0 - log2(max(log2(magnitude), 0.000001));
   return vec2(clamp(smoothValue / float(max(u_maxIterations, 1)), 0.0, 1.0), 1.0);
+}`;
+
+const MANDELBROT_FIELD_SHADER = `#version 300 es
+precision highp float;
+precision highp int;
+const int u_kind = 0;
+uniform vec2 u_resolution;
+uniform vec2 u_center;
+uniform float u_zoom;
+uniform vec2 u_juliaC;
+uniform int u_maxIterations;
+in vec2 v_uv;
+layout(location=0) out vec4 field;
+layout(location=1) out highp uvec2 sampledPoint;
+${fractalEscapeGlsl(true)}
+${PACK_ESCAPE_GLSL}
+void main() {
+  vec2 p = complexCoordinate();
+  int n;
+  vec2 result = escapeValue(p, n);
+  field = packEscape(result.x, result.y == 0.0 ? 0 : n);
+  sampledPoint = floatBitsToUint(p);
 }
+`;
+
+const FRACTAL_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+precision highp int;
+
+uniform int u_kind;
+uniform vec2 u_resolution;
+uniform vec2 u_center;
+uniform float u_zoom;
+uniform int u_maxIterations;
+uniform vec2 u_juliaC;
+${FRACTAL_COLOUR_GLSL}
+uniform bool u_escapeMaskOutput;
+uniform bool u_writeField;
+uniform vec4 u_covered;
+
+in vec2 v_uv;
+out vec4 outColor;
+
+${fractalEscapeGlsl(false)}
 
 void main() {
   if (u_writeField) {
@@ -996,6 +1023,7 @@ interface PostUniformLocations {
 }
 
 interface FractalField {
+  points?: WebGLTexture;
   texture: WebGLTexture;
   fbo: WebGLFramebuffer;
   width: number;
@@ -1003,6 +1031,8 @@ interface FractalField {
 }
 
 interface FractalProjection {
+  exactX?: bigint;
+  exactY?: bigint;
   centerX: number;
   centerY: number;
   spanX: number;
@@ -1551,6 +1581,11 @@ export class WebGLRendererBackend implements RendererBackend {
     reverse: WebGLUniformLocation;
     cyclic: WebGLUniformLocation;
   } | null = null;
+  readonly supportsDeepMandelbrot: boolean;
+  private deepMandelbrot: DeepMandelbrot | null = null;
+  private directField: ReturnType<WebGLRendererBackend["createDirectFieldProgram"]> | null = null;
+  private sampledDeepPoint: EscapeFrame["point"] | null = null;
+  private deepFence: WebGLSync | null = null;
   private savedField: FractalField | null = null;
   private savedProjection: FractalProjection | null = null;
   private fillField: FractalField | null = null;
@@ -1649,6 +1684,7 @@ export class WebGLRendererBackend implements RendererBackend {
       gl.STATIC_DRAW,
     );
     const floatTargets = gl.getExtension("EXT_color_buffer_float");
+    this.supportsDeepMandelbrot = !!floatTargets;
     this.fieldEngines = GPU_FIELD_ENGINES.map(build => build(gl, this.quadBuffer, !!floatTargets));
     this.boids =
       floatTargets &&
@@ -1736,6 +1772,7 @@ export class WebGLRendererBackend implements RendererBackend {
     if (this.claimingFieldEngine(mode, kernel)) return true;
     if (this.boidsStepping(mode, kernel)) return true;
     if (mode !== "fractal" || fractalKind(kernel) < 0) return false;
+    if (this.supportsDeepMandelbrot && fractalKind(kernel) === 0) return true;
     // WebGL2 highp fragment arithmetic is normally 32-bit. Beyond this point
     // adjacent complex coordinates collapse together, so retain the CPU
     // double-precision kernel for very deep views.
@@ -1898,7 +1935,7 @@ export class WebGLRendererBackend implements RendererBackend {
 
   draw(frame: RendererBackendFrame): void {
     const { state, kernel, colourOptions, displayOptions, mode } = frame;
-    if (frame.fractalNavigation) {
+    if (frame.fractalNavigation || this.isDeepMandelbrot(frame)) {
       this.drawNavigableFractal(frame, frame.fractalNavigation);
       return;
     }
@@ -2688,34 +2725,44 @@ export class WebGLRendererBackend implements RendererBackend {
     );
   }
 
-  private drawNavigableFractal(frame: RendererBackendFrame, navigation: FractalNavigationFrame): void {
+  private isDeepMandelbrot({ mode, kernel, params }: RendererBackendFrame): boolean {
+    return mode === "fractal" && this.supportsDeepMandelbrot && fractalKind(kernel) === 0 &&
+      numericParam(params, "zoom", 1) > DIRECT_ZOOM_LIMIT;
+  }
+
+  private drawNavigableFractal(frame: RendererBackendFrame, navigation?: FractalNavigationFrame): void {
+    const pass = navigation?.pass ?? "sample";
     const { rect, scale, renderWidth, renderHeight } = this.fractalDimensions();
     const gpu = this.supportsDirectRendering("fractal", frame.kernel, frame.params);
+    const mandelbrot = fractalKind(frame.kernel) === 0;
+    const deep = this.isDeepMandelbrot(frame);
     const width = gpu ? renderWidth : rect.width;
     const height = gpu ? renderHeight : rect.height;
     const projection = this.fractalProjection(frame, width, height);
     const canvas = this.gl.canvas as HTMLCanvasElement;
     if (gpu) {
-      canvas.dataset.fractalRenderer = "gpu-fragment";
+      canvas.dataset.fractalRenderer = deep ? "gpu-perturbation" : "gpu-fragment";
       canvas.dataset.fractalSupersample = scale.toFixed(2);
     } else {
       delete canvas.dataset.fractalRenderer;
       delete canvas.dataset.fractalSupersample;
     }
 
-    if (!this.savedField || !this.savedProjection || navigation.pass === "sample") {
-      this.savedField = this.fractalField(this.savedField, width, height);
+    if (!this.savedField || !this.savedProjection || pass === "sample") {
+      this.savedField = this.fractalField(this.savedField, width, height, mandelbrot && gpu && !deep);
       this.sampleFractalField(frame, this.savedField, width, height, gpu ? undefined : frame.state);
+      this.sampledDeepPoint = deep ? deepPoint(frame.params, width, height) : null;
       this.savedProjection = projection;
       this.useFill = false;
     }
     const saved = this.savedProjection;
     const sx = projection.spanX / saved.spanX;
     const sy = projection.spanY / saved.spanY;
-    // Subtract in JS double precision before sending small UV offsets to GL.
-    const dx = (projection.centerX - saved.centerX) / saved.spanX;
-    const dy = (projection.centerY - saved.centerY) / saved.spanY;
-    if (navigation.pass === "move") {
+    const dx = (projection.exactX !== undefined && saved.exactX !== undefined
+      ? Number(decimal(projection.exactX - saved.exactX)) : projection.centerX - saved.centerX) / saved.spanX;
+    const dy = (projection.exactY !== undefined && saved.exactY !== undefined
+      ? Number(decimal(projection.exactY - saved.exactY)) : projection.centerY - saved.centerY) / saved.spanY;
+    if (navigation?.pass === "move") {
       const left = 0.5 - (0.5 + dx) / sx;
       const right = 0.5 + (0.5 - dx) / sx;
       const bottom = 0.5 - (0.5 + dy) / sy;
@@ -2765,6 +2812,11 @@ export class WebGLRendererBackend implements RendererBackend {
     gl.uniform1i(presenter.cyclic, isCyclic(frame.colourOptions.preset) ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     if (!directToCanvas && this.sceneTexture) this.present(rect, this.sceneTexture, bloom);
+    if (pass === "sample") {
+      gl.deleteSync(this.deepFence);
+      this.deepFence = deep ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+      if (this.deepFence) gl.flush();
+    }
   }
 
   private fractalProjection(frame: RendererBackendFrame, width: number, height: number): FractalProjection {
@@ -2774,11 +2826,13 @@ export class WebGLRendererBackend implements RendererBackend {
     const corner = complexAtPoint(slug, { zoom, centerX: 0, centerY: 0 },
       width, height, { x: width - 0.5, y: height - 0.5 });
     return {
+      exactX: kind === 0 ? fixed(centreDecimal(frame.params, "centerX")) : undefined,
+      exactY: kind === 0 ? fixed(centreDecimal(frame.params, "centerY")) : undefined,
       centerX: numericParam(frame.params, "centerX", kind === 0 ? -0.5 : 0),
       centerY: numericParam(frame.params, "centerY", 0),
       spanX: corner.x * 2,
       spanY: corner.y * 2,
-      iterations: fractalIterationLimit(numericParam(frame.params, "maxIterations", kind === 0 ? 128 : 180),
+      iterations: (kind === 0 ? mandelbrotIterationLimit : fractalIterationLimit)(numericParam(frame.params, "maxIterations", kind === 0 ? 128 : 180),
         zoom, frame.params.autoIterations !== false),
     };
   }
@@ -2803,6 +2857,27 @@ export class WebGLRendererBackend implements RendererBackend {
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, field.fbo);
     gl.viewport(0, 0, field.width, field.height);
+    const params = frame.params;
+    if (fractalKind(frame.kernel) === 0) {
+      const zoom = numericParam(params, "zoom", 1);
+      const limit = mandelbrotIterationLimit(numericParam(params, "maxIterations", 128), zoom, params.autoIterations !== false);
+      if (this.isDeepMandelbrot(frame)) {
+        this.deepMandelbrot ??= new DeepMandelbrot(gl, VERTEX_SHADER, this.quadBuffer);
+        this.deepMandelbrot.draw(params, field.width, field.height, limit, covered);
+        return;
+      }
+      if (field.points) {
+        const u = this.directField ??= this.createDirectFieldProgram();
+        gl.useProgram(u.program);
+        gl.bindVertexArray(u.vao);
+        gl.uniform2f(u.resolution, width, height);
+        gl.uniform2f(u.center, numericParam(params, "centerX", -0.5), numericParam(params, "centerY", 0));
+        gl.uniform1f(u.zoom, zoom);
+        gl.uniform1i(u.limit, limit);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        return;
+      }
+    }
     this.setFractalUniforms(frame, width, height);
     gl.uniform4f(this.fractalUniforms.covered, ...covered);
     gl.uniform1i(this.fractalUniforms.writeField, 1);
@@ -2811,15 +2886,82 @@ export class WebGLRendererBackend implements RendererBackend {
     gl.uniform1i(this.fractalUniforms.writeField, 0);
   }
 
-  private fractalField(field: FractalField | null, width: number, height: number): FractalField {
-    if (field && field.width === width && field.height === height) return field;
+  private createDirectFieldProgram() {
+    const gl = this.gl;
+    const program = createProgram(gl, VERTEX_SHADER, MANDELBROT_FIELD_SHADER);
+    const uniform = (name: string) => mustCreate(gl.getUniformLocation(program, name), name);
+    return {
+      program, vao: this.createQuadVao(program), resolution: uniform("u_resolution"),
+      zoom: uniform("u_zoom"), center: uniform("u_center"), limit: uniform("u_maxIterations"),
+    };
+  }
+
+  fractalSettled(): boolean {
+    if (!this.deepFence) return true;
+    const gl = this.gl;
+    if (gl.clientWaitSync(this.deepFence, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
+    gl.deleteSync(this.deepFence);
+    this.deepFence = null;
+    return true;
+  }
+
+  escapeFrame(): EscapeFrame | null {
+    const field = this.savedField;
+    if (!field || !this.savedProjection || (!field.points && !this.sampledDeepPoint)) return null;
+    const gl = this.gl;
+    const { width, height } = field;
+    const cells = width * height;
+    const previous = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, field.fbo);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    const pixels = new Uint8Array(cells * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    const iterations = new Int16Array(cells);
+    const index = (x: number, y: number) => (height - 1 - y) * width + x;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0, i = 4 * index(0, y); x < width; x++, i += 4) {
+        iterations[y * width + x] = (pixels[i + 2] * 256 + pixels[i + 3]) || -1;
+      }
+    }
+    let point = this.sampledDeepPoint;
+    if (field.points) {
+      // Capture the actual direct shader results, including ANGLE interpolation
+      // and fused arithmetic. Reconstructing those in JS loses occasional ulps.
+      gl.readBuffer(gl.COLOR_ATTACHMENT1);
+      const rg = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_FORMAT) === gl.RG_INTEGER;
+      const stride = rg ? 2 : 4;
+      const bits = new Uint32Array(cells * stride);
+      gl.readPixels(0, 0, width, height, rg ? gl.RG_INTEGER : gl.RGBA_INTEGER, gl.UNSIGNED_INT, bits);
+      const coords = new Float32Array(bits.buffer);
+      point = (x, y) => {
+        const i = stride * index(x, y);
+        return { re: binaryDecimal(coords[i]), im: binaryDecimal(coords[i + 1]) };
+      };
+      gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    }
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previous);
+    return { width, height, maxIterations: this.savedProjection.iterations, iterations, point: point! };
+  }
+
+  private fractalField(field: FractalField | null, width: number, height: number, recordPoints = false): FractalField {
+    if (field && field.width === width && field.height === height && !!field.points === recordPoints) return field;
     this.releaseFractalField(field);
     const [texture, fbo] = this.createRenderTarget(width, height);
-    return { texture, fbo, width, height };
+    if (!recordPoints) return { texture, fbo, width, height };
+    const gl = this.gl;
+    const points = mustCreate(gl.createTexture(), "sampled Mandelbrot coordinates");
+    gl.bindTexture(gl.TEXTURE_2D, points);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG32UI, width, height);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, points, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    return { texture, fbo, width, height, points };
   }
 
   private releaseFractalField(field: FractalField | null): void {
     if (!field) return;
+    if (field.points) this.gl.deleteTexture(field.points);
     this.gl.deleteTexture(field.texture);
     this.gl.deleteFramebuffer(field.fbo);
   }
@@ -3299,6 +3441,12 @@ export class WebGLRendererBackend implements RendererBackend {
     this.releaseOrbit3dAttractionField();
     (gl.canvas as Orbit3DDiagnosticCanvas).orbit3dAttractionField = null;
     gl.deleteTexture(this.texture);
+    gl.deleteSync(this.deepFence);
+    this.deepMandelbrot?.destroy();
+    if (this.directField) {
+      gl.deleteVertexArray(this.directField.vao);
+      gl.deleteProgram(this.directField.program);
+    }
     this.releaseFractalField(this.savedField);
     this.releaseFractalField(this.fillField);
     if (this.fractalPresenter) {
