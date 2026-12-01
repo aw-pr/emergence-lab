@@ -413,13 +413,17 @@ export function attachFractalCanvasInteractions(
 
     const zoom0 = num(params, "zoom", 1);
     const [fx, fy] = pixelToCss(clientX, clientY);
+    // The classic fractal grids index pixel centres from the bottom left.
+    const point = slug === "markus-lyapunov"
+      ? { x: fx, y: fy }
+      : { x: fx - 0.5, y: h - 0.5 - fy };
     const zoom1 = clampKey("zoom", zoom0 * factor);
     const next = zoomAroundPoint(
       slug,
       viewFrom(params),
       w,
       h,
-      { x: fx, y: fy },
+      point,
       zoom1,
     );
     return withCenterZoom(params, next.centerX, next.centerY, next.zoom);
