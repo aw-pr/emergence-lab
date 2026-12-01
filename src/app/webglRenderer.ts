@@ -755,6 +755,96 @@ void main() {
 }
 `;
 
+// Each relief texel covers a 2x2 footprint of the sampled field. Keep the
+// mean exterior height and its coverage separate so the set is never a cliff.
+const FRACTAL_HEIGHT_SHADER = `#version 300 es
+precision highp float;
+precision highp int;
+uniform highp sampler2D u_field;
+uniform highp sampler2DArray u_layers;
+uniform int u_count;
+uniform float u_iterations;
+out vec4 result;
+
+void main() {
+  ivec2 origin = 2 * ivec2(gl_FragCoord.xy);
+  ivec2 last = textureSize(u_field, 0) - 1;
+  float height = 0.0, coverage = 0.0, odd = 0.0;
+  for (int y = 0; y < 2; ++y) {
+    for (int x = 0; x < 2; ++x) {
+      ivec2 p = min(origin + ivec2(x,y), last);
+      // Refined layers contain only the smooth value; the centred field
+      // retains the escape iteration for this pixel.
+      vec4 centre = texelFetch(u_field, p, 0);
+      float parity = mod(round(centre.a * 255.0), 2.0);
+      for (int i = 0; i < u_count; ++i) {
+        vec2 rg = u_count == 1 ? centre.rg : texelFetch(u_layers, ivec3(p,i), 0).rg;
+        float value = dot(rg, vec2(256,1)) / 257.0;
+        if (value > 0.0) {
+          height += log(1.0 + value * u_iterations);
+          odd += parity;
+          coverage += 1.0;
+        }
+      }
+    }
+  }
+  float encoded = round(65535.0 * height / (max(coverage, 1.0) * log(1.0 + u_iterations)));
+  result = vec4(floor(encoded / 256.0) / 255.0, mod(encoded, 256.0) / 255.0,
+                coverage / (4.0 * float(u_count)), odd / max(coverage, 1.0));
+}
+`;
+
+// Differentiate a coverage-normalised Gaussian. Subtracting the weighted
+// mean cancels the derivative of the mask, including at a fully black edge.
+const FRACTAL_SLOPE_SHADER = `#version 300 es
+precision highp float;
+precision highp int;
+uniform highp sampler2D u_height;
+uniform float u_iterations;
+out vec4 result;
+
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy), last = textureSize(u_height, 0) - 1;
+  const float variance = 1.65;
+  float weight = 0.0, height = 0.0;
+  vec2 offset = vec2(0.0), moment = vec2(0.0), oddOffset = vec2(0.0);
+  float odd = 0.0, oddSquared = 0.0, oddHeight = 0.0;
+  for (int y = -4; y <= 4; ++y) {
+    for (int x = -4; x <= 4; ++x) {
+      vec2 d = vec2(x,y);
+      vec4 sampleHeight = texelFetch(u_height, clamp(p + ivec2(x,y), ivec2(0), last), 0);
+      float w = exp(-dot(d,d) / (2.0 * variance)) * sampleHeight.b;
+      float h = dot(sampleHeight.rg, vec2(256,1)) / 257.0;
+      weight += w;
+      height += w * h;
+      offset += w * d;
+      moment += w * h * d;
+      float phase = sampleHeight.a;
+      odd += w * phase;
+      oddSquared += w * phase * phase;
+      oddHeight += w * phase * h;
+      oddOffset += w * phase * d;
+    }
+  }
+  weight = max(weight, 0.001);
+  float meanHeight = height / weight, meanOdd = odd / weight;
+  vec2 gradient = (moment - offset * meanHeight) / (weight * variance);
+  vec2 phaseGradient = (oddOffset - offset * meanOdd) / (weight * variance);
+  // At bailout radius two even the smooth count has a small discontinuity
+  // when the escape iteration changes. Fit its local odd/even offset after
+  // removing the linear trend, so a shallow plain keeps its actual slope.
+  float phaseVariance = oddSquared / weight - meanOdd * meanOdd - variance * dot(phaseGradient, phaseGradient);
+  float phaseHeight = oddHeight / weight - meanOdd * meanHeight - variance * dot(phaseGradient, gradient);
+  float logLimit = log(1.0 + u_iterations);
+  float maxJump = 1.0 / (logLimit * exp(meanHeight * logLimit));
+  float jump = clamp(phaseHeight / max(phaseVariance, 0.001), -maxJump, maxJump);
+  vec2 slope = (gradient - jump * phaseGradient) * (0.5 * logLimit);
+  vec2 encoded = round(32768.0 + 32767.0 * clamp(slope, -1.0, 1.0));
+  result = vec4(floor(encoded.x / 256.0), mod(encoded.x, 256.0),
+                floor(encoded.y / 256.0), mod(encoded.y, 256.0)) / 255.0;
+}
+`;
+
 const FRACTAL_PRESENT_SHADER = `#version 300 es
 precision highp float;
 precision highp int;
@@ -768,6 +858,12 @@ uniform vec4 u_transform;
 uniform float u_iterationRatio;
 uniform bool u_hasFill;
 uniform bool u_nativeGrid;
+uniform bool u_lit;
+uniform vec3 u_light;
+uniform vec3 u_material; // relief, gloss, texture
+uniform highp sampler2D u_slope;
+uniform highp sampler2D u_fillSlope;
+uniform vec4 u_grainDomain; // plane span and centre, in grain cells
 in vec2 v_uv;
 out vec4 outColor;
 
@@ -776,8 +872,65 @@ vec3 escapeColour(vec2 rg, float iterationRatio) {
   return fractalColour(value > 1.0 ? 0.0 : value);
 }
 
-vec3 sampleColour(highp sampler2D field, ivec2 pixel, float ratio, int count) {
+float grain;
+
+float grainHash(vec2 cell) {
+  uvec2 p = uvec2(mod(cell, 1024.0));
+  uint h = (p.x * 1597334677u) ^ (p.y * 3812015801u);
+  h = (h ^ (h >> 16u)) * 2246822519u;
+  return float(h ^ (h >> 13u)) / 4294967296.0;
+}
+
+float surfaceGrain() {
+  vec2 p = (v_uv - 0.5) * u_grainDomain.xy + u_grainDomain.zw;
+  vec2 cell = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float noise = mix(mix(grainHash(cell), grainHash(cell + vec2(1,0)), f.x),
+                    mix(grainHash(cell + vec2(0,1)), grainHash(cell + 1.0), f.x), f.y);
+  // A zoom out may temporarily minify the old grain until a new field settles.
+  vec2 footprint = fwidth(p);
+  return mix(noise, 0.5, smoothstep(0.25, 0.5, max(footprint.x, footprint.y)));
+}
+
+vec3 litColour(highp sampler2D field, highp sampler2D slopes, ivec2 pixel, float ratio, int count) {
+  float coverage = 0.0;
+  vec3 albedo = vec3(0.0);
+  for (int i = 0; i < count; ++i) {
+    vec2 rg = count == 1 ? texelFetch(field, pixel, 0).rg : texelFetch(u_layers, ivec3(pixel, i), 0).rg;
+    float value = dot(rg, vec2(256.0, 1.0)) * (ratio / 257.0);
+    if (value > 0.0 && value <= 1.0) {
+      albedo += fractalColour(value);
+      coverage += 1.0;
+    }
+  }
+  vec3 inside = fractalColour(0.0);
+  if (coverage == 0.0) return inside;
+  albedo /= coverage;
+  vec2 uv = (vec2(pixel) + 0.5) / (2.0 * vec2(textureSize(slopes, 0)));
+  vec4 packedSlope = texture(slopes, uv);
+  vec2 encoded = vec2(dot(packedSlope.rg, vec2(256,1)), dot(packedSlope.ba, vec2(256,1)));
+  vec2 slope = (encoded * 255.0 - 32768.0) / 32767.0;
+  vec3 normal = normalize(vec3(-10.0 * u_material.x * slope, 1.0));
+  float diffuse = max(0.0, dot(normal, u_light));
+  vec3 halfway = normalize(u_light + vec3(0,0,1));
+  float specular = pow(max(0.0, dot(normal, halfway)), 24.0) * u_material.y;
+  // The ice and inferno ramps start near black. Tint the diffuse light with
+  // the local palette hue while retaining a white contribution on dark stops.
+  float value = max(albedo.r, max(albedo.g, albedo.b));
+  vec3 tint = (albedo + 0.012) / (value + 0.012);
+  vec3 body = albedo * (0.72 + 0.42 * diffuse)
+            + (0.07 + 0.18 * tint + 0.32 * sqrt(albedo)) * diffuse;
+  body *= 1.0 - 0.30 * u_material.z * grain;
+  float peak = max(body.r, max(body.g, body.b));
+  body /= 1.0 + max(0.0, peak - 0.88);
+  vec3 enamel = body + (1.0 - body) * 0.74 * specular;
+  return mix(inside, enamel, coverage / float(count));
+}
+
+vec3 sampleColour(highp sampler2D field, highp sampler2D slopes, ivec2 pixel, float ratio, int count) {
   pixel = clamp(pixel, ivec2(0), textureSize(field, 0) - 1);
+  if (u_lit) return litColour(field, slopes, pixel, ratio, count);
   if (count == 1) return escapeColour(texelFetch(field, pixel, 0).rg, ratio);
   vec3 sum = vec3(0.0);
   for (int i = 0; i < count; ++i) {
@@ -788,29 +941,30 @@ vec3 sampleColour(highp sampler2D field, ivec2 pixel, float ratio, int count) {
 
 // Interpolate colours, so magnifying an exterior/interior boundary cannot
 // introduce palette colours that were never present in the source frame.
-vec3 filteredColour(highp sampler2D field, vec2 uv, float ratio, int count) {
+vec3 filteredColour(highp sampler2D field, highp sampler2D slopes, vec2 uv, float ratio, int count) {
   vec2 pixel = uv * vec2(textureSize(field, 0)) - 0.5;
   ivec2 p = ivec2(floor(pixel));
   vec2 f = fract(pixel);
-  return mix(mix(sampleColour(field, p, ratio, count), sampleColour(field, p + ivec2(1,0), ratio, count), f.x),
-             mix(sampleColour(field, p + ivec2(0,1), ratio, count), sampleColour(field, p + 1, ratio, count), f.x), f.y);
+  return mix(mix(sampleColour(field, slopes, p, ratio, count), sampleColour(field, slopes, p + ivec2(1,0), ratio, count), f.x),
+             mix(sampleColour(field, slopes, p + ivec2(0,1), ratio, count), sampleColour(field, slopes, p + 1, ratio, count), f.x), f.y);
 }
 
 void main() {
+  if (u_lit) grain = surfaceGrain();
   vec2 uv = (v_uv - 0.5) * u_transform.xy + 0.5 + u_transform.zw;
   if (u_nativeGrid) {
-    outColor = vec4(sampleColour(u_field, ivec2(v_uv * vec2(textureSize(u_field, 0))), 1.0, u_sampleCount), 1.0);
+    outColor = vec4(sampleColour(u_field, u_slope, ivec2(v_uv * vec2(textureSize(u_field, 0))), 1.0, u_sampleCount), 1.0);
     return;
   }
   if (!u_hasFill) {
-    outColor = vec4(filteredColour(u_field, uv, u_iterationRatio, u_sampleCount), 1.0);
+    outColor = vec4(filteredColour(u_field, u_slope, uv, u_iterationRatio, u_sampleCount), 1.0);
     return;
   }
   vec2 edge = min(uv, 1.0 - uv) / fwidth(uv);
   float weight = smoothstep(0.0, 2.0, min(edge.x, edge.y));
   vec3 colour = vec3(0.0);
-  if (weight < 1.0) colour = filteredColour(u_fill, v_uv, 1.0, 1);
-  if (weight > 0.0) colour = mix(colour, filteredColour(u_field, uv, u_iterationRatio, u_sampleCount), weight);
+  if (weight < 1.0) colour = filteredColour(u_fill, u_fillSlope, v_uv, 1.0, 1);
+  if (weight > 0.0) colour = mix(colour, filteredColour(u_field, u_slope, uv, u_iterationRatio, u_sampleCount), weight);
   outColor = vec4(colour, 1.0);
 }
 `;
@@ -1038,6 +1192,8 @@ interface PostUniformLocations {
 }
 
 interface FractalField {
+  slopes?: FractalField;
+  slopeSamples?: number;
   points?: WebGLTexture;
   texture: WebGLTexture;
   fbo: WebGLFramebuffer;
@@ -1591,6 +1747,10 @@ export class WebGLRendererBackend implements RendererBackend {
     iterationRatio: WebGLUniformLocation;
     hasFill: WebGLUniformLocation;
     nativeGrid: WebGLUniformLocation;
+    lit: WebGLUniformLocation;
+    light: WebGLUniformLocation;
+    material: WebGLUniformLocation;
+    grainDomain: WebGLUniformLocation;
     sampleCount: WebGLUniformLocation;
     phase: WebGLUniformLocation;
     modelPhase: WebGLUniformLocation;
@@ -1604,6 +1764,8 @@ export class WebGLRendererBackend implements RendererBackend {
   private deepFence: WebGLSync | null = null;
   private savedField: FractalField | null = null;
   private sampleLayers: FractalSampleLayers | null = null;
+  private reliefHeight: FractalField | null = null;
+  private reliefPrograms: ReturnType<WebGLRendererBackend["createReliefPrograms"]> | null = null;
   private sampleKey = "";
   private sampleCount = 0;
   private sampleTarget = 0;
@@ -2777,6 +2939,7 @@ export class WebGLRendererBackend implements RendererBackend {
         this.savedField = this.fractalField(this.savedField, width, height, mandelbrot && gpu && !deep);
         this.sampleFractalField(frame, this.savedField, width, height, { values: gpu ? undefined : frame.state });
         this.sampledDeepPoint = deep ? deepPoint(frame.params, width, height) : null;
+        this.savedField.slopeSamples = 0;
         this.sampleKey = key;
         this.sampleCount = 1;
         sampled = true;
@@ -2811,9 +2974,13 @@ export class WebGLRendererBackend implements RendererBackend {
         const fh = Math.max(1, Math.round(rect.height * fillScale));
         this.fillField = this.fractalField(this.fillField, fw, fh);
         const cpu = gpu ? undefined : navigation.sampleCpuFill(fw, fh);
+        // Include the hidden neighbours needed for the slope filter when the
+        // edge is lit, including when shading is switched mid-gesture.
+        const padding = gpu ? 12 : 3;
         this.sampleFractalField(frame, this.fillField, width, height, {
-          values: cpu, covered: [left + 3 / fw, bottom + 3 / fh, right - 3 / fw, top - 3 / fh],
+          values: cpu, covered: [left + padding / fw, bottom + padding / fh, right - padding / fw, top - padding / fh],
         });
+        this.fillField.slopeSamples = 0;
         if (fw < width || fh < height) navigation.countPreview();
       }
     }
@@ -2824,6 +2991,17 @@ export class WebGLRendererBackend implements RendererBackend {
     if (!directToCanvas) this.ensureSceneTarget(width, height);
     const presenter = this.getFractalPresenter();
     const gl = this.gl;
+    const shading = frame.fractalShading;
+    const lit = gpu && shading?.shading === "lit";
+    if (lit) {
+      const slopes = this.fractalSlopes(this.savedField, saved.iterations, this.sampleCount);
+      const fillSlopes = this.useFill && this.fillField
+        ? this.fractalSlopes(this.fillField, projection.iterations, 1) : slopes;
+      gl.activeTexture(gl.TEXTURE6);
+      gl.bindTexture(gl.TEXTURE_2D, slopes);
+      gl.activeTexture(gl.TEXTURE7);
+      gl.bindTexture(gl.TEXTURE_2D, fillSlopes);
+    }
     this.updateFractalPalette(frame.colourOptions);
     gl.bindFramebuffer(gl.FRAMEBUFFER, directToCanvas ? null : this.sceneFbo);
     if (directToCanvas) gl.viewport(rect.x, rect.y, rect.width, rect.height);
@@ -2838,6 +3016,21 @@ export class WebGLRendererBackend implements RendererBackend {
     gl.bindTexture(gl.TEXTURE_2D, this.fractalPaletteTexture);
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.sampleLayers?.texture ?? null);
+    gl.uniform1i(presenter.lit, lit ? 1 : 0);
+    if (lit) {
+      const angle = shading.lightAngle * Math.PI / 180;
+      gl.uniform3f(presenter.light, Math.cos(angle) * Math.SQRT1_2, Math.sin(angle) * Math.SQRT1_2, Math.SQRT1_2);
+      gl.uniform3f(presenter.material, shading.relief, shading.gloss, shading.texture);
+
+      // Fix the lattice scale to the sampled view throughout a gesture. Reduce
+      // the exact centre modulo the repeat period before narrowing it to float.
+      const pixelSize = Math.max(Math.abs(saved.spanX) / width, Math.abs(saved.spanY) / height);
+      const cell = 2 ** Math.ceil(Math.log2(4 * (pixelSize || 1)));
+      const period = fixed(binaryDecimal(cell * 1024));
+      const phase = (coordinate: bigint) => Number(decimal(coordinate % period)) / cell;
+      gl.uniform4f(presenter.grainDomain, projection.spanX / cell, projection.spanY / cell,
+        phase(projection.exactX ?? fixed(projection.centerX)), phase(projection.exactY ?? fixed(projection.centerY)));
+    }
     gl.uniform1i(presenter.sampleCount, this.sampleCount);
     gl.uniform4f(presenter.transform, sx, sy, dx, dy);
     gl.uniform1i(presenter.hasFill, this.useFill ? 1 : 0);
@@ -3026,9 +3219,58 @@ export class WebGLRendererBackend implements RendererBackend {
 
   private releaseFractalField(field: FractalField | null): void {
     if (!field) return;
+    this.releaseFractalField(field.slopes ?? null);
     if (field.points) this.gl.deleteTexture(field.points);
     this.gl.deleteTexture(field.texture);
     this.gl.deleteFramebuffer(field.fbo);
+  }
+
+  private createReliefPrograms() {
+    const gl = this.gl;
+    const height = createProgram(gl, VERTEX_SHADER, FRACTAL_HEIGHT_SHADER);
+    gl.useProgram(height);
+    gl.uniform1i(gl.getUniformLocation(height, "u_field"), 0);
+    gl.uniform1i(gl.getUniformLocation(height, "u_layers"), 5);
+    const slope = createProgram(gl, VERTEX_SHADER, FRACTAL_SLOPE_SHADER);
+    gl.useProgram(slope);
+    gl.uniform1i(gl.getUniformLocation(slope, "u_height"), 0);
+    return {
+      height, heightVao: this.createQuadVao(height), count: gl.getUniformLocation(height, "u_count"),
+      heightIterations: gl.getUniformLocation(height, "u_iterations"),
+      slope, slopeVao: this.createQuadVao(slope), slopeIterations: gl.getUniformLocation(slope, "u_iterations"),
+    };
+  }
+
+  private fractalSlopes(field: FractalField, iterations: number, count: number): WebGLTexture {
+    if (field.slopes && field.slopeSamples === count) return field.slopes.texture;
+    const gl = this.gl;
+    const programs = this.reliefPrograms ??= this.createReliefPrograms();
+    const width = Math.ceil(field.width / 2);
+    const height = Math.ceil(field.height / 2);
+    this.reliefHeight = this.fractalField(this.reliefHeight, width, height);
+    field.slopes = this.fractalField(field.slopes ?? null, width, height);
+
+    gl.viewport(0, 0, width, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.reliefHeight.fbo);
+    gl.useProgram(programs.height);
+    gl.bindVertexArray(programs.heightVao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, field.texture);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.sampleLayers?.texture ?? null);
+    gl.uniform1i(programs.count, count);
+    gl.uniform1f(programs.heightIterations, iterations);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, field.slopes.fbo);
+    gl.useProgram(programs.slope);
+    gl.bindVertexArray(programs.slopeVao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.reliefHeight.texture);
+    gl.uniform1f(programs.slopeIterations, iterations);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    field.slopeSamples = count;
+    return field.slopes.texture;
   }
 
   private getFractalPresenter() {
@@ -3039,12 +3281,16 @@ export class WebGLRendererBackend implements RendererBackend {
     gl.useProgram(program);
     gl.uniform1i(uniform("u_field"), 0);
     gl.uniform1i(uniform("u_fill"), 2);
+    gl.uniform1i(uniform("u_slope"), 6);
+    gl.uniform1i(uniform("u_fillSlope"), 7);
     gl.uniform1i(uniform("u_layers"), 5);
     gl.uniform1i(uniform("u_palette"), 3);
     this.fractalPresenter = {
       program, vao: this.createQuadVao(program),
       transform: uniform("u_transform"), iterationRatio: uniform("u_iterationRatio"),
       nativeGrid: uniform("u_nativeGrid"), hasFill: uniform("u_hasFill"),
+      lit: uniform("u_lit"), light: uniform("u_light"), material: uniform("u_material"),
+      grainDomain: uniform("u_grainDomain"),
       sampleCount: uniform("u_sampleCount"),
       phase: uniform("u_palettePhase"), modelPhase: uniform("u_modelPhase"),
       reverse: uniform("u_paletteReverse"), cyclic: uniform("u_paletteCyclic"),
@@ -3514,6 +3760,13 @@ export class WebGLRendererBackend implements RendererBackend {
       gl.deleteVertexArray(this.directField.vao);
       gl.deleteProgram(this.directField.program);
     }
+    if (this.reliefPrograms) {
+      gl.deleteProgram(this.reliefPrograms.height);
+      gl.deleteVertexArray(this.reliefPrograms.heightVao);
+      gl.deleteProgram(this.reliefPrograms.slope);
+      gl.deleteVertexArray(this.reliefPrograms.slopeVao);
+    }
+    this.releaseFractalField(this.reliefHeight);
     this.releaseFractalField(this.savedField);
     this.sampleLayers?.destroy();
     delete (gl.canvas as HTMLCanvasElement).dataset.fractalSamples;

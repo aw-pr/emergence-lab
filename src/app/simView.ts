@@ -1,3 +1,4 @@
+import { DEFAULT_FRACTAL_SHADING } from "./fractalShading.ts";
 import { presetButton, presetHref, presetNameDialog, resolveSavedPreset, savedPresetStore } from "./presetLibrary.ts";
 import type { PresetSnapshot, SavedPreset } from "./savedPresets.ts";
 import { trialPresets } from "./trialPresets.ts";
@@ -490,6 +491,9 @@ export async function renderSimView(
     slug,
     factoryColourOptions,
   );
+  const escapeFractal = slug === "mandelbrot" || slug === "julia-set" || slug === "burning-ship";
+  const storedShading = escapeFractal && !snapshot ? loadRenderOptions(slug)?.fractalShading : undefined;
+  const fractalShading = escapeFractal ? storedShading ?? DEFAULT_FRACTAL_SHADING : undefined;
   const factoryDisplayOptions: DisplayOptions = defaultDisplayOptionsFor(slug);
   let displayOptions: DisplayOptions = snapshot ? { ...snapshot.displayOptions } : restoreDisplayOptions(
     slug,
@@ -523,6 +527,7 @@ export async function renderSimView(
 
   const renderer = new Renderer({
     canvas: layout.canvas,
+    fractalShading,
     kernel,
     params,
     stepsPerFrame,
@@ -650,6 +655,7 @@ export async function renderSimView(
     defaultStepsPerFrame: speedProfile.initial,
     stepsControl: speedProfile.control,
     initialColourOptions: colourOptions,
+    fractalShading,
     defaultColourOptions: factoryColourOptions,
     initialDisplayOptions: displayOptions,
     defaultDisplayOptions: factoryDisplayOptions,
@@ -688,6 +694,7 @@ export async function renderSimView(
         stepsPerFrame = value;
         renderer.setStepsPerFrame(value);
       },
+      onFractalShadingChange: (next) => renderer.setFractalShading(next),
       onColourChange: (next) => {
         colourOptions = next;
         renderer.setColourOptions(next);
@@ -1017,7 +1024,7 @@ export async function renderSimView(
     });
     detachFractalInteractions = interactions.dispose;
     cancelFractalMotion = interactions.cancel;
-    if (slug === "mandelbrot" || slug === "julia-set" || slug === "burning-ship") {
+    if (escapeFractal) {
       detachFractalHook = attachFractalHook(
         layout.canvas, slug, viewSchema, renderer, interactions.isPending, commitFractalParams,
       );

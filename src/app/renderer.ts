@@ -1,3 +1,4 @@
+import type { FractalShading } from "./fractalShading.ts";
 import { binaryDecimal } from "./highPrecision.ts";
 import type { EscapeFrame } from "./fractalDeep.ts";
 import type { MandelbrotKernel } from "../sims/mandelbrot/kernel.ts";
@@ -30,6 +31,7 @@ export interface RendererOptions {
   stepsPerFrame?: number;
   /** Current sim parameters (used on init and reset). */
   params: SimParams;
+  fractalShading?: FractalShading;
   colourOptions?: ColourMapOptions;
   displayOptions?: DisplayOptions;
   renderMode?: RenderMode;
@@ -101,6 +103,7 @@ export class Renderer {
   private displayWidth = 0;
   private displayHeight = 0;
   private resolution: ResolutionPreset;
+  private fractalShading?: FractalShading;
   private colourOptions: ColourMapOptions;
   private displayOptions: DisplayOptions;
   private renderMode: RenderMode;
@@ -135,6 +138,7 @@ export class Renderer {
 
   private resizeObserver: ResizeObserver | null = null;
   private resizeFrame = 0;
+  private shadingPaintFrame = 0;
   private fractalQuality?: FractalFrameKind;
   private readonly frameLog: { kind: FractalFrameKind; zoom: number }[] = [];
   private readonly reprojectsFractal: boolean;
@@ -151,6 +155,7 @@ export class Renderer {
     this.kernel = options.kernel;
     this.params = { ...options.params };
     this.stepsPerFrame = Math.max(0, options.stepsPerFrame ?? 1);
+    this.fractalShading = options.fractalShading;
     this.colourOptions = options.colourOptions ?? DEFAULT_COLOUR_OPTIONS;
     this.displayOptions = options.displayOptions ?? {
       dotSize: 1,
@@ -228,6 +233,17 @@ export class Renderer {
     this.stepsPerFrame = Math.max(0, value);
   }
 
+  setFractalShading(options: FractalShading): void {
+    this.fractalShading = options;
+    this.draw();
+    // Animation callbacks run before paint. Give this draw a presentation
+    // opportunity before resolving a same-task fractalView.idle() request.
+    cancelAnimationFrame(this.shadingPaintFrame);
+    this.shadingPaintFrame = requestAnimationFrame(() => {
+      this.shadingPaintFrame = requestAnimationFrame(() => { this.shadingPaintFrame = 0; });
+    });
+  }
+
   setColourOptions(options: ColourMapOptions): void {
     this.colourOptions = { ...options };
     this.draw();
@@ -288,7 +304,8 @@ export class Renderer {
   }
 
   isFractalFrameSettled(): boolean {
-    return this.fractalQuality === "full" && this.resizeFrame === 0 && (this.backend.fractalSettled?.() ?? true);
+    return this.fractalQuality === "full" && this.resizeFrame === 0 && this.shadingPaintFrame === 0 &&
+      (this.backend.fractalSettled?.() ?? true);
   }
 
   play(): void {
@@ -604,6 +621,7 @@ export class Renderer {
   destroy(): void {
     this.pause();
     cancelAnimationFrame(this.rafHandle);
+    cancelAnimationFrame(this.shadingPaintFrame);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.backend.destroy();
@@ -863,6 +881,7 @@ export class Renderer {
     }
 
     this.backend.draw({
+      fractalShading: this.fractalShading,
       fractalNavigation: this.reprojectsFractal ? {
         pass: fractalPass,
         sampleCpuFill: this.sampleCpuFill,

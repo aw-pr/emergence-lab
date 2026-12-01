@@ -1,3 +1,4 @@
+import type { FractalShading } from "./fractalShading.ts";
 import type { EscapeFrame } from "./fractalDeep.ts";
 import type { ColourMapOptions } from "./colormap.ts";
 import type { SimKernel, SimParams } from "./types.ts";
@@ -36,6 +37,7 @@ export interface FractalNavigationFrame {
 }
 
 export interface RendererBackendFrame {
+  fractalShading?: FractalShading;
   fractalNavigation?: FractalNavigationFrame;
   state: Float32Array;
   kernel: SimKernel;
