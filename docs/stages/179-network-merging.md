@@ -131,7 +131,7 @@ The metrics chart and `src/app/types.ts` (stage 170, which may or may not have l
 
 - **Worker wall-clock:** 150 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** One attempt is estimated at 4.9M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate.
+- **Spend basis:** 10.2M per attempt. One attempt is estimated at 4.9M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

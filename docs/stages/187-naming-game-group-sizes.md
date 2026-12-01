@@ -114,7 +114,7 @@ The verifier will check each of these. Failure of any one is a failure of the st
 
 - **Worker wall-clock:** 240 minutes. The brief's 90 minutes for a script card cannot hold about 107 minutes of model time at the caps on a loaded machine; decided by the orchestrator, for the operator to revisit.
 - **Verifier wall-clock:** 45 minutes.
-- **Spend basis:** One attempt is estimated at 4.8M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate. Recording invocations are mostly waiting.
+- **Spend basis:** 6.8M per attempt. One attempt is estimated at 4.8M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate. Recording invocations are mostly waiting.
 
 ## Dispatch envelope
 

@@ -91,7 +91,7 @@ The verifier will check each of these. Failure of any one is a failure of the st
 
 - **Worker wall-clock:** 90 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** One attempt is estimated at 4.8M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
+- **Spend basis:** 6.8M per attempt. One attempt is estimated at 4.8M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

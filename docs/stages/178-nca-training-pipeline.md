@@ -129,7 +129,7 @@ The kernel, the lab's weights (`src/sims/neural-cellular-automaton/weights/**`),
 
 - **Worker wall-clock:** 150 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** One attempt is estimated at 3.6M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate. A later attempt resumes the checkpoint under `state/uat/178-nca-training-pipeline/` unless the training code changed.
+- **Spend basis:** 5.6M per attempt. One attempt is estimated at 3.6M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate. A later attempt resumes the checkpoint under `state/uat/178-nca-training-pipeline/` unless the training code changed.
 
 ## Dispatch envelope
 

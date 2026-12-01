@@ -114,7 +114,7 @@ Registration of any kind (`src/app/registry.ts`, `src/app/about.ts`, `src/app/pr
 
 - **Worker wall-clock:** 150 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** One attempt is estimated at 3.6M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
+- **Spend basis:** 5.6M per attempt. One attempt is estimated at 3.6M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

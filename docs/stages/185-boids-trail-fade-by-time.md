@@ -96,7 +96,7 @@ The canvas-2D renderer's fade; scaling Boids steering or stepping by time; the G
 
 - **Worker wall-clock:** 90 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** One attempt is estimated at 4.9M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
+- **Spend basis:** 6.9M per attempt. One attempt is estimated at 4.9M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
 
 ## Dispatch envelope
 

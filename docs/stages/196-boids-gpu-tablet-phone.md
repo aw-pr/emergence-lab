@@ -115,7 +115,7 @@ The tablet's grid and boid count (card 197); any frame-rate, frame-interval or s
 
 - **Worker wall-clock:** 90 minutes
 - **Verifier wall-clock:** 45 minutes
-- **Spend basis:** One attempt is estimated at 4.9M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate. Card 169, the same size of gate change, took its Opus worker one attempt and about 38 minutes.
+- **Spend basis:** 10.2M per attempt. One attempt is estimated at 4.9M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate. Card 169, the same size of gate change, took its Opus worker one attempt and about 38 minutes.
 
 ## Risks
 
