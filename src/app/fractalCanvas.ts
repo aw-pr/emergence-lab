@@ -85,6 +85,8 @@ export interface FractalCanvasInteractionOptions {
   getParams: () => SimParams;
   previewParams: (next: SimParams) => void;
   commitParams: (next: SimParams) => void;
+  canDive: (zoom: number) => boolean;
+  onDiveChange: (running: boolean) => void;
 }
 
 export function clampFractalParam(
@@ -383,7 +385,21 @@ export function attachFractalCanvasInteractions(options: FractalCanvasInteractio
       centerY: limitOffset("centerY", v.centerY),
       zoom: clamp("zoom", v.zoom),
     }),
-    present: view => options.previewParams(paramsFor(view)),
+    canDive: options.canDive,
+    onDiveChange(running) {
+      if (!running) {
+        // A finger still on the glass must not resume a drag from the old view.
+        origin = null;
+        moved = true;
+      }
+      options.onDiveChange(running);
+    },
+    present(view) {
+      options.previewParams(paramsFor(view));
+      // Keep steering offsets relative to the latest exact centre, even after
+      // a dive spans many orders of magnitude in one continuous drag.
+      if (motion.isDiving()) rebase();
+    },
     commit(view) {
       options.commitParams(paramsFor(view, homeTarget));
       homeTarget = null;
@@ -403,6 +419,7 @@ export function attachFractalCanvasInteractions(options: FractalCanvasInteractio
     return zoomAroundPoint(slug, from, canvas.width, canvas.height, anchor, clamp("zoom", zoom));
   };
   const zoomBy = (factor: number, pointer?: Contact): void => {
+    stopDive();
     const zoom = clamp("zoom", motion.targetZoom() * factor);
     homeTarget = null;
     if (slug === "mandelbrot" && !contacts.size && !safari) {
@@ -446,7 +463,7 @@ export function attachFractalCanvasInteractions(options: FractalCanvasInteractio
 
   canvas.addEventListener("wheel", ev => {
     ev.preventDefault();
-    if (contacts.size || safari) return;
+    if ((contacts.size || safari) && !motion.isDiving()) return;
     const lines = ev.deltaMode === WheelEvent.DOM_DELTA_LINE;
     const sensitivity = ev.ctrlKey ? 0.02 : lines ? 0.47 : 0.0025;
     const ceiling = ev.ctrlKey || lines ? 1.7 : 1.35;
@@ -465,6 +482,7 @@ export function attachFractalCanvasInteractions(options: FractalCanvasInteractio
   canvas.addEventListener("pointerdown", ev => {
     if (ev.button !== 0 || (contacts.size && (ev.pointerType !== "touch" || ev.isPrimary))) return;
     ev.preventDefault();
+    if (contacts.size) motion.stopDive();
     homeTarget = null;
     if (!contacts.size && !safari && !motion.pending()) rebase();
     motion.hold();
@@ -491,6 +509,12 @@ export function attachFractalCanvasInteractions(options: FractalCanvasInteractio
     if (!multiTouch && !moved && ev.pointerType === "touch" &&
         Math.hypot(next.point.x - origin.grip.point.x, next.point.y - origin.grip.point.y) < 3) return;
     moved = true;
+    if (motion.isDiving()) {
+      // Use each delta at the scale currently under the pointer.
+      moveGrip({ view: motion.current(), grip: origin.grip }, next);
+      origin.grip = next;
+      return;
+    }
     moveGrip(origin, next);
   }
   canvas.addEventListener("pointermove", updatePointer, listener);
@@ -498,6 +522,7 @@ export function attachFractalCanvasInteractions(options: FractalCanvasInteractio
   function endPointer(ev: PointerEvent): void {
     if (!contacts.has(ev.pointerId)) return;
     if (ev.type === "pointerup") updatePointer(ev);
+    if (ev.type === "pointerup" && !moved) motion.stopDive();
     contacts.delete(ev.pointerId);
     if (canvas.hasPointerCapture(ev.pointerId)) canvas.releasePointerCapture(ev.pointerId);
     if (contacts.size) {
@@ -531,6 +556,7 @@ export function attachFractalCanvasInteractions(options: FractalCanvasInteractio
   });
   canvas.addEventListener("gesturestart", (ev: GestureEvent) => {
     ev.preventDefault();
+    motion.stopDive();
     homeTarget = null;
     if (!contacts.size && !safari && !motion.pending()) rebase();
     motion.hold();
@@ -572,19 +598,37 @@ export function attachFractalCanvasInteractions(options: FractalCanvasInteractio
     moved = false;
   }
 
+  function stopDive(): void {
+    if (!motion.isDiving()) return;
+    motion.stopDive();
+    cancel();
+  }
+
   return {
     zoomBy,
+    toggleDive() {
+      if (motion.isDiving()) {
+        stopDive();
+      } else if (!document.hidden && motion.canStartDive()) {
+        cancel();
+        rebase();
+        motion.startDive();
+      }
+    },
+    stopDive,
     home(defaults: SimParams) {
+      stopDive();
       if (!contacts.size && !safari) rebase();
       homeTarget = defaults;
       motion.glide({
         centerX: relative(defaults, "centerX"), centerY: relative(defaults, "centerY"), zoom: Number(defaults.zoom),
       });
     },
-    isPending: () => motion.pending() || contacts.size > 0 || (safari !== null && pinchOwner !== "pointer"),
+    isPending: () => motion.pending() || origin !== null || (safari !== null && pinchOwner !== "pointer"),
     cancel,
     dispose() {
       abort.abort();
+      motion.stopDive();
       cancel();
       canvas.style.touchAction = touchAction;
     },

@@ -140,6 +140,8 @@ export class Renderer {
   private resizeFrame = 0;
   private shadingPaintFrame = 0;
   private fractalQuality?: FractalFrameKind;
+  // The motion loop presents each dive frame. The playback loop still advances the palette clock.
+  private diveSampleZoom: number | null = null;
   private readonly frameLog: { kind: FractalFrameKind; zoom: number }[] = [];
   private readonly reprojectsFractal: boolean;
   private readonly fractalRenders = { full: 0, preview: 0 };
@@ -392,11 +394,25 @@ export class Renderer {
       return;
     }
     if (this.reprojectsFractal) {
+      const zoom = numericParam(this.params, "zoom", 1);
+      // A sustained dive outgrows a single saved escape field. Sample again
+      // every eighth of a doubling so the projected detail stays sharp.
+      if (this.diveSampleZoom !== null && zoom >= this.diveSampleZoom * 2 ** (1 / 8)) {
+        this.draw("sample");
+        this.diveSampleZoom = zoom;
+        this.fractalRenders.full++;
+        this.logFractalFrame("full");
+        return;
+      }
       this.draw("move");
       this.logFractalFrame("reprojected");
       return;
     }
     this.reinitGrid(Math.max(0.2, Math.min(0.6, scale)), "preview", true);
+  }
+
+  setFractalDiveActive(active: boolean): void {
+    this.diveSampleZoom = active ? 0 : null;
   }
 
   private redrawFractalPalette(previous: SimParams): boolean {
@@ -630,7 +646,7 @@ export class Renderer {
 
   private tick = (timestamp: number): void => {
     if (!this.running) {
-      if (this.backend.needsFractalRefinement?.()) {
+      if (this.diveSampleZoom === null && this.backend.needsFractalRefinement?.()) {
         this.draw("refine");
         this.schedulePausedRefinement();
       }
@@ -681,7 +697,9 @@ export class Renderer {
       this.onIterationChange?.(this.iterationCount);
     }
     this.advanceAutoCycle(dt);
-    this.draw(this.backend.needsFractalRefinement?.() ? "refine" : "redraw");
+    if (this.diveSampleZoom === null) {
+      this.draw(this.backend.needsFractalRefinement?.() ? "refine" : "redraw");
+    }
     this.recordFps(dt);
 
     this.rafHandle = requestAnimationFrame(this.tick);
@@ -1143,12 +1161,12 @@ export class Renderer {
   }
 
   /** True while the backend steps this simulation itself, with no CPU kernel step. */
-  usesDirectRendering(): boolean {
+  usesDirectRendering(params = this.params): boolean {
     return (
       this.backend.supportsDirectRendering?.(
         this.renderMode,
         this.kernel,
-        this.params,
+        params,
       ) ?? false
     );
   }

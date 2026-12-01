@@ -5,13 +5,17 @@ interface MotionOptions {
   constrain(view: FractalView): FractalView;
   present(view: FractalView): void;
   commit(view: FractalView): void;
+  canDive(zoom: number): boolean;
+  onDiveChange(running: boolean): void;
 }
 
 const GLIDE_MS = 400;
+const STICKY_ZOOM_DOUBLINGS_PER_SECOND = 1;
 
 export function createFractalMotion(options: MotionOptions) {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let glide: { from: FractalView; to: FractalView; start: number } | null = null;
+  let dive: { start: number; startZoom: number } | null = null;
   let held: FractalView | null = null;
   let releasePending = false;
   let frame = 0;
@@ -22,6 +26,10 @@ export function createFractalMotion(options: MotionOptions) {
     glide = null;
     held = null;
     releasePending = false;
+    if (dive) {
+      dive = null;
+      options.onDiveChange(false);
+    }
   }
 
   function land(view: FractalView): void {
@@ -35,7 +43,22 @@ export function createFractalMotion(options: MotionOptions) {
 
   function paint(): void {
     frame = 0;
-    if (glide) {
+    if (dive) {
+      const elapsed = (performance.now() - dive.start) / 1000;
+      const zoom = dive.startZoom * 2 ** (elapsed * STICKY_ZOOM_DOUBLINGS_PER_SECOND);
+      const view = options.constrain({ ...(held ?? options.current()), zoom });
+      if (!options.canDive(view.zoom)) {
+        land(options.current());
+        return;
+      }
+      if (view.zoom < zoom) {
+        land(view);
+        return;
+      }
+      held = null;
+      options.present(view);
+      schedule();
+    } else if (glide) {
       const elapsed = (performance.now() - glide.start) / GLIDE_MS;
       const { from, to } = glide;
       if (elapsed >= 1 || reducedMotion.matches) {
@@ -73,7 +96,21 @@ export function createFractalMotion(options: MotionOptions) {
         held = view;
       }
     },
-    pending: () => glide !== null || held !== null,
+    pending: () => dive !== null || glide !== null || held !== null,
+    isDiving: () => dive !== null,
+    canStartDive() {
+      const view = options.current();
+      return options.canDive(view.zoom) && options.constrain({ ...view, zoom: Infinity }).zoom > view.zoom;
+    },
+    startDive() {
+      cancel();
+      dive = { start: performance.now(), startZoom: options.current().zoom };
+      options.onDiveChange(true);
+      schedule();
+    },
+    stopDive() {
+      if (dive) land(options.current());
+    },
     glide(to: FractalView) {
       const from = options.current();
       cancel();
@@ -90,7 +127,7 @@ export function createFractalMotion(options: MotionOptions) {
       schedule();
     },
     release() {
-      if (!held || releasePending) return;
+      if (dive || !held || releasePending) return;
       releasePending = true;
       if (!frame) scheduleLanding();
     },

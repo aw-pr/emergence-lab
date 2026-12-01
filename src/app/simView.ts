@@ -1021,6 +1021,12 @@ export async function renderSimView(
       getParams: () => renderer.currentParams(),
       previewParams: previewFractalParams,
       commitParams: commitFractalParams,
+      canDive: zoom => renderer.usesDirectRendering({ ...renderer.currentParams(), zoom }),
+      onDiveChange(running) {
+        renderer.setFractalDiveActive(running);
+        layout.fractalHud?.keepZooming?.setAttribute("aria-pressed", String(running));
+        layout.fractalHud?.zoomLabel.setAttribute("aria-live", running ? "off" : "polite");
+      },
     });
     detachFractalInteractions = interactions.dispose;
     cancelFractalMotion = interactions.cancel;
@@ -1045,10 +1051,27 @@ export async function renderSimView(
       layout.fractalHud.home.addEventListener("click", home);
 
       const keyAbort = new AbortController();
+      const toggle = layout.fractalHud.keepZooming;
+      if (toggle) {
+        toggle.addEventListener("click", interactions.toggleDive);
+        document.addEventListener("visibilitychange", () => {
+          if (document.hidden) interactions.stopDive();
+        }, { signal: keyAbort.signal });
+      }
       window.addEventListener(
         "keydown",
         (event) => {
-          if (isEditableKeyboardEvent(event) || event.metaKey || event.ctrlKey || event.altKey) return;
+          if (event.key === "Escape") interactions.stopDive();
+          if (event.metaKey || event.ctrlKey || event.altKey) return;
+          const source = event.composedPath()[0];
+          const editable = isEditableKeyboardEvent(event);
+          if (toggle && event.key.toLowerCase() === "z") {
+            if (event.repeat || (editable && !(source instanceof HTMLButtonElement))) return;
+            event.preventDefault();
+            interactions.toggleDive();
+            return;
+          }
+          if (editable && source !== toggle) return;
           if (event.key === "+" || event.key === "=") {
             event.preventDefault();
             zoomBy(2);
@@ -1371,6 +1394,7 @@ interface FractalHud {
   zoomIn: HTMLButtonElement;
   zoomOut: HTMLButtonElement;
   home: HTMLButtonElement;
+  keepZooming?: HTMLButtonElement;
 }
 
 interface OrbitMarkerReadout {
@@ -1529,7 +1553,7 @@ function buildLayout(
   canvas.className = "sim-view__canvas";
   stage.appendChild(canvas);
 
-  const fractalHud = isFractalSlug(slug) ? buildFractalHud() : undefined;
+  const fractalHud = isFractalSlug(slug) ? buildFractalHud(slug !== "markus-lyapunov") : undefined;
   if (fractalHud) stage.appendChild(fractalHud.root);
 
   const legend = document.createElement("div");
@@ -1816,7 +1840,7 @@ function focusWasLostFrom(panel: HTMLElement): boolean {
   return document.activeElement === null || document.activeElement === document.body;
 }
 
-function buildFractalHud(): FractalHud {
+function buildFractalHud(allowDive: boolean): FractalHud {
   const root = document.createElement("div");
   root.className = "fractal-hud";
 
@@ -1841,9 +1865,16 @@ function buildFractalHud(): FractalHud {
   const zoomOut = makeButton("−", "Zoom out");
   const home = makeButton("⌂", "Reset fractal view");
   const zoomIn = makeButton("+", "Zoom in");
+  const keepZooming = allowDive ? makeButton("Keep zooming", "Keep zooming") : undefined;
+  if (keepZooming) {
+    keepZooming.classList.add("fractal-hud__dive");
+    keepZooming.title = "Keep zooming (Z)";
+    keepZooming.setAttribute("aria-pressed", "false");
+    keepZooming.setAttribute("aria-keyshortcuts", "Z");
+  }
   root.appendChild(controls);
 
-  return { root, zoomLabel, zoomIn, zoomOut, home };
+  return { root, zoomLabel, zoomIn, zoomOut, home, keepZooming };
 }
 
 /** The narrative the About panel shows: where the model came from, and what
