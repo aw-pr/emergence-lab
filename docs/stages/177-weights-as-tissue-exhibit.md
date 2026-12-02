@@ -4,19 +4,19 @@
 
 - **Authored:** 2026-11-27
 - **Orchestrator:** Claude Fable 5.2 <claude-fable-5-2@local>
-- **Worker:** GPT-6.2 Astra <gpt-6-2-astra@local>
+- **Worker:** GPT-6.1 Sol <gpt-6-1-sol@local>
 - **Verifier:** Claude Fable 5.2 <claude-fable-5-2@local>
 - **Base branch:** dev
 - **Run branch:** autometta/177-weights-as-tissue-exhibit
-- **Worker effort:** high
+- **Worker effort:** medium
 - **Verifier effort:** high
 - **Requires GUI:** true
 - **Verifier panel:** false
 - **Recovery attempts:** 5
-- **Recovery attempt:** 1
+- **Recovery attempt:** 2
 - **Depends on:** 173-weights-as-tissue-kernel
 - **Dispatch:** serial
-- **Pairing rationale:** Astra presents the tissue model. Fable judges visible injury and healing. The card may edit 173's kernel.
+- **Pairing rationale:** Astra presents the tissue model. Fable judges visible injury and healing. The card may edit 173's kernel. Attempt 2 ports a preserved, already-built candidate onto the current base and recaptures evidence, so the worker seat drops to Sol at medium; Fable stays as verifier because criterion 8 is a judgement of the look.
 - **Open decisions:** none
 - **Cold read:** GPT-6.2 Sol, read-only, 2026-11-28; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 - **Decided (orchestrator, 2026-11-27, for the operator to revisit):** (1) Family `Neural Networks`, shared with `network-merging` (stage 179), a new gallery group. (2) The opening shows the planarian learnt live from a random network, one training step a frame; the AW mark and a heavy-damage start are presets. (3) Colour is direct RGB at gamma 1 and contrast 1, so the screen shows the artwork's own colours. (4) The sim uses the crisp `grid` render mode, not the smoothed `field` default. (5) The kernel's decisions recorded on card 173 stand: its learning rate, steps per frame, brush mode and training switch are live parameters under `docs/INTERFACE.md` v1.4.0 decision 9 (`live: true` on their descriptors, so the picture and the chart survive a change), the renderer owns the seed, and the brush never edits the picture's pixels. Card 173's footprint rule governs: a disc that touches a weight block damages that weight wherever the disc is centred, so a stroke over the edge of the picture next to a weight panel can still nick the nearest weights, and a disc that touches no weight block changes nothing. (6) Known and out of scope: on a phone the Parameters drawer shortens the canvas, so a change made with the drawer open re-derives the grid, and under decision 9 a grid change is a full reset; this card does not change the renderer, and its phone test changes no control.
@@ -90,7 +90,7 @@ The verifier will check each of these. Failure of any one is a failure of the st
 5. Verifier, look pack: open every PNG in `state/uat/177-weights-as-tissue-exhibit/look/` and judge it against the Visual goal; a frame showing a named failure look is a FAIL whatever criterion 2 says. One sentence of evidence per image. The About popover open over the right of the stage in `01-opening.png` is the lab's desktop default, not a failure look.
 6. Verifier, scope: apart from the `state` path the dispatch creates, `git status --porcelain --untracked-files=all` and `git diff --stat HEAD` list only paths in Intended path claims (ignored paths such as `.test-build/` do not appear), and `src/sims/weights-as-tissue/kernel.ts`, if listed, changes only row order, layout, weight colours, panel frames, labels or `info` text (one sentence of evidence).
 7. Verifier: the essay and About text cite real sources with working links or full references, and read in British English without em or en dashes (`grep -n` for the two dash characters over the new essay and the new `about.ts` and `registry.ts` lines finds nothing).
-8. Verifier, reading, for what the oracle does not automate (one sentence of evidence each): `01-opening.png` shows coloured static or a picture still forming, not a blank panel; weight blocks are crisp squares edge to edge, not only at their centres, which is all the oracle samples (`02-learnt.png`); the `planarian` preset opens the default picture, and the `aw-mark` and `heavy-damage` presets work from the page's preset menu (the oracle reads their payloads and sets the `target` control directly); the About `interaction` text says what Deliverable 3 says about the brush and the picture; in `04-recovered.png` the stripes `03-damaged.png` shows have filled back in; `07-heavy-damage.png` shows the strike on a learnt picture; `08-thumbnail.png` is this sim with a learnt picture, not static; the subtitle, description and essay match Deliverables 1 and 9.
+8. Verifier, reading, for what the oracle does not automate (one sentence of evidence each): `01-opening.png` shows coloured static or a picture still forming, not a blank panel; weight blocks are crisp squares edge to edge, not only at their centres, which is all the oracle samples (`02-learnt.png`); the `planarian` preset opens the default picture, and the `aw-mark` and `heavy-damage` presets work from the page's preset menu (the oracle reads their payloads and sets the `target` control directly); the About `interaction` text says what Deliverable 3 says about the brush and the picture; in `04-recovered.png` colour has returned inside the black bands `03-damaged.png` shows: every weight panel's band shows lit blocks that `03-damaged.png` does not, and no band is still solid black. Blocks or whole rows that stay dark inside a band after the picture has healed, even a large part of a band, are a lasting scar and not a failure (the brush switched those units off and further training does not bring them back; the network relearns the picture without them), whereas a band unchanged from `03-damaged.png` in any panel is a FAIL; `07-heavy-damage.png` shows the strike on a learnt picture; `08-thumbnail.png` is this sim with a learnt picture, not static; the subtitle, description and essay match Deliverables 1 and 9.
 
 **Finish line (operator's fleet instruction, 30 November 2026).** Criteria 5 and 8 are each judged on the PNGs in `state/uat/177-weights-as-tissue-exhibit/look/` and by reading the named text: the verifier captures no further viewport, preset or state. Criterion 7 is the essay and the new About and registry lines. These cases are the whole of criteria 5, 7 and 8; anything further the verifier finds goes in `additional_findings` as a follow-up and fails the stage only if it breaks a listed case or another criterion.
 
@@ -110,6 +110,7 @@ The metrics chart and `src/app/types.ts` (stage 170, which may or may not have l
 - **Worker wall-clock:** 120 minutes
 - **Verifier wall-clock:** 45 minutes
 - **Spend basis:** 10.2M per attempt. One attempt is estimated at 4.9M worker and 5.3M verifier tokens including cached reads, using the 30 November run estimate.
+- **Fix rounds:** 3
 
 ## Dispatch envelope
 
@@ -126,3 +127,19 @@ Run browser checks headless by default (WebGL2 works headless on this machine th
 The machine is shared with model training and other runs, so the page may step slowly. The oracle waits for pictures, never for frame rates, with polls of up to 150 s; a slow page is not a failure and is never a reason to change a threshold.
 
 Running this card's acceptance commands writes git-ignored build and evidence output (`.test-build/`, `dist/`, `test-results/` and `state/uat/177-weights-as-tissue-exhibit/`); that is expected, is not a change to the tree, and both seats may do it.
+
+## Recovery log
+
+- **Attempt 1:** dispatched 2026-12-01T21:30Z on base `c7a2ae403`. Worker pass (GPT-6.2 Astra); verifier FAIL (Claude Fable 5.2, 22:03Z) on criterion 8 only, criteria 1 to 7 PASS. Failing case: in `04-recovered.png` the stripes of `03-damaged.png` had not all filled back in (middle matrix 63% of wiped blocks lit, three rows dark). Preserved at `b113f7351` on `wip/177-weights-as-tissue-exhibit-attempt-1`; envelope, verdict, logs and the 11-frame look pack at `state/uat/177-weights-as-tissue-exhibit/attempt-1/`. Fix loop closed `class` with no fixer round.
+- **Referee round 1 (Claude Fable 5.2, 22:27Z):** `amend`, criterion 8 only, no test change, digest unchanged. Cause is card 173's ReLU network: a unit whose incoming row the brush zeroes can stay inactive with zero gradient, so its row never regrows while the picture heals. Ruling at `state/uat/177-weights-as-tissue-exhibit/referee/1/ruling.json`. The amendment was not applied at the time: collection refused after the run worktree was reaped.
+- **Operator decision, 2026-12-02:** adopt the referee's reading (lasting scars accepted when every damaged band regains some colour and none is unchanged from 03), not a 173 kernel change ("i'll go with your recomendations and you can start a run to fix those failures"). Criterion 8 above now carries the referee's `reads_after` text verbatim. The Visual goal's "while the stripes fill back in" is read with this amendment.
+- **Attempt 2:** port re-brief below. Worker seat GPT-6.1 Sol at medium, verifier unchanged. `Fix rounds` set to 3 so the stage cannot pass 5 attempts.
+
+## Recovery re-brief (attempt 2)
+
+The implementation exists and passed criteria 1 to 7; do not rebuild it. It is one commit, `b113f73515d67a928354648233df9c1048486333`, on `c7a2ae403` (local branch `wip/177-weights-as-tissue-exhibit-attempt-1`). Your base is newer: sibling cards since then changed `src/app/registry.ts`, `src/app/about.ts`, `src/app/presets.ts`, `src/app/colormap.ts`, `src/app/renderModes.ts`, `e2e/smoke.spec.ts`, `scripts/generate-thumbnails.mjs` and `docs/audits/2026-09-12-param-groups-before.json`, but not `essays/weights-as-tissue.md` or `src/sims/weights-as-tissue/kernel.ts`.
+
+1. Port it without writing the Git index (a linked worktree cannot create `index.lock` from your seat). For `essays/weights-as-tissue.md` and `src/sims/weights-as-tissue/kernel.ts`, run `git show b113f73515d67a928354648233df9c1048486333:<path> > <path>`. For each other changed file, apply `git diff c7a2ae403 b113f73515d67a928354648233df9c1048486333 -- <path>` with `git apply`, and where it does not apply, add the same entry by hand so the base's newer lines all stay. Do not restore the thumbnail; regenerate it (step 3).
+2. Read `state/uat/177-weights-as-tissue-exhibit/attempt-1/verifier.json` and the referee ruling first. Criterion 8 has changed: rows that stay dark after the picture heals are an accepted scar; every damaged band must show lit blocks that `03-damaged.png` does not, and no band may be unchanged from it. Do not change the kernel's training behaviour to regrow rows.
+3. Run criteria 1 to 3 once each, regenerate the thumbnail with `node scripts/generate-thumbnails.mjs --only weights-as-tissue` so criterion 4 holds, and recapture Deliverable 14's full look pack (all 11 frames, including the three preset-menu frames) on the final tree, after your last source edit, so the verifier judges frames from the build it reviews.
+
