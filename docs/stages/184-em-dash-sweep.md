@@ -8,14 +8,14 @@
 - **Verifier:** Claude Opus 5.5 <claude-opus-5-5@local>
 - **Base branch:** dev
 - **Run branch:** autometta/184-em-dash-sweep
-- **Worker effort:** high
-- **Verifier effort:** high
+- **Worker effort:** medium
+- **Verifier effort:** medium
 - **Verifier panel:** false
 - **Recovery attempts:** 5
-- **Recovery attempt:** 1
+- **Recovery attempt:** 5
 - **Path claims:** essays, src/app/registry.ts, src/app/about.ts
 - **Dispatch:** serial
-- **Pairing rationale:** Sol handles the punctuation sweep. Opus checks the word-preserving diff after the exhibit essays land.
+- **Pairing rationale:** Sol handles the punctuation sweep. Opus checks the word-preserving diff after the exhibit essays land. Attempt 5 is a repair that restores a preserved sweep and changes one mark, so both seats run at medium; Opus already passed criteria 1 to 4 and every other line under criterion 5.
 - **Open decisions:** none
 - **Cold read:** GPT-6.2 Sol, read-only, 2026-11-27; findings folded in. Claude Opus 5.5 reviewed the revised seats and evidence on 30 November 2026.
 
@@ -92,6 +92,7 @@ The verifier will check each of these. Failure of any one is a failure of the st
 - **Worker wall-clock:** 90 minutes
 - **Verifier wall-clock:** 45 minutes
 - **Spend basis:** 6.8M per attempt. One attempt is estimated at 4.8M worker and 2.0M verifier tokens including cached reads, using the 30 November run estimate.
+- **Fix rounds:** 1
 
 ## Dispatch envelope
 
@@ -106,3 +107,20 @@ Running this card's acceptance commands writes git-ignored build and evidence ou
 ## Readiness review
 
 Baselines on `4a270fcf4`, 2026-11-27: `npm run verify` exit 0 (526 tests, 443 pass, 0 fail, 83 skipped, before the oracle was added); the oracle red as stated and all-skip without its flag; the contract gate exit 2 on the clean tree. Counts made by script per file and per catalogue and About entry; they match the HANDOFF's 84 for the essays and the coordinator's 14 and 6. Why the oracle keys the two source files per entry rather than per file: every registering card this week (174, 177, 179, 180, 181) adds an entry to `registry.ts` and to `about.ts`, so a whole-file hash or en dash count there would go red for reasons outside this card whenever one of them lands first; the identity table asserts each of today's 22 entries is still present and unchanged, not that the catalogue is exactly those 22. Entries and essays that hold no em dash are not hashed for the same reason (card 170 or an exhibit card may legitimately touch one); the diff-shape test, which compares against the run's own base, and criterion 4 cover them instead. Claims closure: the gallery, `docTitle.ts`, `simView.ts`, the param-groups snapshot and promo-flow's manifest read `slug`, `name` and `family`, all pinned unchanged; descriptions are display text only.
+
+## Recovery log
+
+- **Attempt 1:** dispatched 2026-12-02T04:43Z on base `b877e1f84`. Worker pass (GPT-6.1 Sol); verifier FAIL (Claude Opus 5.5, 04:53Z) on criterion 5 only, criteria 1 to 4 PASS. Meaning fault at `essays/clifford-dejong.md:45`: the comma replacing the opening dash makes "the chaos culture" read as the first of four coordinate sources. Preserved at `bd2616d19` on `wip/184-em-dash-sweep-attempt-1`; envelope, verdict, logs and fix rounds at `state/uat/184-em-dash-sweep/attempt-1/`.
+- **Attempts 2 to 4:** fix loop rounds 1 to 3 (GPT-6.1 Sol), 04:59Z to 05:28Z. Each made the same one-mark repair (line 45 comma to colon) but started from the committed snapshot `bd2616d19`, so oracle test 6, which diffs against `HEAD`, rejected the repaired line as one that held no em dash. Rounds 1 and 2 refused at collection, round 3 disputed, loop closed `no-envelope`. Harness defect, recorded as proposal `P-20261202-9f51`; the product and the oracle are sound.
+- **Proof (orchestrator, Claude Opus 5.5, 2026-12-02):** the preserved sweep plus the round-3 repair (`79c48aa4e`, ref `refs/autometta/fixes/184-em-dash-sweep/held-3`), laid uncommitted on `b877e1f84` in a scratch worktree, passes the oracle 6 of 6, 0 skipped, with 20 files, 93 insertions and 93 deletions.
+- **Attempt 5 (last of 5):** repair re-brief below, operator approval 2026-12-02 ("i'll go with your recomendations and you can start a run to fix those failures"). Same seats at medium effort. `Fix rounds` set to 1 so a failure cannot open a long loop on the same harness defect.
+
+## Recovery re-brief (attempt 5)
+
+The sweep exists and passed every criterion but 5, and only one line of criterion 5 failed. Do not redo the sweep.
+
+1. Restore the preserved sweep as uncommitted changes, without writing the Git index: for each of the 20 deliverable files, run `git show 79c48aa4ef5a0a627c9c7e4e0af4810c26e5a52f:<path> > <path>`. That commit is the preserved sweep `bd2616d19` plus the one-mark repair. If your base is not `b877e1f84` and a deliverable file changed on the base since then, apply `git diff b877e1f84 79c48aa4ef5a0a627c9c7e4e0af4810c26e5a52f -- <path>` with `git apply` instead and resolve by content, so you keep the base's new lines and carry only the em-dash replacements.
+2. Read `state/uat/184-em-dash-sweep/attempt-1/verifier.json` (criterion 5 and `additional_findings`) first.
+3. The defect and its fix: `essays/clifford-dejong.md:45` ends `90s:` (a colon introducing the examples), with line 47's `scaled variant:` kept. Confirm by reading lines 45 to 48 that the books, the map and the variant read as examples of the culture, not as further sources.
+4. Do not commit. Run criteria 1 to 4 once each and record exits and counts in the envelope, including `git diff --stat HEAD` (expect 20 files, 93 insertions and 93 deletions on `b877e1f84`).
+
