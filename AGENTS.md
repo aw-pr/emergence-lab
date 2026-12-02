@@ -3,7 +3,7 @@
 ## Phase: hone
 
 emergence-lab is in the **hone phase**: refinement, parameter tuning,
-performance, and UX polish on a working set of 20 simulations. See `MODELS.md`.
+performance, and UX polish on a working set of 24 simulations. See `MODELS.md`.
 
 ## Working model
 
