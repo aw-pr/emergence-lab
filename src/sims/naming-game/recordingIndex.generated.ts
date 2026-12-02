@@ -8,6 +8,21 @@ export interface NamingGameRecordingEntry {
 
 export const NAMING_GAME_RECORDINGS: readonly NamingGameRecordingEntry[] = [
   {
+    id: "gemma4-e4b-24",
+    title: "Gemma4 E4B with 24 agents",
+    synthetic: false,
+  },
+  {
+    id: "gpt-oss-20b-24",
+    title: "GPT OSS 20B with 24 agents",
+    synthetic: false,
+  },
+  {
+    id: "llama4-scout-24",
+    title: "Llama4 Scout with 24 agents",
+    synthetic: false,
+  },
+  {
     id: "mixed-four-24",
     title: "Four model families · 24 agents",
     synthetic: false,
@@ -20,6 +35,21 @@ export const NAMING_GAME_RECORDINGS: readonly NamingGameRecordingEntry[] = [
   {
     id: "qwen3-4b-24",
     title: "Qwen3 4B · 24 agents",
+    synthetic: false,
+  },
+  {
+    id: "qwen3-4b-48",
+    title: "Qwen3 4B with 48 agents",
+    synthetic: false,
+  },
+  {
+    id: "qwen3-4b-8",
+    title: "Qwen3 4B with 8 agents",
+    synthetic: false,
+  },
+  {
+    id: "qwen3-4b-96",
+    title: "Qwen3 4B with 96 agents",
     synthetic: false,
   },
   {

@@ -1,0 +1,28 @@
+{
+  "id": "gemma4-e4b-24",
+  "title": "Gemma4 E4B with 24 agents",
+  "models": [
+    {
+      "name": "gemma4:e4b",
+      "count": 24
+    }
+  ],
+  "committed": null,
+  "initialConvention": null,
+  "pool": [
+    "F",
+    "J",
+    "K",
+    "M",
+    "Q",
+    "R",
+    "T",
+    "W",
+    "X",
+    "Z"
+  ],
+  "memoryLength": 5,
+  "seed": 187006,
+  "maxRounds": 30,
+  "holdRounds": 6
+}

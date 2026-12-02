@@ -1,0 +1,28 @@
+{
+  "id": "gpt-oss-20b-24",
+  "title": "GPT OSS 20B with 24 agents",
+  "models": [
+    {
+      "name": "gpt-oss:20b",
+      "count": 24
+    }
+  ],
+  "committed": null,
+  "initialConvention": null,
+  "pool": [
+    "F",
+    "J",
+    "K",
+    "M",
+    "Q",
+    "R",
+    "T",
+    "W",
+    "X",
+    "Z"
+  ],
+  "memoryLength": 5,
+  "seed": 187005,
+  "maxRounds": 30,
+  "holdRounds": 6
+}
