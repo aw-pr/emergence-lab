@@ -59,12 +59,12 @@ test("numeric controls clamp to their bounds and round the organism count", () =
   }
 });
 
-test("an unknown organism uses planarian while direct weight lookup rejects it", () => {
+test("an unknown organism uses planarian-regrowth while direct weight lookup rejects it", () => {
   const kernel = createKernel(24, 24, { weights: "missing", seed: 7 });
-  const planarian = createKernel(24, 24, { weights: "planarian", seed: 7 });
+  const cutTrained = createKernel(24, 24, { weights: "planarian-regrowth", seed: 7 });
   advance(kernel, 15);
-  advance(planarian, 15);
-  assert.deepEqual(bytes(kernel.readFullState()), bytes(planarian.readFullState()));
+  advance(cutTrained, 15);
+  assert.deepEqual(bytes(kernel.readFullState()), bytes(cutTrained.readFullState()));
   assert.throws(() => ncaWeights("missing"), /Unknown NCA weight set/);
   assert.strictEqual(ncaWeights("planarian"), ncaWeights("planarian"));
 });

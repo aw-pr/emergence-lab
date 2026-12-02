@@ -16,9 +16,11 @@ cells continue to update even though the animal stays much the same size.
 
 The target for this model was a drawing of a planarian. During offline training,
 a network grew a pattern from a single seed cell and its colours were compared
-with the drawing. The resulting weights and their provenance record ship in
-`src/sims/neural-cellular-automaton/weights/planarian.json`. Every cell in the
-opening planarian uses those weights, including cells that grow back after a wound.
+with the drawing. The simulation opens on the planarian trained with cuts. Its
+weights and provenance record ship in
+`src/sims/neural-cellular-automaton/weights/planarian-regrowth.json`. Every cell
+in the opening planarian uses those weights, including cells that grow back
+after a wound.
 
 ## The rule
 
@@ -41,15 +43,14 @@ the empty space beside it.
 Drag a narrow band across the body. The brush clears even the hidden channels,
 so the erased cells have lost everything that distinguished an eye from a tail.
 Yet surviving neighbours can start growth again, and the band usually closes
-within seconds. A small round wound heals too. The opening planarian saw only
-small circular wounds during training. Cut away half its body and the new
-outline can be slightly wrong. A second planarian practised with circles and
-half-plane cuts, each of which cleared every cell on one side of a straight line.
-In the training pipeline's test, each planarian grew for 100 updates, lost its
-lower half and had 300 updates to recover. Across 20 seeds, the median mean
-squared error against the drawing fell from 0.000024 for the opening planarian
-to 0.00001684 for the cut-trained one. Six runs of the opening planarian still
-had an error above 0.0001, compared with one run of the cut-trained planarian.
+within seconds. A small round wound heals too. The original planarian saw only
+small circular wounds during training. The opening planarian practised with
+circles and half-plane cuts, each of which cleared every cell on one side of a
+straight line. In the simulation's cut test, each planarian grew for 100
+updates, lost its lower half and had 300 updates to recover. The original
+planarian finished with a mean squared error above 0.0001 on 42 of 120 seeds,
+with a median of 0.000027951808900130177. The cut-trained planarian finished
+above 0.0001 on 10 of 120 seeds, with a median of 0.000017078276918522375.
 
 ## Parameters to try
 

@@ -49,7 +49,7 @@ const EMPTY_STATE = new Float32Array(0);
 const EMPTY_MASK = new Uint8Array(0);
 const EMPTY_WORKSPACE = new Float64Array(0);
 
-const DEFAULT_WEIGHTS = "planarian";
+const DEFAULT_WEIGHTS = "planarian-regrowth";
 const ORGANISMS = { default: 1, min: 1, max: 6 };
 const FIRE_RATE = { default: 0.5, min: 0.1, max: 1 };
 
