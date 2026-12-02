@@ -398,13 +398,13 @@ export class Renderer {
       // A sustained dive outgrows a single saved escape field. Sample again
       // every eighth of a doubling so the projected detail stays sharp.
       if (this.diveSampleZoom !== null && zoom >= this.diveSampleZoom * 2 ** (1 / 8)) {
-        this.draw("sample");
+        this.drawFrame("sample");
         this.diveSampleZoom = zoom;
         this.fractalRenders.full++;
         this.logFractalFrame("full");
         return;
       }
-      this.draw("move");
+      this.drawFrame("move");
       this.logFractalFrame("reprojected");
       return;
     }
@@ -647,7 +647,7 @@ export class Renderer {
   private tick = (timestamp: number): void => {
     if (!this.running) {
       if (this.diveSampleZoom === null && this.backend.needsFractalRefinement?.()) {
-        this.draw("refine");
+        this.drawFrame("refine");
         this.schedulePausedRefinement();
       }
       return;
@@ -698,7 +698,7 @@ export class Renderer {
     }
     this.advanceAutoCycle(dt);
     if (this.diveSampleZoom === null) {
-      this.draw(this.backend.needsFractalRefinement?.() ? "refine" : "redraw");
+      this.draw(dt);
     }
     this.recordFps(dt);
 
@@ -884,7 +884,12 @@ export class Renderer {
     return this.kernel.readState();
   };
 
-  private draw(fractalPass: FractalPass = "redraw"): void {
+  private draw(frameSeconds?: number): void {
+    const refine = frameSeconds !== undefined && this.backend.needsFractalRefinement?.();
+    this.drawFrame(refine ? "refine" : "redraw", frameSeconds);
+  }
+
+  private drawFrame(fractalPass: FractalPass, frameSeconds?: number): void {
     const state = this.kernel.readState();
     const channelCount = this.kernel.channelCount;
     const width = this.gridWidth;
@@ -913,6 +918,7 @@ export class Renderer {
       mode: this.renderMode,
       params: this.params,
       elapsedTime: this.elapsedTime,
+      ...(frameSeconds === undefined ? {} : { frameSeconds }),
       speedScale: this.stepsPerFrame,
     });
   }
@@ -1030,7 +1036,7 @@ export class Renderer {
       this.metricsSink?.clear();
     }
     this.onIterationChange?.(this.iterationCount);
-    this.draw("sample");
+    this.drawFrame("sample");
     if (this.renderMode === "fractal") {
       this.fractalRenders[quality]++;
       this.logFractalFrame(quality);

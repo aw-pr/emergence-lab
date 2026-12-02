@@ -14,6 +14,7 @@ import {
   type RendererBackendFrame,
   type Orbit3DMarkerSnapshot,
 } from "./rendererBackend.ts";
+import { trailFadeFor } from "./trailFade.ts";
 import { DeepMandelbrot, DIRECT_ZOOM_LIMIT, deepPoint, mandelbrotIterationLimit, PACK_ESCAPE_GLSL, type EscapeFrame } from "./fractalDeep.ts";
 import { FractalSampleLayers, jitterDeepCentre, sampleOffset } from "./fractalRefine.ts";
 import { binaryDecimal, centreDecimal, decimal, fixed } from "./highPrecision.ts";
@@ -2223,7 +2224,7 @@ export class WebGLRendererBackend implements RendererBackend {
       frame.speedScale,
       state,
     );
-    this.drawMappedState(kernel, mode, displayOptions);
+    this.drawMappedState(kernel, mode, displayOptions, frame.frameSeconds);
   }
 
   setOrbit3dCameraPose(pose: string): void {
@@ -2728,13 +2729,14 @@ export class WebGLRendererBackend implements RendererBackend {
       frame.speedScale,
       frame.state,
     );
-    this.drawMappedState(frame.kernel, frame.mode, frame.displayOptions);
+    this.drawMappedState(frame.kernel, frame.mode, frame.displayOptions, frame.frameSeconds);
   }
 
   private drawMappedState(
     kernel: SimKernel,
     mode: RenderMode,
     displayOptions: DisplayOptions,
+    frameSeconds: number | undefined,
   ): void {
     const gl = this.gl;
     const rect = containRect(
@@ -2744,7 +2746,7 @@ export class WebGLRendererBackend implements RendererBackend {
       this.gridHeight,
     );
 
-    const trailFade = trailFadeFor(mode, displayOptions);
+    const trailFade = trailFadeFor(mode, displayOptions, frameSeconds);
     const bloom = bloomIntensityFor(displayOptions);
 
     if (trailFade <= 0 && bloom <= 0) {
@@ -2891,7 +2893,7 @@ export class WebGLRendererBackend implements RendererBackend {
       frame.state,
       boids.meanDirection,
     );
-    this.drawMappedState(frame.kernel, frame.mode, frame.displayOptions);
+    this.drawMappedState(frame.kernel, frame.mode, frame.displayOptions, frame.frameSeconds);
   }
 
   private supportsOrbit3d(mode: RenderMode, kernel: SimKernel): boolean {
@@ -4175,14 +4177,6 @@ function shouldSmoothSample(mode: RenderMode): boolean {
     mode === "fractal" ||
     mode === "orbit3d"
   );
-}
-
-/** Effective trail fade factor; trails apply to particle mode only. */
-function trailFadeFor(mode: RenderMode, displayOptions: DisplayOptions): number {
-  if (mode !== "particle") return 0;
-  const fade = displayOptions.trailFade;
-  if (typeof fade !== "number" || !Number.isFinite(fade) || fade <= 0) return 0;
-  return Math.min(0.985, fade);
 }
 
 /** Effective bloom intensity, clamped to [0, 1]. 0 disables the post-pass. */

@@ -6,8 +6,7 @@ import type { SimKernel, SimParams } from "./types.ts";
 export interface DisplayOptions {
   dotSize: number;
   /**
-   * Particle-mode trail persistence: fraction of the previous frame kept each
-   * frame (accumulate + fade). 0 = off; ~0.90–0.96 leaves flowing ribbons.
+   * Fraction of a particle trail retained per frame at 60 Hz. Zero disables trails.
    */
   trailFade: number;
   /**
@@ -46,6 +45,8 @@ export interface RendererBackendFrame {
   mode: RenderMode;
   params: SimParams;
   elapsedTime: number;
+  /** Seconds since the previous animation frame for a running tick. */
+  frameSeconds?: number;
   speedScale: number;
 }
 
