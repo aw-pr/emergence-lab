@@ -44,3 +44,6 @@ public/baked/
 training/nca/.venv/
 training/nca/__pycache__/
 node_modules
+
+# Local simulation captures
+/captures/
