@@ -164,7 +164,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Stigmergy",
     subtitle: "Trail-following agents weave a slime-mould transport network.",
     description:
-      "Thousands of agents sniff, steer toward, and reinforce a shared trail field—diffusion and decay prune it into branching, self-optimising veins.",
+      "Thousands of agents sniff, steer toward, and reinforce a shared trail field; diffusion and decay prune it into branching, self-optimising veins.",
     load: async () => {
       const mod = await import("../sims/physarum/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);
@@ -176,7 +176,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Swarm & Flocking",
     subtitle: "Three steering urges turn scattered agents into a flock.",
     description:
-      "Simple local rules yield flocking—alignment, cohesion, and separation sculpt coherent motion from noise.",
+      "Simple local rules yield flocking: alignment, cohesion, and separation sculpt coherent motion from noise.",
     load: async () => {
       const mod = await import("../sims/boids/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);
@@ -188,7 +188,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Swarm & Flocking",
     subtitle: "A random attraction matrix breeds chasing, orbiting, cell-like life.",
     description:
-      "Coloured particles pull and push by species. Asymmetric forces—A chases B while B flees A—self-organise into membranes, cells, and roving hunters.",
+      "Coloured particles pull and push by species. Asymmetric forces (A chases B while B flees A) self-organise into membranes, cells, and roving hunters.",
     load: async () => {
       const mod = await import("../sims/particle-life/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);
@@ -200,7 +200,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Swarm & Flocking",
     subtitle: "Oscillators couple where they gather to shape living phase waves.",
     description:
-      "Particles attract and repel while their internal clocks synchronise or split—forming still discs, rainbow rings, rotating shards, and restless waves.",
+      "Particles attract and repel while their internal clocks synchronise or split, forming still discs, rainbow rings, rotating shards, and restless waves.",
     load: async () => {
       const mod = await import("../sims/swarmalators/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);
@@ -212,14 +212,14 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Chaotic Systems",
     subtitle: "A gallery of three-variable flows tracing strange attractors.",
     description:
-      "Pick an attractor—Lorenz butterfly, Rössler spiral, Thomas coil, Aizawa spindle or Halvorsen bloom—and follow a single trajectory trace out its shape.",
+      "Pick an attractor (Lorenz butterfly, Rössler spiral, Thomas coil, Aizawa spindle or Halvorsen bloom) and follow a single trajectory trace out its shape.",
     variants: [
       {
         variant: "lorenz",
         name: "Lorenz Attractor",
         subtitle: "The classic butterfly: convection rolls that never repeat.",
         description:
-          "Two lobes traced by a single never-repeating orbit—the original strange attractor.",
+          "Two lobes traced by a single never-repeating orbit, the original strange attractor.",
         params: { attractor: "lorenz" },
       },
       {
@@ -227,7 +227,7 @@ const CATALOGUE: readonly SimEntry[] = [
         name: "Rössler Attractor",
         subtitle: "A flat spiral that periodically folds up out of plane.",
         description:
-          "A slow outward spiral punctuated by a sharp z-axis fold—chaos from one quadratic term.",
+          "A slow outward spiral punctuated by a sharp z-axis fold, chaos from one quadratic term.",
         params: { attractor: "rossler" },
       },
       {
@@ -266,7 +266,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Chaotic Systems",
     subtitle: "Two sin/cos rules scatter millions of points into gauzy attractors.",
     description:
-      "Iterate a four-coefficient trigonometric map and plot every visit: the density histogram condenses into folded, smoke-like figures — Clifford's weighted curls, De Jong's whorls, Svensson's ribbons.",
+      "Iterate a four-coefficient trigonometric map and plot every visit: the density histogram condenses into folded, smoke-like figures: Clifford's weighted curls, De Jong's whorls, Svensson's ribbons.",
     variants: [
       {
         variant: "clifford",
@@ -343,7 +343,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Escape-Time Fractals",
     subtitle: "Iterating z² + c maps which points stay bounded forever.",
     description:
-      "Quadratic cardioid shoreline—deep zoom stacks escape-time into saturated rings, the zoom-and-palette rhythm of dedicated fractal explorers.",
+      "Quadratic cardioid shoreline: deep zoom stacks escape-time into saturated rings, the zoom-and-palette rhythm of dedicated fractal explorers.",
     load: async () => {
       const mod = await import("../sims/mandelbrot/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);
@@ -355,7 +355,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Escape-Time Fractals",
     subtitle: "A fixed seed c splits the plane into prisoner and escapee sets.",
     description:
-      "Fix a complex seed c and carve the prisoner set—dendrites, spirals and lacework tides shift as one constant rewires the whole picture.",
+      "Fix a complex seed c and carve the prisoner set: dendrites, spirals and lacework tides shift as one constant rewires the whole picture.",
     load: async () => {
       const mod = await import("../sims/julia-set/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);
@@ -367,7 +367,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Escape-Time Fractals",
     subtitle: "Absolute-value iteration forges a jagged flaming hull.",
     description:
-      "Escaping iteration with mirrored absolute axes—ridge-like corridors and flaming hull wakes along jagged quadratic coastlines.",
+      "Escaping iteration with mirrored absolute axes: ridge-like corridors and flaming hull wakes along jagged quadratic coastlines.",
     load: async () => {
       const mod = await import("../sims/burning-ship/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);
@@ -403,7 +403,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Cellular Automata",
     subtitle: "Rock-paper-scissors states chase each other into spiral waves.",
     description:
-      "Each cell's state is consumed by its cyclic successor once enough neighbours reach it—random noise resolves into droplets, demons, and full-screen spirals.",
+      "Each cell's state is consumed by its cyclic successor once enough neighbours reach it; random noise resolves into droplets, demons, and full-screen spirals.",
     load: async () => {
       const mod = await import("../sims/cyclic-ca/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);

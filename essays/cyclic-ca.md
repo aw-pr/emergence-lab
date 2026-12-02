@@ -28,7 +28,7 @@ one edge reappear on the opposite side.
 
 Cyclic cellular automata were introduced by David Griffeath as one of the
 simplest local rules that reliably produces rotating spiral waves from
-nothing but noise — no seed pattern required. Early on the field looks like
+nothing but noise, no seed pattern required. Early on the field looks like
 scattered droplets; as neighbouring droplets fight for territory, small
 rotating centres ("demons") appear at the boundaries where all N states meet,
 and these centres pump out expanding spiral arms that eventually tile the
@@ -51,4 +51,4 @@ Belousov-Zhabotinsky chemical waves, despite having a far simpler rule.
   Dimensions" (1991).
 - Fisch, R., "Cyclic cellular automata and related processes" (Physica D,
   1990).
-- Wikipedia: "Cyclic cellular automaton" — overview and worked examples.
+- Wikipedia: "Cyclic cellular automaton": overview and worked examples.
