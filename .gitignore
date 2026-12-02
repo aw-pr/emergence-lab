@@ -41,4 +41,6 @@ docs/images/sweeps-*/
 .cache/ms-playwright/
 dist-lib/
 public/baked/
+training/nca/.venv/
+training/nca/__pycache__/
 node_modules
