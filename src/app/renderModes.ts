@@ -1,6 +1,7 @@
 import type { RenderMode } from "./rendererBackend.ts";
 
 const GRID_SLUGS = new Set([
+  "weights-as-tissue",
   "game-of-life",
   "diffusion-limited-aggregation",
   "elementary-cellular-automata",

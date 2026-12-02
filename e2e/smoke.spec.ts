@@ -7,6 +7,7 @@ const registryUrl = () => new URL("/src/app/registry.ts", test.info().project.us
 const SHOT_DIR = "e2e/artifacts/smoke";
 
 const ALL_SLUGS = [
+  "weights-as-tissue",
   "gray-scott",
   "abelian-sandpile",
   "ising-model",

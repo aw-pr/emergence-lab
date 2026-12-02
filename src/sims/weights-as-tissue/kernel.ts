@@ -79,7 +79,7 @@ interface Layout {
 }
 
 const CHANNELS = 3;
-const PANEL_GAP = 2;
+const PANEL_GAP = 6;
 const LESION_STEP = 600;
 const HEALING_STEPS = 200;
 const DEFAULT_LEARNING_RATE = 0.005;
@@ -157,12 +157,13 @@ function createLayout(width: number, height: number): Layout {
     Math.floor((availableWidth - PANEL_GAP) / (2 * matrixSide)),
     Math.floor((availableHeight - PANEL_GAP) / (matrixSide + outputRows)),
   );
-  const sideBySide = across >= 1;
-  const cellSize = sideBySide ? across : Math.min(
+  const stacked = Math.min(
     areaLimit,
     Math.floor(availableWidth / matrixSide),
     Math.floor((availableHeight - 2 * PANEL_GAP) / (2 * matrixSide + outputRows)),
   );
+  const sideBySide = across >= stacked;
+  const cellSize = Math.max(across, stacked);
   const square = matrixSide * cellSize;
   const outputHeight = outputRows * cellSize;
   const bankWidth = sideBySide ? 2 * square + PANEL_GAP : square;
@@ -324,6 +325,15 @@ export class WeightsAsTissueKernel implements SimKernel {
       this.height = height;
       this.state = new Float32Array(width * height * CHANNELS);
       this.panels = createLayout(width, height);
+      for (const panel of this.panels.weights) {
+        // The rim marks the extent of the matrix even when every weight is zero.
+        const rim = Math.max(1, Math.min(2, Math.floor(panel.cellWidth / 2)));
+        const left = Math.max(0, panel.x - rim);
+        const bottom = Math.max(0, panel.y - rim);
+        const right = Math.min(width, panel.x + panel.cols * panel.cellWidth + rim);
+        const top = Math.min(height, panel.y + panel.rows * panel.cellHeight + rim);
+        this.drawBlock(left, bottom, right - left, top - bottom, 0.22, 0.28, 0.32);
+      }
     }
     this.initialised = true;
     this.seed = seed;
@@ -467,7 +477,8 @@ export class WeightsAsTissueKernel implements SimKernel {
       for (let row = 0; row < panel.rows; row += 1) {
         for (let col = 0; col < panel.cols; col += 1) {
           const weight = this.params[panel.offset + row * panel.cols + col];
-          const brightness = Math.tanh(Math.abs(weight) / initScale);
+          // A square-root scale makes small updates visible in a freshly brushed matrix.
+          const brightness = Math.sqrt(Math.tanh(Math.abs(weight) / initScale));
           const negative = weight < 0;
           this.drawBlock(
             panel.x + col * panel.cellWidth, panel.y + row * panel.cellHeight,

@@ -22,6 +22,14 @@ export interface SimAbout {
 }
 
 const ABOUT: Readonly<Record<string, SimAbout>> = {
+  "weights-as-tissue": {
+    history:
+      "Fallon Durant, Michael Levin and colleagues studied how a planarian recovers its shape after injury (Biophysical Journal, 2017). Here the injury is to the network that draws the worm. In Optimal Brain Damage (1990), LeCun, Denker and Solla asked which weights a trained network could lose with the least harm.",
+    maths:
+      "Following Matthew Tancik and colleagues (2020), the network represents each pixel position with Fourier features, waves at several scales that help it draw fine detail. It predicts red, green and blue there. Adam uses gradient descent to reduce the mean squared difference between those colours and the target across the whole picture.",
+    interaction:
+      "Drag across the squares to zero weights or add noise. Even with the brush centred on the picture, its rim can still catch a nearby weight. The brush never paints pixels directly. The picture changes because the damaged network draws it differently, and continued training lets it learn the colours again.",
+  },
   "naming-game": {
     history:
       "In 2025 Ashery, Aiello and Baronchelli found that agents using the same language model could settle on a name through chance meetings. This lab extends their experiment by mixing model families. The model runs were recorded locally with Ollama using qwen3:4b, llama4:scout, gpt-oss:20b, gemma4:e4b and qwen3:32b. The synthetic example uses eight scripted agents.",

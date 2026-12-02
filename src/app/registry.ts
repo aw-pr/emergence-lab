@@ -469,6 +469,18 @@ const CATALOGUE: readonly SimEntry[] = [
       return pickKernelExport(mod as Record<string, unknown>);
     },
   },
+  {
+    slug: "weights-as-tissue",
+    name: "Weights as Tissue",
+    family: "Neural Networks",
+    subtitle: "A network learns to draw a flatworm. Brush away its weights and watch the drawing change.",
+    description:
+      "Coloured static resolves into a blue planarian with an orange stripe. Damage the weights that draw it, then watch the network learn its shape again.",
+    load: async () => {
+      const mod = await import("../sims/weights-as-tissue/kernel.ts");
+      return pickKernelExport(mod as Record<string, unknown>);
+    },
+  },
 ];
 
 export const REGISTRY: readonly SimEntry[] = CATALOGUE.filter(

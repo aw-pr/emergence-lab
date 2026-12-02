@@ -576,5 +576,32 @@
       "cameraDrift"
     ],
     "view": []
+  },
+  "weights-as-tissue": {
+    "sections": [
+      {
+        "keys": [
+          "target"
+        ],
+        "label": "Picture"
+      },
+      {
+        "keys": [
+          "learningRate",
+          "stepsPerFrame",
+          "keepTraining"
+        ],
+        "label": "Training"
+      },
+      {
+        "keys": [
+          "damageMode",
+          "openingLesion"
+        ],
+        "label": "Damage"
+      }
+    ],
+    "ungrouped": [],
+    "view": []
   }
 }

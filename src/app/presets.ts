@@ -8,6 +8,11 @@ export interface ParamPreset {
 }
 
 const PRESETS: Record<string, readonly ParamPreset[]> = {
+  "weights-as-tissue": [
+    { id: "planarian", label: "Planarian", params: { target: "planarian", openingLesion: 0 } },
+    { id: "aw-mark", label: "AW mark", params: { target: "aw-mark", openingLesion: 0 } },
+    { id: "heavy-damage", label: "Heavy damage", params: { target: "planarian", openingLesion: 0.6 } },
+  ],
   "naming-game": NAMING_GAME_RECORDINGS.map(({ id, title, synthetic }) => ({
     id,
     label: synthetic && !/synthetic/i.test(title) ? `Synthetic: ${title}`
