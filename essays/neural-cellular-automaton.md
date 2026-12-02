@@ -18,7 +18,7 @@ The target for this model was a drawing of a planarian. During offline training,
 a network grew a pattern from a single seed cell and its colours were compared
 with the drawing. The resulting weights and their provenance record ship in
 `src/sims/neural-cellular-automaton/weights/planarian.json`. Every cell in the
-exhibit uses those weights, including cells that grow back after a wound.
+opening planarian uses those weights, including cells that grow back after a wound.
 
 ## The rule
 
@@ -41,9 +41,15 @@ the empty space beside it.
 Drag a narrow band across the body. The brush clears even the hidden channels,
 so the erased cells have lost everything that distinguished an eye from a tail.
 Yet surviving neighbours can start growth again, and the band usually closes
-within seconds. A small round wound heals too. Try a cut through half the body
-and the new outline can be slightly wrong. Training only made holes with small
-circles, so a long cut leaves the cells with a different repair problem.
+within seconds. A small round wound heals too. The opening planarian saw only
+small circular wounds during training. Cut away half its body and the new
+outline can be slightly wrong. A second planarian practised with circles and
+half-plane cuts, each of which cleared every cell on one side of a straight line.
+In the training pipeline's test, each planarian grew for 100 updates, lost its
+lower half and had 300 updates to recover. Across 20 seeds, the median mean
+squared error against the drawing fell from 0.000024 for the opening planarian
+to 0.00001684 for the cut-trained one. Six runs of the opening planarian still
+had an error above 0.0001, compared with one run of the cut-trained planarian.
 
 ## Parameters to try
 
@@ -57,6 +63,13 @@ circles, so a long cut leaves the cells with a different repair problem.
 - **Every cell at once** makes all the cells take every update together. Watch
   the boundary after the usual growth period: it keeps spreading into a ragged
   blob. The timing of neighbouring updates matters even with identical weights.
+- **The AW mark** grows the operator's blue initials using the same network
+  design. Trained with small round wounds for fewer steps than the planarian,
+  the mark closes a small round hole but does not regrow a cut through half its
+  height.
+- **Trained with cuts** grows the planarian that practised with larger cuts.
+  Once its eyes appear, wipe away the lower half and watch where the eyes
+  form again as the head grows back.
 
 ## Further reading
 

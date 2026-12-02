@@ -216,7 +216,7 @@ const ABOUT: Readonly<Record<string, SimAbout>> = {
     maths:
       "Each cell senses sixteen channels through an identity filter, which reads its own values, and two Sobel filters, which measure changes across its neighbours. A small network shared by every cell turns those readings into an update, and a random selection of cells applies it each step. A cell keeps its state only if it or a neighbour shows enough opacity both before and after the step.",
     interaction:
-      "Click or drag to wipe the cells under the pointer and watch the organism regrow them. A small hole or band closes within seconds, but a cut through half the body can grow back slightly wrong. The fire rate changes live, while changing the organism count restarts growth.",
+      "Click or drag to wipe the cells under the pointer and watch the organism regrow them. A small hole or band closes within seconds, but a cut through half the body can grow back slightly wrong. The fire rate changes live, while changing the organism count restarts growth. The AW mark in the Organism menu grows the operator's initials and, after fewer training steps with small round wounds than the planarian, closes a small round hole but does not regrow a cut through half its height. Trained with cuts grows a planarian that practised with half-plane cuts as well as circles and recovered its shape more closely in the lower-half cut test.",
   },
   lenia: {
     history:

@@ -977,6 +977,16 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
       label: "Every cell at once",
       params: { weights: "planarian", organisms: 1, fireRate: 1 },
     },
+    {
+      id: "aw-mark",
+      label: "The AW mark",
+      params: { weights: "aw-mark", organisms: 1, fireRate: 0.5 },
+    },
+    {
+      id: "regrowth",
+      label: "Trained with cuts",
+      params: { weights: "planarian-regrowth", organisms: 1, fireRate: 0.5 },
+    },
   ],
   // muDrift keeps the field reorganising; muDrift 0 is classic static-growth
   // Lenia, which condenses into stationary spots within ~20 s.
