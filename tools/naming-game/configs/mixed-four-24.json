@@ -1,0 +1,17 @@
+{
+  "id": "mixed-four-24",
+  "title": "Four model families · 24 agents",
+  "models": [
+    { "name": "llama4:scout", "count": 6 },
+    { "name": "gpt-oss:20b", "count": 6 },
+    { "name": "gemma4:e4b", "count": 6 },
+    { "name": "qwen3:32b", "count": 6 }
+  ],
+  "committed": null,
+  "initialConvention": null,
+  "pool": ["F", "J", "K", "M", "Q", "R", "T", "W", "X", "Z"],
+  "memoryLength": 5,
+  "seed": 176002,
+  "maxRounds": 36,
+  "holdRounds": 6
+}
