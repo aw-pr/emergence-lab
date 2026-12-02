@@ -27,6 +27,7 @@ const ALL_SLUGS = [
   "burning-ship",
   "lenia",
   "neural-cellular-automaton",
+  "naming-game",
   "network-merging",
   "self-sorting-cells",
 ];

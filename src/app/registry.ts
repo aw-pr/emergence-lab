@@ -422,6 +422,18 @@ const CATALOGUE: readonly SimEntry[] = [
     },
   },
   {
+    slug: "naming-game",
+    name: "Naming Game",
+    family: "Language-Model Agents",
+    subtitle: "How do strangers come to use the same name?",
+    description:
+      "Follow pairs of agents as they choose letters and earn points for a match. Replay their meetings to see which name spreads.",
+    load: async () => {
+      const mod = await import("../sims/naming-game/kernel.ts");
+      return pickKernelExport(mod as Record<string, unknown>);
+    },
+  },
+  {
     slug: "network-merging",
     name: "Network Merging",
     family: "Neural Networks",

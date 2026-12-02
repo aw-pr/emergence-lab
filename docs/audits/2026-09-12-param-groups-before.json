@@ -436,6 +436,15 @@
     ],
     "view": []
   },
+  "naming-game": {
+    "sections": [],
+    "ungrouped": [
+      "recording",
+      "colourBy",
+      "roundsPerSecond"
+    ],
+    "view": []
+  },
   "network-merging": {
     "sections": [
       {

@@ -8,6 +8,7 @@ const GRID_SLUGS = new Set([
   "cyclic-ca",
   "ising-model",
   "neural-cellular-automaton",
+  "naming-game",
   "network-merging",
   "self-sorting-cells",
   // Grain counts on a lattice, not a continuous field. Smoothing interpolated

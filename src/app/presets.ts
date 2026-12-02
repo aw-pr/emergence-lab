@@ -1,3 +1,4 @@
+import { NAMING_GAME_RECORDINGS } from "../sims/naming-game/recordingIndex.generated.js";
 import type { SimParams } from "./types.ts";
 
 export interface ParamPreset {
@@ -7,6 +8,12 @@ export interface ParamPreset {
 }
 
 const PRESETS: Record<string, readonly ParamPreset[]> = {
+  "naming-game": NAMING_GAME_RECORDINGS.map(({ id, title, synthetic }) => ({
+    id,
+    label: synthetic && !/synthetic/i.test(title) ? `Synthetic: ${title}`
+      : synthetic ? title : title.replace(/synthetic/gi, "recorded"),
+    params: { recording: id },
+  })),
   "gray-scott": [
     {
       id: "mitosis",

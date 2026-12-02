@@ -22,6 +22,14 @@ export interface SimAbout {
 }
 
 const ABOUT: Readonly<Record<string, SimAbout>> = {
+  "naming-game": {
+    history:
+      "In 2025 Ashery, Aiello and Baronchelli found that agents using the same language model could settle on a name through chance meetings. This lab extends their experiment by mixing model families. The model runs were recorded locally with Ollama using qwen3:4b, llama4:scout, gpt-oss:20b, gemma4:e4b and qwen3:32b. The synthetic example uses eight scripted agents.",
+    maths:
+      "Each round gives every agent one partner. Both gain 100 points for matching letters or lose 50 for a mismatch. Each sees its own last five plays. The leading share counts how many agents last chose the most popular letter, divided by the whole population.",
+    interaction:
+      "The white frames mark the pair making its choices. Switch from name to family to see which agents share a model family, or slow the replay to follow one block from meeting to meeting.",
+  },
   "gray-scott": {
     history:
       "Alan Turing argued in 1952 that two chemicals diffusing at different rates could break their own symmetry and paint an embryo's stripes and spots, which was a startling claim: structure with no blueprint. Peter Gray and Stephen Scott studied such an autocatalytic reaction in the early 1980s, and John Pearson's 1993 map of its parameter space showed a single pair of equations producing spots, stripes, worms and self-replicating blobs depending only on two dials.",
