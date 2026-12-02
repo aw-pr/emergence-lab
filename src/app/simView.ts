@@ -106,7 +106,7 @@ const VIEW_PARAM_KEYS: Readonly<Record<string, readonly string[]>> = {
 import type { ParamDescriptor, SimKernel, SimParams } from "./types.ts";
 import { createMetricsChart } from "./metricsChart.ts";
 import { sampledMetricSchema } from "./metricsHistory.ts";
-import { presetsFor } from "./presets.ts";
+import { presetsFor, type ParamPreset } from "./presets.ts";
 import {
   channelMappingFor,
   defaultColourOptionsFor,
@@ -228,10 +228,14 @@ export async function renderSimView(
   }
 
   let loadedPreset: Awaited<ReturnType<typeof resolveSavedPreset>>;
+  let builtInPreset: ParamPreset | undefined;
   if (options.presetId !== undefined) {
     try {
       loadedPreset = await resolveSavedPreset(options.presetId);
-      if (!loadedPreset || loadedPreset.snapshot.slug !== slug || loadedPreset.snapshot.variant !== variant) {
+      if (!loadedPreset && variant === undefined) {
+        builtInPreset = presetsFor(slug).find((preset) => preset.id === options.presetId);
+      }
+      if (!builtInPreset && (!loadedPreset || loadedPreset.snapshot.slug !== slug || loadedPreset.snapshot.variant !== variant)) {
         throw new Error("This preset is missing or does not match this route. Choose another preset or save a new configuration.");
       }
     } catch (error) {
@@ -255,7 +259,6 @@ export async function renderSimView(
     }
   }
   if (options.signal?.aborted) return { dispose() {} };
-  const snapshot = loadedPreset?.snapshot;
 
   // A variant selects a named configuration within the same kernel (e.g. which
   // strange attractor). Falls back to the base entry when absent or unknown.
@@ -453,8 +456,24 @@ export async function renderSimView(
   if (options.signal?.aborted) { immersiveAbort.abort(); kernel.destroy(); return { dispose() {} }; }
 
   const tier = detectDeviceTier();
+  const schemaDefaults = defaultParamsFromSchema(kernel.paramSchema);
+  const qualityProfile = qualityProfileFor(slug, renderMode, tier);
+  const factoryColourOptions = defaultColourOptionsFor(slug, kernel.channelCount);
+  const factoryDisplayOptions = defaultDisplayOptionsFor(slug);
+  const speedProfile = speedProfileFor(slug);
+  const autoCycleSupported =
+    typeof (kernel as { isComplete?: unknown }).isComplete === "function";
+  const snapshot: PresetSnapshot | undefined = builtInPreset ? {
+    slug,
+    params: { ...schemaDefaults, ...builtInPreset.params },
+    colourOptions: factoryColourOptions,
+    displayOptions: factoryDisplayOptions,
+    resolution: qualityProfile.defaultPreset,
+    stepsPerFrame: speedProfile.initial,
+    autoCycle: autoCycleSupported,
+  } : loadedPreset?.snapshot;
   const factoryParams: SimParams = {
-    ...defaultParamsFromSchema(kernel.paramSchema),
+    ...schemaDefaults,
     ...defaultParamOverridesFor(slug),
     ...tierParamOverridesFor(slug, tier),
     ...(variantDef?.params ?? {}),
@@ -486,10 +505,6 @@ export async function renderSimView(
   ) {
     params.modelSource = LIVE_MODEL_SOURCE;
   }
-  const factoryColourOptions: ColourMapOptions = defaultColourOptionsFor(
-    slug,
-    kernel.channelCount,
-  );
   // Presets saved before the avalanche glow existed carry no field for it.
   let colourOptions: ColourMapOptions = snapshot ? {
     ...snapshot.colourOptions,
@@ -501,23 +516,18 @@ export async function renderSimView(
   const escapeFractal = slug === "mandelbrot" || slug === "julia-set" || slug === "burning-ship";
   const storedShading = escapeFractal && !snapshot ? loadRenderOptions(slug)?.fractalShading : undefined;
   const fractalShading = escapeFractal ? storedShading ?? DEFAULT_FRACTAL_SHADING : undefined;
-  const factoryDisplayOptions: DisplayOptions = defaultDisplayOptionsFor(slug);
   let displayOptions: DisplayOptions = snapshot ? { ...snapshot.displayOptions } : restoreDisplayOptions(
     slug,
     factoryDisplayOptions,
   );
-  const speedProfile = speedProfileFor(slug);
   let stepsPerFrame = snapshot?.stepsPerFrame ?? speedProfile.initial;
   const fractal = isFractalSlug(slug);
-  const qualityProfile = qualityProfileFor(slug, renderMode, tier);
   let defaultResolution = qualityProfile.defaultPreset;
-  const chosenResolution = snapshot?.resolution ?? loadResolution(slug);
+  const chosenResolution = builtInPreset ? undefined : snapshot?.resolution ?? loadResolution(slug);
   let resolution = snapshot?.resolution ?? resolveResolution(slug, defaultResolution);
 
   // Sims whose kernel reports run completion (currently DLA) can auto-cycle
   // into a fresh randomised run when they finish. On by default when supported.
-  const autoCycleSupported =
-    typeof (kernel as { isComplete?: unknown }).isComplete === "function";
   const defaultAutoCycle = true;
   const initialAutoCycle = snapshot ? snapshot.autoCycle : autoCycleSupported
     ? resolveAutoCycle(slug, defaultAutoCycle)
@@ -845,6 +855,7 @@ export async function renderSimView(
     void refreshList().catch(showError);
 
     if (loadedPreset) showStatus(`${loadedPreset.source === "trial" ? "Trial" : "Personal preset"}: ${loadedPreset.name}. Changes stay in this session until you save${loadedPreset.source === "personal" ? " or update" : " a copy"}.`);
+    else if (builtInPreset) showStatus(`Built-in preset: ${builtInPreset.label}. Changes stay in this session until you save a copy.`);
     const save = presetButton("Save preset", () => {
       const current = capture();
       error.hidden = true;
