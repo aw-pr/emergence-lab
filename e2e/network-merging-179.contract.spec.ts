@@ -5,17 +5,27 @@ import { pathToFileURL } from "node:url";
 import { decodePng, type DecodedImage } from "./harness/frame.ts";
 
 // AUTOMETTA-CONTRACT-BEGIN card=docs/stages/179-network-merging.md
+// Re-pinned on 2026-12-05 for docs/stages/203-picture-exhibits-butterfly.md, with
+// the operator's approval of that day: 64 cell pictures on the 48 wide network,
+// parent A learning the butterfly and parent B the planarian, the look frames
+// under card 203's folder. A training step fits and redraws one quarter of a
+// picture (card 202), so while the parents train the ends of the slider are
+// exact for the networks (k2) and exact for the pictures once training has
+// finished (k4); the bounds of k3 are the ones card 202's oracle measured.
 const contract = process.env.MERGING_EXHIBIT === "179" ? test : test.skip;
 const SLUG = "network-merging";
 const KERNEL = resolve(process.env.MERGING_179_KERNEL ?? ".test-build/sims/network-merging/kernel.js");
-const LOOK = resolve("state/uat/179-network-merging/look");
+const LOOK = resolve("state/uat/203-picture-exhibits-butterfly/look/merging");
 const SCHEMA = [["mode", "enum", "siblings"], ["blend", "number", 0.5], ["autoSweep", "boolean", true], ["sweepSteps", "number", 480], ["stepsPerFrame", "number", 1]];
-const GRIDS = [[128, 56], [56, 128], [162, 161], [320, 200], [200, 320], [486, 304], [390, 844]];
-const SMALL = [[64, 64], [127, 90], [90, 127]];
-const SIBLING_FADE_AT_MOST = 0.018;
-const STRANGER_FADE_AT_LEAST = 0.02;
+const GRIDS = [[200, 80], [80, 200], [258, 257], [320, 200], [200, 320], [486, 304], [390, 844]];
+const SMALL = [[64, 64], [199, 120], [120, 199]];
+const SIBLING_FADE_AT_MOST = 0.022;
+const STRANGER_FADE_AT_LEAST = 0.027;
 const LEARNT = 0.01;
 const PATIENCE = 150_000;
+const SIDE = 64;
+const VALUES = SIDE * SIDE * 3;
+const PARAMETERS = 4851;
 
 type Name = "a" | "blend" | "b";
 type Arr = Float32Array;
@@ -23,9 +33,10 @@ interface Rect { x: number; y: number; width: number; height: number; scale: num
 interface Geometry { grid: { w: number; h: number }; box: Omit<Rect, "scale">; renderer: string; layout: Record<Name, Rect> }
 
 function artwork(id: string): Arr {
-  const image = decodePng(readFileSync(resolve(`art/targets/${id}-40.png`)));
-  const rgb = new Float32Array(4800);
-  for (let p = 0; p < 1600; p += 1) for (let c = 0; c < 3; c += 1) rgb[p * 3 + c] = (image.rgba[p * 4 + c] / 255) * (image.rgba[p * 4 + 3] / 255);
+  const image = decodePng(readFileSync(resolve(`art/targets/${id}-${SIDE}.png`)));
+  expect([image.width, image.height], `${id} artwork size`).toEqual([SIDE, SIDE]);
+  const rgb = new Float32Array(VALUES);
+  for (let p = 0; p < SIDE * SIDE; p += 1) for (let c = 0; c < 3; c += 1) rgb[p * 3 + c] = (image.rgba[p * 4 + c] / 255) * (image.rgba[p * 4 + 3] / 255);
   return rgb;
 }
 const mse = (a: Arr, b: Arr) => a.reduce((sum, v, i) => sum + (v - b[i]) ** 2, 0) / a.length;
@@ -45,7 +56,7 @@ function metrics(kernel: { readMetrics(out: Arr): void }) {
   return { lossA: out[0], lossB: out[1] };
 }
 const inside = (r: Rect | null, w: number, h: number) =>
-  !!r && Number.isInteger(r.scale) && r.scale >= 1 && r.width === 40 * r.scale && r.height === r.width && r.x >= 0 && r.y >= 0 && r.x + r.width <= w && r.y + r.height <= h;
+  !!r && Number.isInteger(r.scale) && r.scale >= 1 && r.width === SIDE * r.scale && r.height === r.width && r.x >= 0 && r.y >= 0 && r.x + r.width <= w && r.y + r.height <= h;
 const runs = new Map<string, any>();
 async function trained(mode: string, seed: number) {
   if (!runs.has(mode + seed)) {
@@ -70,14 +81,14 @@ contract("179 k1: kernel surface, schema, metrics and layout", async () => {
   expect(kernel.metricSchema.map((m: any) => m.key)).toEqual(["lossA", "lossB"]);
   expect(kernel.metricSchema[0].featured).toBe(true);
   const { networks: n, pictures: p } = kernel;
-  expect([n.a, n.b, n.blend, p.a, p.blend, p.b].map((x) => x instanceof Float32Array && x.length)).toEqual([2211, 2211, 2211, 4800, 4800, 4800]);
+  expect([n.a, n.b, n.blend, p.a, p.blend, p.b].map((x) => x instanceof Float32Array && x.length)).toEqual([PARAMETERS, PARAMETERS, PARAMETERS, VALUES, VALUES, VALUES]);
   const state = kernel.readState();
   calls(kernel, 1);
   expect(kernel.readState(), "stable buffer").toBe(state);
   for (const [w, h] of GRIDS) {
     const k = await make({ seed: 1 }, w, h);
     const rects: Rect[] = ["a", "blend", "b"].map((name) => k.layout[name]);
-    const floor = Math.max(1, Math.min(Math.floor((Math.max(w, h) - 16) / 120), Math.floor((Math.min(w, h) - 16) / 40)));
+    const floor = Math.max(1, Math.min(Math.floor((Math.max(w, h) - 16) / (3 * SIDE)), Math.floor((Math.min(w, h) - 16) / SIDE)));
     expect(k.readState().length).toBe(w * h * 3);
     rects.forEach((r, i) => {
       expect(inside(r, w, h) && r.scale === rects[0].scale && r.scale >= floor, `${w}x${h}: equal scale >= ${floor}, inside`).toBe(true);
@@ -93,7 +104,7 @@ contract("179 k1: kernel surface, schema, metrics and layout", async () => {
   }
 });
 
-contract("179 k2: exact ends, linear between, live changes keep parents, fork at 300", async () => {
+contract("179 k2: while training the ends are the parents' networks, linear between, live changes keep parents, fork at 300", async () => {
   for (const mode of ["siblings", "strangers"]) {
     const params = { seed: 21, mode, autoSweep: false, stepsPerFrame: 4 };
     const kernel = await make({ ...params, blend: 0 });
@@ -105,8 +116,9 @@ contract("179 k2: exact ends, linear between, live changes keep parents, fork at
         expect(diff(kernel.networks.a, a), `${mode}: a live change keeps A`).toBe(-1);
         calls(kernel, 1);
         const { networks: net, pictures: pic } = kernel;
-        if (blend === 0) expect([diff(net.blend, net.a), diff(pic.blend, pic.a), kernel.alpha], `${mode}: blend 0 is A`).toEqual([-1, -1, 0]);
-        if (blend === 1) expect([diff(net.blend, net.b), diff(pic.blend, pic.b)], `${mode}: blend 1 is B`).toEqual([-1, -1]);
+        expect(pic.blend.every(Number.isFinite), `${mode}: the blend picture is finite`).toBe(true);
+        if (blend === 0) expect([diff(net.blend, net.a), kernel.alpha], `${mode}: blend 0 is A's network`).toEqual([-1, 0]);
+        if (blend === 1) expect([diff(net.blend, net.b), kernel.alpha], `${mode}: blend 1 is B's network`).toEqual([-1, 1]);
         if (blend === 0.3) {
           const off = net.blend.findIndex((v: number, i: number) => ![v, net.a[i], net.b[i]].every(Number.isFinite)
             || !(Math.abs(v - (0.7 * net.a[i] + 0.3 * net.b[i])) <= 1e-6 * (1 + Math.abs(net.a[i]) + Math.abs(net.b[i]))));
@@ -126,21 +138,21 @@ contract("179 k2: exact ends, linear between, live changes keep parents, fork at
 });
 
 contract("179 k3: training finishes and holds; siblings cross-fade, strangers break", async () => {
+  const butterfly = artwork("butterfly");
   const planarian = artwork("planarian");
-  const awMark = artwork("aw-mark");
   for (const seed of [1, 2]) {
     const fade: Record<string, number> = {};
     for (const mode of ["siblings", "strangers"]) {
       const kernel = await trained(mode, seed);
       expect(kernel.trainingSteps, `${mode}: stops at 900`).toBe(900);
-      expect(Math.max(mse(kernel.pictures.a, planarian), mse(kernel.pictures.b, awMark)), `${mode}: parents learnt`).toBeLessThanOrEqual(0.004);
+      expect(Math.max(mse(kernel.pictures.a, butterfly), mse(kernel.pictures.b, planarian)), `${mode}: parents learnt`).toBeLessThanOrEqual(0.004);
       const parents = () => Float32Array.from([...kernel.networks.a, ...kernel.networks.b]);
       const held = parents();
       calls(kernel, 3);
       expect(diff(parents(), held), `${mode}: A and B hold after training`).toBe(-1);
       const m = metrics(kernel);
-      expect(Math.abs(m.lossA - mse(kernel.pictures.blend, planarian)), "lossA").toBeLessThanOrEqual(1e-5);
-      expect(Math.abs(m.lossB - mse(kernel.pictures.blend, awMark)), "lossB").toBeLessThanOrEqual(1e-5);
+      expect(Math.abs(m.lossA - mse(kernel.pictures.blend, butterfly)), "lossA").toBeLessThanOrEqual(1e-5);
+      expect(Math.abs(m.lossB - mse(kernel.pictures.blend, planarian)), "lossB").toBeLessThanOrEqual(1e-5);
       expect(kernel.alpha).toBe(0.5);
       fade[mode] = mse(kernel.pictures.blend, kernel.pictures.a.map((v: number, i: number) => 0.5 * v + 0.5 * kernel.pictures.b[i]));
     }
@@ -149,7 +161,7 @@ contract("179 k3: training finishes and holds; siblings cross-fade, strangers br
   }
 });
 
-contract("179 k4: triangle-wave sweep, determinism, resets", async () => {
+contract("179 k4: triangle-wave sweep, determinism, resets, and once trained the ends show the parents exactly", async () => {
   const kernel = await make({ seed: 3, sweepSteps: 120 });
   const twin = await make({ seed: 3, sweepSteps: 120 });
   expect(kernel.alpha).toBe(0);
@@ -177,7 +189,11 @@ contract("179 k4: triangle-wave sweep, determinism, resets", async () => {
   const ends = [];
   for (const blend of [0, 1]) {
     done.init(320, 200, { seed: 2, mode: "siblings", autoSweep: false, blend, stepsPerFrame: 4 });
-    calls(done, 1);
+    const parent = blend === 0 ? "a" : "b";
+    for (const when of ["at the change", "a call later"]) {
+      expect([diff(done.networks.blend, done.networks[parent]), diff(done.pictures.blend, done.pictures[parent])], `trained, blend ${blend} is parent ${parent} ${when}`).toEqual([-1, -1]);
+      if (when === "at the change") calls(done, 1);
+    }
     ends.push(metrics(done));
   }
   expect(ends[0].lossA < ends[1].lossA && ends[1].lossB < ends[0].lossB, "losses rise away from each end").toBe(true);
@@ -209,10 +225,10 @@ function panel(image: DecodedImage, g: Geometry, name: Name): Arr {
   const s = Math.min(g.box.width / g.grid.w, g.box.height / g.grid.h);
   const ox = g.box.x + (g.box.width - g.grid.w * s) / 2 + p.x * s;
   const oy = g.box.y + (g.box.height - g.grid.h * s) / 2 + (g.renderer === "webgl2" ? g.grid.h - p.y - p.height : p.y) * s;
-  const out = new Float32Array(4800);
-  for (let k = 0; k < 4800; k += 1) {
+  const out = new Float32Array(VALUES);
+  for (let k = 0; k < VALUES; k += 1) {
     const pixel = Math.floor(k / 3);
-    const o = (Math.floor(oy + (Math.floor(pixel / 40) + 0.5) * p.scale * s) * image.width + Math.floor(ox + ((pixel % 40) + 0.5) * p.scale * s)) * 4;
+    const o = (Math.floor(oy + (Math.floor(pixel / SIDE) + 0.5) * p.scale * s) * image.width + Math.floor(ox + ((pixel % SIDE) + 0.5) * p.scale * s)) * 4;
     out[k] = image.rgba[o + (k % 3)] / 255;
   }
   return out;
@@ -258,17 +274,22 @@ contract("179 e2: opens live, learns upright, sweeps, the slider keeps the paren
   await shot(page, "01-opening");
   await canvasOnly(page);
   const opening = panel(await shot(page), g, "blend");
-  expect(opening.filter((v) => v > 0.15).length / 4800, "the blend draws from the start").toBeGreaterThan(0.02);
-  const [planarian, awMark] = [artwork("planarian"), artwork("aw-mark")];
+  expect(opening.filter((v) => v > 0.15).length / VALUES, "the blend draws from the start").toBeGreaterThan(0.02);
+  const [butterfly, planarian] = [artwork("butterfly"), artwork("planarian")];
   await expect.poll(async () => {
     const image = await shot(page);
-    return Math.max(mse(panel(image, g, "a"), planarian), mse(panel(image, g, "b"), awMark));
+    return Math.max(mse(panel(image, g, "a"), butterfly), mse(panel(image, g, "b"), planarian));
   }, { timeout: PATIENCE, intervals: [1000], message: "both parents learn" }).toBeLessThanOrEqual(LEARNT);
   const learnt = await shot(page, "02-parents-learnt");
   const a = panel(learnt, g, "a");
-  const flipped = new Float32Array(4800);
-  for (let j = 0; j < 40; j += 1) flipped.set(planarian.subarray((39 - j) * 120, (40 - j) * 120), j * 120);
-  expect(mse(a, flipped), "A is upright").toBeGreaterThan(3 * mse(a, planarian));
+  const b = panel(learnt, g, "b");
+  const flip = (art: Arr) => {
+    const out = new Float32Array(VALUES);
+    for (let j = 0; j < SIDE; j += 1) out.set(art.subarray((SIDE - 1 - j) * SIDE * 3, (SIDE - j) * SIDE * 3), j * SIDE * 3);
+    return out;
+  };
+  expect(mse(a, flip(butterfly)), "A is upright").toBeGreaterThan(3 * mse(a, butterfly));
+  expect(mse(b, flip(planarian)), "B is upright").toBeGreaterThan(3 * mse(b, planarian));
   await expect.poll(async () => mse(panel(await shot(page), g, "blend"), panel(learnt, g, "blend")), { timeout: PATIENCE, intervals: [500] }).toBeGreaterThanOrEqual(0.005);
   await shot(page, "03-sweep");
   await setParam(page, "autoSweep", false);
@@ -277,7 +298,7 @@ contract("179 e2: opens live, learns upright, sweeps, the slider keeps the paren
     await page.waitForTimeout(1500);
     const image = await shot(page, `04-siblings-blend-${value}`);
     if (value !== "0.5") expect(mse(panel(image, g, "blend"), panel(image, g, parent)), `blend ${value} shows parent ${parent}`).toBeLessThanOrEqual(0.002);
-    expect(mse(panel(image, g, "a"), planarian), "A stays learnt").toBeLessThanOrEqual(LEARNT);
+    expect(mse(panel(image, g, "a"), butterfly), "A stays learnt").toBeLessThanOrEqual(LEARNT);
   }
 });
 // AUTOMETTA-CONTRACT-END

@@ -6,15 +6,22 @@ import { decodePng, type DecodedImage } from "./harness/frame.ts";
 const ROOT = process.cwd();
 
 // AUTOMETTA-CONTRACT-BEGIN card=docs/stages/177-weights-as-tissue-exhibit.md
+// Re-pinned on 2026-12-05 for docs/stages/203-picture-exhibits-butterfly.md, with
+// the operator's approval of that day: 64 cell pictures, the butterfly as the
+// opening picture, and the look frames under card 203's folder. The five cases
+// and their bounds are the ones card 177 landed with.
 const contract = process.env.TISSUE_EXHIBIT === "177" ? test : test.skip;
 const SLUG = "weights-as-tissue";
-const LOOK = resolve(ROOT, "state/uat/177-weights-as-tissue-exhibit/look");
+const LOOK = resolve(ROOT, "state/uat/203-picture-exhibits-butterfly/look/tissue");
 // Screen picture error (mean squared, RGB in [0, 1]) against the artwork,
-// premultiplied over black. Kernel loss is about 0.003 at 150 training steps
-// and 0.001 at 300; drawing black everywhere scores 0.094.
+// premultiplied over black. On the butterfly the kernel's loss is about 0.006
+// at 150 training steps and 0.004 at 300; drawing black everywhere scores 0.130
+// (0.096 on the planarian, 0.118 on the AW mark), and the butterfly read upside
+// down scores 0.087.
 const LEARNT = 0.01;
 const BROKEN = 0.03;
 const PATIENCE = 150_000;
+const SIDE = 64;
 
 interface Rect { x: number; y: number; width: number; height: number }
 interface WeightPanel extends Rect { layer: number; rows: number; cols: number; cellWidth: number; cellHeight: number }
@@ -27,9 +34,10 @@ interface Geometry {
 }
 
 function artwork(id: string): Float32Array {
-  const image = decodePng(readFileSync(resolve(ROOT, `art/targets/${id}-40.png`)));
-  const rgb = new Float32Array(4800);
-  for (let p = 0; p < 1600; p += 1) {
+  const image = decodePng(readFileSync(resolve(ROOT, `art/targets/${id}-${SIDE}.png`)));
+  expect([image.width, image.height], `${id} artwork size`).toEqual([SIDE, SIDE]);
+  const rgb = new Float32Array(SIDE * SIDE * 3);
+  for (let p = 0; p < SIDE * SIDE; p += 1) {
     const alpha = image.rgba[p * 4 + 3] / 255;
     for (let c = 0; c < 3; c += 1) rgb[p * 3 + c] = (image.rgba[p * 4 + c] / 255) * alpha;
   }
@@ -106,14 +114,14 @@ function pictureErrors(image: DecodedImage, g: Geometry, target: Float32Array) {
   const [x0, yA] = toScreen(g, p.x, p.y);
   const [x1, yB] = toScreen(g, p.x + p.width, p.y + p.height);
   const top = Math.min(yA, yB);
-  const block = (x1 - x0) / 40;
+  const block = (x1 - x0) / SIDE;
   const errors = { upright: 0, flipped: 0 };
-  for (let j = 0; j < 40; j += 1) {
-    for (let i = 0; i < 40; i += 1) {
+  for (let j = 0; j < SIDE; j += 1) {
+    for (let i = 0; i < SIDE; i += 1) {
       const seen = pixel(image, x0 + (i + 0.5) * block, top + (j + 0.5) * block);
       for (let c = 0; c < 3; c += 1) {
-        errors.upright += (seen[c] - target[(j * 40 + i) * 3 + c]) ** 2 / 4800;
-        errors.flipped += (seen[c] - target[((39 - j) * 40 + i) * 3 + c]) ** 2 / 4800;
+        errors.upright += (seen[c] - target[(j * SIDE + i) * 3 + c]) ** 2 / target.length;
+        errors.flipped += (seen[c] - target[((SIDE - 1 - j) * SIDE + i) * 3 + c]) ** 2 / target.length;
       }
     }
   }
@@ -173,9 +181,12 @@ contract("177 c1: registered, presented and listed", async ({ page }) => {
   }, SLUG);
   expect(app.entry).toEqual(["Weights as Tissue", "Neural Networks"]);
   for (const part of ["history", "maths", "interaction"]) expect(typeof app.about?.[part], `About ${part}`).toBe("string");
-  expect(Object.keys(app.presets)).toEqual(expect.arrayContaining(["planarian", "aw-mark", "heavy-damage"]));
+  expect(Object.keys(app.presets)).toEqual(expect.arrayContaining(["butterfly", "planarian", "aw-mark", "heavy-damage"]));
+  expect(app.presets.butterfly.target ?? "butterfly", "the butterfly preset is the opening picture").toBe("butterfly");
+  expect(app.presets.planarian.target).toBe("planarian");
   expect(app.presets["aw-mark"].target).toBe("aw-mark");
   expect(app.presets["heavy-damage"].openingLesion).toBe(0.6);
+  expect(app.presets["heavy-damage"].target ?? "butterfly", "heavy damage strikes the opening picture").toBe("butterfly");
   expect(app.colour).toEqual(["rgb", 1, 1]);
   expect(app.mode, "crisp blocks").toBe("grid");
   expect(readFileSync(resolve(ROOT, "e2e/smoke.spec.ts"), "utf8")).toContain(`"${SLUG}",`);
@@ -193,7 +204,7 @@ contract("177 c1: registered, presented and listed", async ({ page }) => {
   expect(lit.size, "the thumbnail is a picture, not a flat field").toBeGreaterThanOrEqual(40);
 });
 
-contract("177 c2: the sim opens on WebGL2, learns the planarian upright, and the weights read", async ({ page }) => {
+contract("177 c2: the sim opens on WebGL2, learns the butterfly upright, and the weights read", async ({ page }) => {
   await open(page, false);
   const g = await geometry(page);
   expect(g.renderer).toBe("webgl2");
@@ -201,7 +212,7 @@ contract("177 c2: the sim opens on WebGL2, learns the planarian upright, and the
   await page.waitForTimeout(1500);
   await shot(page, "01-opening");
   await canvasOnly(page);
-  const target = artwork("planarian");
+  const target = artwork("butterfly");
   await waitForPicture(page, g, target, LEARNT, "the picture is learnt");
   const learnt = await shot(page, "02-learnt");
   const errors = pictureErrors(learnt, g, target);
@@ -215,7 +226,7 @@ contract("177 c2: the sim opens on WebGL2, learns the planarian upright, and the
 
 contract("177 c3: a brush drag over the weights breaks the picture, and training heals it", async ({ page }) => {
   await open(page);
-  const target = artwork("planarian");
+  const target = artwork("butterfly");
   const g = await geometry(page);
   await waitForPicture(page, g, target, LEARNT, "learnt before the brush");
   await press(page, "Pause");
@@ -242,7 +253,7 @@ contract("177 c3: a brush drag over the weights breaks the picture, and training
 
 contract("177 c4: switching training off keeps the learnt picture; the AW mark draws upright", async ({ page }) => {
   await open(page);
-  const target = artwork("planarian");
+  const target = artwork("butterfly");
   const g = await geometry(page);
   await waitForPicture(page, g, target, LEARNT, "learnt before the switch");
   await setParam(page, "keepTraining", false);
@@ -261,7 +272,7 @@ contract("177 c4: switching training off keeps the learnt picture; the AW mark d
   expect(errors.flipped, "the AW mark is upright").toBeGreaterThan(3 * errors.upright);
 });
 
-contract("177 c5: a portrait phone fits every panel and draws the planarian upright", async ({ browser, baseURL }) => {
+contract("177 c5: a portrait phone fits every panel and draws the butterfly upright", async ({ browser, baseURL }) => {
   const context = await browser.newContext({
     baseURL, viewport: { width: 390, height: 844 }, screen: { width: 790, height: 1244 },
     hasTouch: true, isMobile: true, deviceScaleFactor: 1,
@@ -280,8 +291,8 @@ contract("177 c5: a portrait phone fits every panel and draws the planarian upri
       expect(centreY(g.picture), "the picture sits above the weights").toBeLessThan(centreY(r));
     }
   });
-  const target = artwork("planarian");
-  await waitForPicture(page, g, target, LEARNT, "the planarian is learnt in portrait");
+  const target = artwork("butterfly");
+  await waitForPicture(page, g, target, LEARNT, "the butterfly is learnt in portrait");
   const errors = pictureErrors(await shot(page, "06-portrait"), g, target);
   expect(errors.flipped).toBeGreaterThan(3 * errors.upright);
   await context.close();
