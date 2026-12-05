@@ -7,6 +7,8 @@ const { resolve } = require("node:path");
 const ROOT = resolve(__dirname, "../../..");
 
 // AUTOMETTA-CONTRACT-BEGIN card=docs/stages/173-weights-as-tissue-kernel.md
+// Re-pinned on 2026-12-05 for docs/stages/202-picture-networks-64.md: 64 cell
+// pictures, a 48 wide network and training on one quarter of the picture a step.
 const skip = process.env.TISSUE_173 !== "1" && "set TISSUE_173=1";
 const KERNEL_PATH = process.env.TISSUE_173_KERNEL
   ? resolve(process.env.TISSUE_173_KERNEL)
@@ -19,18 +21,28 @@ const targetsModule = skip ? {} : require(TARGETS_PATH);
 const { WeightsAsTissueKernel } = kernelModule;
 
 const PNG_SHA256 = {
-  planarian: "be2f9f976069293f1c9f3914725e320df9e2deca4aa7d8acf6ee00971d0e9284",
-  "aw-mark": "37a4e6077f04904d95e8b804008fbc15683d2d048b570508a483715de7edc45e",
+  butterfly: "108e2e3ab1e5baebad423920e16f014df6e3961517f602d4c4a545dca2eb57db",
+  planarian: "9feebbf129597094c0085be87dbb621d844f8c5a8cde5af782c3eed0334e42b9",
+  "aw-mark": "d93f642b6dda3a43237be0bee693248c6cdbbefbe2a876adaf32ac0ed0251eed",
 };
+const TARGETS = ["butterfly", "planarian", "aw-mark"];
+const SIDE = 64;
+const PIXELS = SIDE * SIDE;
+const VALUES = PIXELS * 3;
+const PARAMETERS = 4851;
 const SCHEMA = [
-  ["target", "enum", "planarian"],
+  ["target", "enum", "butterfly"],
   ["learningRate", "number", 0.005, 0.0005, 0.02, 0.0005],
   ["stepsPerFrame", "number", 1, 1, 8, 1],
   ["damageMode", "enum", "zero"],
   ["keepTraining", "boolean", true],
   ["openingLesion", "number", 0, 0, 0.9, 0.05],
 ];
-const GRIDS = [[128, 96], [96, 128], [320, 200], [200, 320], [486, 304], [390, 844]];
+const GRIDS = [[160, 128], [128, 160], [320, 200], [200, 320], [486, 304], [390, 844]];
+// The grids the page gives a desktop and a portrait phone, with the smallest
+// picture scale and weight block each must keep.
+const SCREEN_FLOORS = { "486x304": [4, 2], "390x844": [6, 4] };
+const BELOW_MINIMUM = [[64, 64], [128, 96], [96, 128]];
 
 function firstDifference(a, b) {
   assert.equal(a.length, b.length, "same length");
@@ -62,11 +74,12 @@ function metrics(kernel) {
 }
 function decodedTarget(id) {
   const { decodePng } = require(resolve(ROOT, "e2e/harness/frame.ts"));
-  const bytes = readFileSync(resolve(ROOT, `art/targets/${id}-40.png`));
+  const bytes = readFileSync(resolve(ROOT, `art/targets/${id}-${SIDE}.png`));
   assert.equal(createHash("sha256").update(bytes).digest("hex"), PNG_SHA256[id], `${id}: artwork unchanged`);
   const image = decodePng(bytes);
-  const rgb = new Float32Array(1600 * 3);
-  for (let p = 0; p < 1600; p += 1) {
+  assert.deepEqual([image.width, image.height], [SIDE, SIDE], `${id}: ${SIDE} by ${SIDE}`);
+  const rgb = new Float32Array(VALUES);
+  for (let p = 0; p < PIXELS; p += 1) {
     const alpha = image.rgba[p * 4 + 3] / 255;
     for (let c = 0; c < 3; c += 1) rgb[p * 3 + c] = (image.rgba[p * 4 + c] / 255) * alpha;
   }
@@ -78,17 +91,17 @@ function pictureError(kernel, gridWidth, target) {
   let best = Infinity;
   for (const flipped of [false, true]) {
     let sum = 0;
-    for (let j = 0; j < 40; j += 1) {
-      for (let i = 0; i < 40; i += 1) {
-        const row = picture.y + (flipped ? 39 - j : j) * picture.scale + Math.floor(picture.scale / 2);
+    for (let j = 0; j < SIDE; j += 1) {
+      for (let i = 0; i < SIDE; i += 1) {
+        const row = picture.y + (flipped ? SIDE - 1 - j : j) * picture.scale + Math.floor(picture.scale / 2);
         const col = picture.x + i * picture.scale + Math.floor(picture.scale / 2);
         for (let c = 0; c < 3; c += 1) {
-          const d = state[(row * gridWidth + col) * 3 + c] - target[(j * 40 + i) * 3 + c];
+          const d = state[(row * gridWidth + col) * 3 + c] - target[(j * SIDE + i) * 3 + c];
           sum += d * d;
         }
       }
     }
-    best = Math.min(best, sum / 4800);
+    best = Math.min(best, sum / VALUES);
   }
   return best;
 }
@@ -109,19 +122,19 @@ test("173 c1: surface, channels, schema and metric hook", { skip }, () => {
   assert.deepEqual([...kernel.channelLabels], ["Red", "Green", "Blue"]);
   assert.deepEqual(kernel.channelRanges.map((r) => [...r]), [[0, 1], [0, 1], [0, 1]]);
   assert.deepEqual(kernel.paramSchema.map((p) => (p.type === "number" ? [p.key, p.type, p.default, p.min, p.max, p.step] : [p.key, p.type, p.default])), SCHEMA);
-  assert.deepEqual([...kernel.paramSchema.find((p) => p.key === "target").options], ["planarian", "aw-mark"]);
+  assert.deepEqual([...kernel.paramSchema.find((p) => p.key === "target").options], TARGETS);
   assert.deepEqual([...kernel.paramSchema.find((p) => p.key === "damageMode").options], ["zero", "noise"]);
   assert.ok(!kernel.paramSchema.some((p) => p.key === "seed"), "seed belongs to the renderer");
   assert.deepEqual(kernel.paramSchema.filter((p) => p.live === true).map((p) => p.key), ["learningRate", "stepsPerFrame", "damageMode", "keepTraining"], "live: true marks the live parameters");
   assert.deepEqual(kernel.metricSchema.map((m) => m.key), ["loss", "healing"]);
   assert.equal(kernel.metricSchema[0].featured, true);
   assert.deepEqual([...kernel.metricSchema[1].range], [0, 1]);
-  assert.ok(kernel.params instanceof Float32Array && kernel.params.length === 2211, "2211 parameters");
+  assert.ok(kernel.params instanceof Float32Array && kernel.params.length === PARAMETERS, `${PARAMETERS} parameters`);
   assert.ok(kernel.readState() === kernel.readState(), "readState returns one stable buffer");
   assert.equal(kernel.trainingSteps, 0);
-  assert.deepEqual([...targetsModule.TARGET_IDS], ["planarian", "aw-mark"]);
+  assert.deepEqual([...targetsModule.TARGET_IDS], TARGETS);
   const ends = kernel.layout.weights.map((p) => [p.offset, p.offset + p.rows * p.cols]).sort((x, y) => x[0] - y[0]);
-  ends.forEach(([start, end], i) => assert.ok(end <= 2211 && (i === 0 || start >= ends[i - 1][1]), "matrices do not overlap"));
+  ends.forEach(([start, end], i) => assert.ok(end <= PARAMETERS && (i === 0 || start >= ends[i - 1][1]), "matrices do not overlap"));
   assert.equal(typeof kernel.applyImpulse, "function");
   assert.equal(kernelModule.selfTest(), true);
   assert.equal(kernelModule.default, undefined, "no default export");
@@ -130,13 +143,13 @@ test("173 c1: surface, channels, schema and metric hook", { skip }, () => {
 });
 
 test("173 c2: targets are the artwork, premultiplied", { skip }, () => {
-  assert.equal(targetsModule.TARGET_SIZE, 40);
-  for (const id of ["planarian", "aw-mark"]) {
+  assert.equal(targetsModule.TARGET_SIZE, SIDE);
+  for (const id of TARGETS) {
     const expected = decodedTarget(id);
     const actual = targetsModule.targetRgb(id);
-    assert.equal(actual.length, 4800, `${id}: 40 x 40 x 3`);
+    assert.equal(actual.length, VALUES, `${id}: ${SIDE} x ${SIDE} x 3`);
     let worst = 0;
-    for (let i = 0; i < 4800; i += 1) worst = Math.max(worst, Math.abs(actual[i] - expected[i]));
+    for (let i = 0; i < VALUES; i += 1) worst = Math.max(worst, Math.abs(actual[i] - expected[i]));
     assert.ok(worst <= 1e-6, `${id}: largest difference ${worst}`);
   }
 });
@@ -148,10 +161,15 @@ test("173 c3: layout fits every grid at or above the minimum", { skip }, () => {
     const label = `${w}x${h}`;
     assert.equal(kernel.readState().length, w * h * 3, `${label}: state length`);
     assert.ok(Number.isInteger(picture.scale) && picture.scale >= 1, `${label}: picture scale`);
-    assert.equal(picture.width, 40 * picture.scale);
-    assert.equal(picture.height, 40 * picture.scale);
+    assert.equal(picture.width, SIDE * picture.scale);
+    assert.equal(picture.height, SIDE * picture.scale);
     assert.ok(picture.width >= 0.4 * Math.min(w, h), `${label}: picture size`);
-    assert.deepEqual(weights.map((p) => [p.layer, p.rows, p.cols]), [[0, 32, 32], [1, 32, 32], [2, 3, 32]]);
+    assert.deepEqual(weights.map((p) => [p.layer, p.rows, p.cols]), [[0, 48, 48], [1, 48, 48], [2, 3, 48]]);
+    const floors = SCREEN_FLOORS[label];
+    if (floors) {
+      assert.ok(picture.scale >= floors[0], `${label}: picture scale ${picture.scale}, at least ${floors[0]}`);
+      for (const p of weights) assert.ok(Math.min(p.cellWidth, p.cellHeight) >= floors[1], `${label}: weight blocks of at least ${floors[1]} cells`);
+    }
     const rects = [picture, ...weights.map((p) => ({ x: p.x, y: p.y, width: p.cols * p.cellWidth, height: p.rows * p.cellHeight }))];
     for (const p of weights) {
       assert.ok(Number.isInteger(p.cellWidth) && p.cellWidth >= 1 && Number.isInteger(p.cellHeight) && p.cellHeight >= 1, `${label}: block size`);
@@ -167,22 +185,29 @@ test("173 c3: layout fits every grid at or above the minimum", { skip }, () => {
     const state = kernel.readState();
     for (let i = 0; i < state.length; i += 1) assert.ok(state[i] >= 0 && state[i] <= 1, label);
   }
-  const tiny = make({ seed: 2 }, 64, 64);
-  steps(tiny, 2);
-  assert.equal(tiny.readState().length, 64 * 64 * 3);
+  for (const [w, h] of BELOW_MINIMUM) {
+    const small = make({ seed: 2 }, w, h);
+    steps(small, 2);
+    const state = small.readState();
+    assert.equal(state.length, w * h * 3, `${w}x${h}: state length`);
+    for (let i = 0; i < state.length; i += 1) assert.ok(state[i] >= 0 && state[i] <= 1, `${w}x${h}: values in range`);
+  }
 });
 
 test("173 c4: it learns each picture, and the panel shows it", { skip }, () => {
-  for (const id of ["planarian", "aw-mark"]) {
+  for (const id of TARGETS) {
     const target = decodedTarget(id);
     const kernel = make({ seed: 7, target: id }, 320, 200);
     steps(kernel, 1);
     assert.ok(metrics(kernel).loss >= 0.05, `${id}: untrained`);
     steps(kernel, 299);
+    const early = metrics(kernel).loss;
+    assert.ok(early <= 0.008, `${id}: loss ${early} after 300 training steps`);
+    steps(kernel, 300);
     const { loss } = metrics(kernel);
-    assert.ok(loss <= 0.004, `${id}: loss ${loss} after 300 training steps`);
+    assert.ok(loss <= 0.004, `${id}: loss ${loss} after 600 training steps`);
     const error = pictureError(kernel, 320, target);
-    assert.ok(error <= 0.006, `${id}: picture panel error ${error}`);
+    assert.ok(error <= 0.004, `${id}: picture panel error ${error}`);
   }
 });
 
@@ -213,7 +238,7 @@ test("173 c5: the brush zeroes weights, the loss jumps, training heals", { skip 
   assert.ok(metrics(kernel).healing >= 0.49, "still healing at 100");
   steps(kernel, 200);
   const healed = metrics(kernel);
-  assert.ok(healed.loss <= 0.004, `loss ${healed.loss} after 300 steps of recovery`);
+  assert.ok(healed.loss <= 0.006, `loss ${healed.loss} after 300 steps of recovery`);
   assert.equal(healed.healing, 0);
 });
 
