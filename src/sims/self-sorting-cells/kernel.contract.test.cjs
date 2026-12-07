@@ -15,6 +15,7 @@ const MIXES = ["bubble", "insertion", "selection", "bubble-insertion", "bubble-s
 const SCHEMA = [
   ["algotypes", "enum", "bubble", _, _, _, MIXES, "Cells"],
   ["values", "enum", "distinct", _, _, _, ["distinct", "repeated"], "Cells"],
+  ["cellSize", "number", 3, 1, 16, 1, _, "Cells"],
   ["frozenShare", "number", 0, 0, 0.5, 0.01, _, "Damage"],
   ["frozenKind", "enum", "movable", _, _, _, ["movable", "immovable"], "Damage"],
   ["activationsPerCell", "number", 0.25, 0.05, 4, 0.05, _, _],

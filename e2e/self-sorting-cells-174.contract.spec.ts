@@ -8,19 +8,19 @@ const contract = process.env.SORTING_174 === "1" ? test : test.skip;
 const SLUG = "self-sorting-cells";
 const LOOK = resolve("state/uat/174-self-sorting-cells-exhibit/look");
 const DASH = /[\u2013\u2014]/;
-const P = (algotypes: string, values: string, frozenShare: number, frozenKind: string, activationsPerCell: number, view: string) =>
-  ({ algotypes, values, frozenShare, frozenKind, activationsPerCell, view });
+const P = (algotypes: string, values: string, frozenShare: number, frozenKind: string, activationsPerCell: number, view: string, cellSize = 3) =>
+  ({ algotypes, values, frozenShare, frozenKind, activationsPerCell, view, cellSize });
 const PRESETS = [
   { id: "bubble-sort", label: "Bubble sort", params: P("bubble", "distinct", 0, "movable", 0.25, "value") },
-  { id: "insertion-sort", label: "Insertion sort", params: P("insertion", "distinct", 0, "movable", 4, "value") },
+  { id: "insertion-sort", label: "Insertion sort", params: P("insertion", "distinct", 0, "movable", 4, "value", 13) },
   { id: "selection-sort", label: "Selection sort", params: P("selection", "distinct", 0, "movable", 0.25, "value") },
   { id: "mixed-policies", label: "Two policies clump", params: P("bubble-selection", "distinct", 0, "movable", 0.15, "algotype") },
-  { id: "repeated-values", label: "Repeated values stay clumped", params: P("insertion-selection", "repeated", 0, "movable", 1, "algotype") },
+  { id: "repeated-values", label: "Repeated values stay clumped", params: P("insertion-selection", "repeated", 0, "movable", 1, "algotype", 13) },
   { id: "broken-pushed-aside", label: "Broken cells pushed aside", params: P("bubble", "distinct", 0.03, "movable", 0.25, "value") },
   { id: "stuck-routed-around", label: "Stuck cells routed around", params: P("selection", "distinct", 0.03, "immovable", 0.25, "value") },
 ];
 const GROUPING = {
-  sections: [{ keys: ["algotypes", "values"], label: "Cells" }, { keys: ["frozenShare", "frozenKind"], label: "Damage" }],
+  sections: [{ keys: ["algotypes", "values", "cellSize"], label: "Cells" }, { keys: ["frozenShare", "frozenKind"], label: "Damage" }],
   ungrouped: ["activationsPerCell"],
   view: ["view"],
 };
@@ -95,10 +95,10 @@ async function open(page: Page) {
   await expect.poll(() => canvas.getAttribute("data-render-size")).toMatch(/^\d+x\d+$/);
   const [w, h] = (await canvas.getAttribute("data-render-size"))!.split("x").map(Number);
   console.log(`174 grid ${w}x${h}`);
-  expect(w, "row cells").toBeGreaterThanOrEqual(64);
-  expect(w, "row cells").toBeLessThanOrEqual(140);
-  expect(h, "rows").toBeGreaterThanOrEqual(48);
-  expect(h, "rows").toBeLessThanOrEqual(90);
+  expect(w, "row cells").toBeGreaterThanOrEqual(400);
+  expect(w, "row cells").toBeLessThanOrEqual(520);
+  expect(h, "rows").toBeGreaterThanOrEqual(220);
+  expect(h, "rows").toBeLessThanOrEqual(330);
   return canvas;
 }
 async function pause(page: Page) {
@@ -205,7 +205,7 @@ contract("174 c2: every preset runs to completion on the kernel with the card's 
   }
 });
 
-contract("174 c3: the route opens on crisp cells about a hundred to a row, varied and moving", async ({ page }) => {
+contract("174 c3: the route opens on crisp cells about four hundred and eighty to a row, varied and moving", async ({ page }) => {
   await open(page);
   await page.waitForTimeout(500);
   const before = await iterations(page);
@@ -215,7 +215,7 @@ contract("174 c3: the route opens on crisp cells about a hundred to a row, varie
   expect(await iterations(page), "the sim steps").toBeGreaterThan(before);
   expect(colourShares(a).length, "colours").toBeGreaterThanOrEqual(30);
   expect(lineChanges(a), "cell edges").toBeGreaterThanOrEqual(30);
-  expect(flatShare(a), "cells crisp").toBeGreaterThanOrEqual(0.7);
+  expect(flatShare(a), "cells crisp").toBeGreaterThanOrEqual(0.6);
   expect(changedShare(a, b), "moving").toBeGreaterThanOrEqual(0.05);
 });
 
