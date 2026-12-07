@@ -174,7 +174,6 @@ export function qualityProfileFor(
   if (slug === "logistic-mandelbrot") computeScale = 1.5;
   if (slug === "gray-scott") computeScale = 1.25;
   if (slug === "neural-cellular-automaton") computeScale = 0.08;
-  if (slug === "self-sorting-cells") computeScale = 0.075;
   if (slug === "physarum" || slug === "lenia") computeScale = 1;
 
   const expensiveDisplay =

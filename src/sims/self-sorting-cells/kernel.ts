@@ -65,6 +65,7 @@ const VIEW_ALGOTYPE = 1;
 const REPEATED_DISTINCT_VALUES = 10;
 const ALGOTYPE_SHADES = [0.3, 0.65, 1.0] as const;
 
+const DEFAULT_CELL_SIZE = 3;
 const DEFAULT_FROZEN_SHARE = 0;
 const DEFAULT_ACTIVATIONS = 0.25;
 
@@ -104,6 +105,7 @@ export class SelfSortingCellsKernel implements SimKernel {
   readonly paramSchema = [
     { key: "algotypes", label: "Algotypes", type: "enum", default: "bubble", options: ALGOTYPE_OPTIONS, group: "Cells", info: "Which sorting policy each cell follows: one policy for every cell, or an equal mix shuffled along each row. Changing it restarts the run." },
     { key: "values", label: "Values", type: "enum", default: "distinct", options: VALUE_OPTIONS, group: "Cells", info: "Distinct gives each row a shuffle of 1 to its width; repeated uses only the values 1 to 10, so each appears many times. Changing it restarts the run." },
+    { key: "cellSize", label: "Cell size", type: "number", default: DEFAULT_CELL_SIZE, min: 1, max: 16, step: 1, group: "Cells", info: "Sets how many CSS pixels each cell spans, within the resolution preset's cell budget. Changing it restarts the run." },
     { key: "frozenShare", label: "Broken cells", type: "number", default: DEFAULT_FROZEN_SHARE, min: 0, max: 0.5, step: 0.01, group: "Damage", info: "The share of each row's cells that start broken and never act on their own. Changing it restarts the run." },
     { key: "frozenKind", label: "Broken cells can move", type: "enum", default: "movable", options: FROZEN_KIND_OPTIONS, group: "Damage", info: "Movable broken cells can still be pushed aside by working cells; immovable ones block every swap that touches them. This also sets what the brush breaks, and changing it restarts the run." },
     { key: "activationsPerCell", label: "Activations per frame", type: "number", default: DEFAULT_ACTIVATIONS, min: 0.05, max: 4, step: 0.05, live: true, info: "How many times, on average, each cell gets a turn to act every frame. Higher values sort faster; a change applies at once and keeps the run." },
@@ -134,6 +136,7 @@ export class SelfSortingCellsKernel implements SimKernel {
   private initialised = false;
   private algotypeChoice = 0;
   private valueChoice = 0;
+  private cellSize = DEFAULT_CELL_SIZE;
   private frozenShare = DEFAULT_FROZEN_SHARE;
   private frozenKindChoice = 0;
   private seed = 1;
@@ -167,6 +170,7 @@ export class SelfSortingCellsKernel implements SimKernel {
     const h = Math.max(0, Math.floor(Number.isFinite(height) ? height : 0));
     const algotypeChoice = enumIndex(params, "algotypes", ALGOTYPE_OPTIONS);
     const valueChoice = enumIndex(params, "values", VALUE_OPTIONS);
+    const cellSize = numberParam(params, "cellSize", DEFAULT_CELL_SIZE);
     const frozenShare = clamp(numberParam(params, "frozenShare", DEFAULT_FROZEN_SHARE), 0, 0.5);
     const frozenKindChoice = enumIndex(params, "frozenKind", FROZEN_KIND_OPTIONS);
     const seed = seedFrom(params);
@@ -180,6 +184,7 @@ export class SelfSortingCellsKernel implements SimKernel {
       h === this.height &&
       algotypeChoice === this.algotypeChoice &&
       valueChoice === this.valueChoice &&
+      cellSize === this.cellSize &&
       frozenShare === this.frozenShare &&
       frozenKindChoice === this.frozenKindChoice &&
       seed === this.seed;
@@ -192,6 +197,7 @@ export class SelfSortingCellsKernel implements SimKernel {
     this.height = h;
     this.algotypeChoice = algotypeChoice;
     this.valueChoice = valueChoice;
+    this.cellSize = cellSize;
     this.frozenShare = frozenShare;
     this.frozenKindChoice = frozenKindChoice;
     this.seed = seed;

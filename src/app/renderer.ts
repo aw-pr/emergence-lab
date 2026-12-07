@@ -628,10 +628,21 @@ export class Renderer {
     };
   }
 
-  /** Pointer brush radius: ~3% of the shorter grid axis, clamped to [4, 64] cells. */
   private impulseRadiusCells(): number {
+    const cellSize = this.configuredCellSize();
+    if (cellSize !== undefined) return Math.max(1, Math.round(52 / cellSize));
+
     const shorter = Math.min(this.gridWidth, this.gridHeight);
     return Math.max(4, Math.min(64, Math.round(shorter * 0.03)));
+  }
+
+  private configuredCellSize(): number | undefined {
+    const cellSize = this.params.cellSize;
+    if (typeof cellSize === "number" && Number.isFinite(cellSize) && cellSize >= 1 &&
+        this.kernel.paramSchema.some(param => param.key === "cellSize")) {
+      return cellSize;
+    }
+    return undefined;
   }
 
   destroy(): void {
@@ -1098,7 +1109,8 @@ export class Renderer {
     const cssH = rect.height || 512;
     const cap = RESOLUTION_TARGETS[this.resolution];
 
-    const computeScale = this.qualityProfile?.computeScale ?? 1;
+    const cellSize = this.configuredCellSize();
+    const computeScale = cellSize === undefined ? (this.qualityProfile?.computeScale ?? 1) : 1 / cellSize;
     let w = Math.max(1, cssW * computeScale);
     let h = Math.max(1, cssH * computeScale);
 

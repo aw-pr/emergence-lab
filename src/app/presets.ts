@@ -883,6 +883,7 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
       params: {
         algotypes: "bubble",
         values: "distinct",
+        cellSize: 3,
         frozenShare: 0,
         frozenKind: "movable",
         activationsPerCell: 0.25,
@@ -895,6 +896,7 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
       params: {
         algotypes: "insertion",
         values: "distinct",
+        cellSize: 13,
         frozenShare: 0,
         frozenKind: "movable",
         activationsPerCell: 4,
@@ -907,6 +909,7 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
       params: {
         algotypes: "selection",
         values: "distinct",
+        cellSize: 3,
         frozenShare: 0,
         frozenKind: "movable",
         activationsPerCell: 0.25,
@@ -919,6 +922,7 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
       params: {
         algotypes: "bubble-selection",
         values: "distinct",
+        cellSize: 3,
         frozenShare: 0,
         frozenKind: "movable",
         activationsPerCell: 0.15,
@@ -931,6 +935,7 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
       params: {
         algotypes: "insertion-selection",
         values: "repeated",
+        cellSize: 13,
         frozenShare: 0,
         frozenKind: "movable",
         activationsPerCell: 1,
@@ -943,6 +948,7 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
       params: {
         algotypes: "bubble",
         values: "distinct",
+        cellSize: 3,
         frozenShare: 0.03,
         frozenKind: "movable",
         activationsPerCell: 0.25,
@@ -955,6 +961,7 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
       params: {
         algotypes: "selection",
         values: "distinct",
+        cellSize: 3,
         frozenShare: 0.03,
         frozenKind: "immovable",
         activationsPerCell: 0.25,

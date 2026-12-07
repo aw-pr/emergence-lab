@@ -535,7 +535,8 @@
       {
         "keys": [
           "algotypes",
-          "values"
+          "values",
+          "cellSize"
         ],
         "label": "Cells"
       },
