@@ -1,6 +1,7 @@
 import {
   LAYERS,
   PARAM_COUNT,
+  PHASE_COUNT,
   WEIGHT_COUNT,
   SeededRandom,
   createOptimiserState,
@@ -137,7 +138,7 @@ function smallLayout(width: number, height: number): Layout {
 function createLayout(width: number, height: number): Layout {
   const landscape = width >= height;
   const shorter = Math.min(width, height);
-  if (shorter < 96 || Math.max(width, height) < 128) return smallLayout(width, height);
+  if (shorter < 128 || Math.max(width, height) < 160) return smallLayout(width, height);
 
   const matrixSide = LAYERS[0].rows;
   const outputRows = LAYERS[2].rows;
@@ -209,7 +210,7 @@ export class WeightsAsTissueKernel implements SimKernel {
       key: "target",
       label: "Target picture",
       type: "enum",
-      default: "planarian",
+      default: "butterfly",
       options: TARGET_IDS,
       info: "Choose the picture the network learns to draw. Changing it starts a new network.",
       group: "Picture",
@@ -289,8 +290,8 @@ export class WeightsAsTissueKernel implements SimKernel {
   private panels = EMPTY_LAYOUT;
   private initialised = false;
   private seed = 1;
-  private targetId: TargetId = "planarian";
-  private target = targetRgb("planarian");
+  private targetId: TargetId = "butterfly";
+  private target = targetRgb(this.targetId);
   private lesionSize = 0;
   private healingCount = 0;
   private loss = 0;
@@ -314,7 +315,9 @@ export class WeightsAsTissueKernel implements SimKernel {
     this.keepTraining = params.keepTraining !== false;
 
     const seed = numberParam(params.seed, 1, 0, 0xffffffff) >>> 0;
-    const targetId = params.target === "aw-mark" ? "aw-mark" : "planarian";
+    const targetId = params.target === "planarian" || params.target === "aw-mark"
+      ? params.target
+      : "butterfly";
     const lesionSize = numberParam(params.openingLesion, 0, 0, 0.9);
     const gridChanged = width !== this.width || height !== this.height;
     if (this.initialised && !gridChanged &&
@@ -353,16 +356,19 @@ export class WeightsAsTissueKernel implements SimKernel {
   step(_dt: number): void {
     if (!this.initialised || !this.keepTraining) return;
     for (let i = 0; i < this.stepsPerFrame; i += 1) {
-      this.loss = trainStep(this.params, this.target, this.workspace, this.optimiser, this.learningRate);
+      const phase = this.trainingSteps % PHASE_COUNT;
+      trainStep(this.params, this.target, this.workspace, this.optimiser, this.learningRate, phase);
       if (this.trainingSteps === LESION_STEP && this.lesionSize > 0) {
         this.applyOpeningLesion();
         this.refreshHealing();
         this.refreshPicture();
         return;
       }
+      this.drawPicture(phase);
     }
     this.refreshHealing();
-    this.drawPanels();
+    this.loss = meanSquaredError(this.workspace.output, this.target);
+    this.drawWeights();
   }
 
   readState(): Float32Array {
@@ -450,26 +456,31 @@ export class WeightsAsTissueKernel implements SimKernel {
   private refreshPicture(): void {
     const output = forward(this.params, this.workspace);
     this.loss = meanSquaredError(output, this.target);
-    this.drawPanels();
+    this.drawPicture();
+    this.drawWeights();
   }
 
-  private drawPanels(): void {
+  private drawPicture(phase?: number): void {
     const picture = this.panels.picture;
-    if (picture.width > 0) {
-      const output = this.workspace.output;
-      for (let y = 0; y < TARGET_SIZE; y += 1) {
-        // WebGL places grid row zero at the bottom of the screen.
-        const bottom = picture.y + (TARGET_SIZE - 1 - y) * picture.scale;
-        for (let x = 0; x < TARGET_SIZE; x += 1) {
-          const src = (y * TARGET_SIZE + x) * CHANNELS;
-          this.drawBlock(
-            picture.x + x * picture.scale, bottom, picture.scale, picture.scale,
-            output[src], output[src + 1], output[src + 2],
-          );
-        }
+    if (picture.width === 0) return;
+    const output = this.workspace.output;
+    const startX = phase === undefined ? 0 : phase & 1;
+    const startY = phase === undefined ? 0 : phase >> 1;
+    const increment = phase === undefined ? 1 : 2;
+    for (let y = startY; y < TARGET_SIZE; y += increment) {
+      // WebGL places grid row zero at the bottom of the screen.
+      const bottom = picture.y + (TARGET_SIZE - 1 - y) * picture.scale;
+      for (let x = startX; x < TARGET_SIZE; x += increment) {
+        const src = (y * TARGET_SIZE + x) * CHANNELS;
+        this.drawBlock(
+          picture.x + x * picture.scale, bottom, picture.scale, picture.scale,
+          output[src], output[src + 1], output[src + 2],
+        );
       }
     }
+  }
 
+  private drawWeights(): void {
     const weights = this.panels.weights;
     for (let i = 0; i < weights.length; i += 1) {
       const panel = weights[i];

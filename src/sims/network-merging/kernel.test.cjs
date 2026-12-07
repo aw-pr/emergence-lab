@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { NetworkMergingKernel, selfTest } = require("../../../.test-build/sims/network-merging/kernel.js");
+const { createWorkspace, forward } = require("../../../.test-build/sims/weights-as-tissue/network.js");
 
 test("Network Merging self-test", () => assert.equal(selfTest(), true));
 
@@ -29,11 +30,13 @@ test("a live blend change on a tiny grid updates the prediction before stepping"
   const params = { seed: 0xffffffff, mode: "strangers", autoSweep: false };
   k.init(39, 120, { ...params, blend: 0 });
   k.step(1 / 60);
+  const before = k.pictures.blend.slice();
   k.init(39, 120, { ...params, blend: 1 });
   assert.equal(k.trainingSteps, 1);
   assert.equal(k.alpha, 1);
   assert.deepEqual(k.networks.blend, k.networks.b);
-  assert.deepEqual(k.pictures.blend, k.pictures.b);
+  assert.notDeepEqual(k.pictures.blend, before);
+  assert.deepEqual(k.pictures.blend, forward(k.networks.b, createWorkspace()));
   assert.deepEqual(k.layout, { a: null, blend: null, b: null });
   assert.ok(k.readState().every(v => v === 0));
 });

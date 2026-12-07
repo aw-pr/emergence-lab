@@ -1,8 +1,9 @@
-const SAMPLE_SIDE = 40;
+const SAMPLE_SIDE = 64;
 const SAMPLE_COUNT = SAMPLE_SIDE * SAMPLE_SIDE;
-const FREQUENCY_COUNT = 16;
+export const PHASE_COUNT = 4;
+const FREQUENCY_COUNT = 24;
 const INPUT_COUNT = 2 * FREQUENCY_COUNT;
-const HIDDEN_COUNT = 32;
+const HIDDEN_COUNT = 48;
 const OUTPUT_COUNT = 3;
 const BETA1 = 0.9;
 const BETA2 = 0.999;
@@ -58,7 +59,7 @@ function createFourierFeatures(): Float32Array {
   const random = new SeededRandom(0x243f6a88);
   const frequencies = new Float64Array(INPUT_COUNT);
   for (let i = 0; i < frequencies.length; i += 1) {
-    frequencies[i] = 4 * random.normal();
+    frequencies[i] = 7 * random.normal();
   }
 
   const features = new Float32Array(SAMPLE_COUNT * INPUT_COUNT);
@@ -78,6 +79,17 @@ function createFourierFeatures(): Float32Array {
 }
 
 const FEATURES = createFourierFeatures();
+const ALL_SAMPLES = Uint16Array.from({ length: SAMPLE_COUNT }, (_, sample) => sample);
+const PHASE_SAMPLES = Array.from({ length: PHASE_COUNT }, (_, phase) => {
+  const samples = new Uint16Array(SAMPLE_COUNT / PHASE_COUNT);
+  let next = 0;
+  for (let y = phase >> 1; y < SAMPLE_SIDE; y += 2) {
+    for (let x = phase & 1; x < SAMPLE_SIDE; x += 2) {
+      samples[next++] = y * SAMPLE_SIDE + x;
+    }
+  }
+  return samples;
+});
 
 export function initParams(seed: number, params: Float32Array): void {
   const random = new SeededRandom(seed);
@@ -124,9 +136,11 @@ function forwardLayer(
   params: Float32Array,
   layer: Layer,
   sigmoid: boolean,
+  samples: Uint16Array,
 ): void {
   const { rows, cols, weightOffset, biasOffset } = layer;
-  for (let sample = 0; sample < SAMPLE_COUNT; sample += 1) {
+  for (let i = 0; i < samples.length; i += 1) {
+    const sample = samples[i];
     const inputOffset = sample * cols;
     const outputOffset = sample * rows;
     for (let row = 0; row < rows; row += 1) {
@@ -140,11 +154,28 @@ function forwardLayer(
   }
 }
 
-export function forward(params: Float32Array, workspace: Workspace): Float32Array {
-  forwardLayer(FEATURES, workspace.hidden1, params, first, false);
-  forwardLayer(workspace.hidden1, workspace.hidden2, params, second, false);
-  forwardLayer(workspace.hidden2, workspace.output, params, last, true);
-  return workspace.output;
+/** With a phase, leave the other pixels in the output untouched. */
+export function forward(
+  params: Float32Array,
+  workspace: Workspace,
+  phase?: number,
+  output = workspace.output,
+): Float32Array {
+  const samples = phase === undefined ? ALL_SAMPLES : PHASE_SAMPLES[phase];
+  forwardLayer(FEATURES, workspace.hidden1, params, first, false, samples);
+  forwardLayer(workspace.hidden1, workspace.hidden2, params, second, false, samples);
+  forwardLayer(workspace.hidden2, output, params, last, true, samples);
+  return output;
+}
+
+export function copyOutputPhase(source: Float32Array, destination: Float32Array, phase: number): void {
+  const samples = PHASE_SAMPLES[phase];
+  for (let i = 0; i < samples.length; i += 1) {
+    const offset = samples[i] * OUTPUT_COUNT;
+    for (let channel = 0; channel < OUTPUT_COUNT; channel += 1) {
+      destination[offset + channel] = source[offset + channel];
+    }
+  }
 }
 
 export function meanSquaredError(output: Float32Array, target: Float32Array): number {
@@ -209,20 +240,25 @@ function updateAdam(
   }
 }
 
-/** Update every parameter using the full batch and return the pre-update loss. */
+/** Update the parameters from one phase and return its pre-update loss. */
 export function trainStep(
   params: Float32Array,
   target: Float32Array,
   workspace: Workspace,
   optimiser: OptimiserState,
   learningRate: number,
+  phase: number,
+  picture = workspace.output,
 ): number {
-  const output = forward(params, workspace);
+  const samples = PHASE_SAMPLES[phase];
+  const valueCount = samples.length * OUTPUT_COUNT;
+  const output = forward(params, workspace, phase, picture);
   const { hidden1, hidden2, gradient, delta1, delta2, deltaOutput } = workspace;
-  const lossDerivative = 2 / output.length;
+  const lossDerivative = 2 / valueCount;
   let squaredError = 0;
   gradient.fill(0);
-  for (let sample = 0; sample < SAMPLE_COUNT; sample += 1) {
+  for (let i = 0; i < samples.length; i += 1) {
+    const sample = samples[i];
     const hiddenOffset = sample * HIDDEN_COUNT;
     const outputOffset = sample * OUTPUT_COUNT;
     for (let channel = 0; channel < OUTPUT_COUNT; channel += 1) {
@@ -238,5 +274,5 @@ export function trainStep(
     accumulateLayerGradient(first, FEATURES, sample * INPUT_COUNT, delta1, params, gradient);
   }
   updateAdam(params, gradient, optimiser, learningRate);
-  return squaredError / output.length;
+  return squaredError / valueCount;
 }
