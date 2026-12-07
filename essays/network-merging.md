@@ -2,23 +2,26 @@
 title: Network Merging
 family: Neural Networks
 slug: network-merging
-subtitle: Can you turn a planarian into a monogram by averaging two networks?
+subtitle: Can you turn a butterfly into a planarian by averaging two networks?
 ---
 
 # Network Merging
 
-Watch the two eyes in the planarian. Once the outer pictures have sharpened,
+Watch the wings of the butterfly. Once the outer pictures have sharpened,
 turn off Sweep and move Blend slowly from zero to one. In the middle panel the
-eyes fade as the strokes of the AW mark come through. The small marker beneath
-the picture tells you how far you have travelled.
+orange of the wings breaks up into a mottle of the planarian's blue. Halfway
+along, the outline of the wings and their dark spots still hold, and the
+planarian's orange spot sits in the middle of the body. The small marker
+beneath the picture tells you how far you have travelled.
 
 ## Where the middle picture comes from
 
-Each network learns to answer one question for each of the 1,600 positions on
-a square grid. What colour belongs here? A learns the planarian and B learns
-the monogram. To draw the middle panel, a third network takes a fraction of
+Each network learns to answer one question for each of the 4,096 positions on
+a 64 by 64 grid. What colour belongs here? A learns the butterfly and B learns
+the planarian. To draw the middle panel, a third network takes a fraction of
 each corresponding weight and bias from A and B. At a blend of 0.5 it uses
-their arithmetic mean. It then predicts all 1,600 colours for itself.
+their arithmetic mean. It then predicts the colours for itself, redrawing one
+quarter of the picture each frame.
 
 With the **Siblings** preset, the first 300 training steps teach one network
 the average of the two artworks. That faint double image appears in all three
@@ -28,8 +31,9 @@ both subjects halfway along the sweep.
 
 Choose **Strangers** and let the two ends sharpen again. Both networks get 900
 steps to learn their artworks, each from its own random starting weights. The
-middle now tends towards a muddy patch. A hidden neuron in A can learn an eye
-while the neuron in the same position in B learns an unrelated feature.
+middle now tends towards a muddy patch, a square of speckled colour with
+neither subject in it. A hidden neuron in A can learn a wing spot while the
+neuron in the same position in B learns an unrelated feature.
 In fact, you can reorder a layer and reorder the connections that leave it
 without changing a single output pixel. The drawing survives that rearrangement,
 but averaging corresponding weights depends on the order.
@@ -37,9 +41,10 @@ but averaging corresponding weights depends on the order.
 ## Reading the losses
 
 Each curve follows the middle picture through time. For one curve the reference
-is the original planarian, for the other it is the original AW mark. Each value
-is the average squared difference across all 4,800 red, green and blue values,
-with transparent pixels composited over black. A low value means a close match.
+is the original butterfly, for the other it is the original planarian. Each
+value is the average squared difference across all 12,288 red, green and blue
+values, with transparent pixels composited over black. A low value means a
+close match.
 Once training ends, the parents stay fixed, so each rise and fall during a
 sweep comes from the choice of blend alone.
 
