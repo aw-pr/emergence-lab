@@ -5,9 +5,9 @@
  * stripping executes registry.ts directly; kernel imports are dynamic and
  * never run here.
  */
-import { REGISTRY } from "../src/app/registry.ts";
+import { REGISTRY, UNRELEASED_SLUGS } from "../src/app/registry.ts";
 
-const entries = REGISTRY.map((entry) => ({
+const entries = REGISTRY.filter((entry) => !UNRELEASED_SLUGS.has(entry.slug)).map((entry) => ({
   slug: entry.slug,
   name: entry.name,
   family: entry.family ?? null,

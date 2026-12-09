@@ -85,6 +85,24 @@ const SHELVED_SLUGS: ReadonlySet<string> = new Set([
   "markus-lyapunov",
 ]);
 
+/**
+ * Sims registered but not yet published: the dev server shows them and a
+ * production build leaves them out of the gallery and its routes. Delete a
+ * slug from this set to release that sim.
+ */
+export const UNRELEASED_SLUGS: ReadonlySet<string> = new Set([
+  "naming-game",
+  "network-merging",
+  "neural-cellular-automaton",
+  "weights-as-tissue",
+]);
+
+// Defined by the Vite configs; undefined when Node loads this file directly
+// (the registry manifest script filters UNRELEASED_SLUGS itself).
+declare const __LAB_HIDE_UNRELEASED__: boolean | undefined;
+const hideUnreleased =
+  typeof __LAB_HIDE_UNRELEASED__ !== "undefined" && __LAB_HIDE_UNRELEASED__ === true;
+
 const CATALOGUE: readonly SimEntry[] = [
   {
     slug: "gray-scott",
@@ -484,7 +502,9 @@ const CATALOGUE: readonly SimEntry[] = [
 ];
 
 export const REGISTRY: readonly SimEntry[] = CATALOGUE.filter(
-  (entry) => !SHELVED_SLUGS.has(entry.slug),
+  (entry) =>
+    !SHELVED_SLUGS.has(entry.slug) &&
+    !(hideUnreleased && UNRELEASED_SLUGS.has(entry.slug)),
 );
 
 export function findEntry(slug: string): SimEntry | undefined {
