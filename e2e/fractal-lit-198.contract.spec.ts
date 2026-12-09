@@ -6,7 +6,7 @@ const contract = process.env.FRACTAL_LIT === "198" ? test : test.skip;
 const BUSY = { centerX: -0.745, centerY: 0.113, zoom: 300, cycleSpeed: 0 };
 const CROP = { x: 140, y: 100, w: 740, h: 590 };
 // Decided on the card: Flat by default; Lit with light angle 135, relief 1, gloss 0.5, texture 0.3.
-const DEFAULTS = { fractalShading: "flat", lightAngle: "135", relief: "1", gloss: "0.5", texture: "0.3" };
+const DEFAULTS = { fractalShading: "lit", lightAngle: "135", relief: "1", gloss: "0.5", texture: "0.3" };
 
 async function open(page: Page, slug = "mandelbrot", seed: Record<string, number> = BUSY, fresh = true) {
   if (fresh) await page.addInitScript(([s, v]) => {
@@ -60,7 +60,7 @@ const mean = (f: number[]) => lum(f).reduce((s, v) => s + v, 0) / f.length;
 const sd = (f: number[]) => { const m = mean(f); return Math.sqrt(lum(f).reduce((s, v) => s + (v - m) ** 2, 0) / f.length); };
 const p99 = (f: number[]) => lum(f).sort((x, y) => x - y)[Math.floor(f.length * 0.99)];
 
-contract("Flat stays the default and is the old look; Lit is a lit surface", async ({ page }) => {
+contract("Lit is the default and a lit surface; Flat is the old look", async ({ page }) => {
   await open(page);
   for (const [key, value] of Object.entries(DEFAULTS)) await expect(page.locator(`[data-colour-key="${key}"]`)).toHaveValue(value);
   // Decided on the card: element types, ranges and steps.
@@ -68,6 +68,7 @@ contract("Flat stays the default and is the old look; Lit is a lit surface", asy
   for (const [key, min, max, step] of [["lightAngle", "0", "360", "1"], ["relief", "0", "2", "0.05"], ["gloss", "0", "1", "0.05"], ["texture", "0", "1", "0.05"]]) {
     expect(await page.locator(`[data-colour-key="${key}"]`).evaluate((e) => { const i = e as HTMLInputElement; return [i.type, i.min, i.max, i.step, i.disabled]; })).toEqual(["range", min, max, step, false]);
   }
+  await setColour(page, "fractalShading", "flat");
   const flat = await frame(page);
   await setColour(page, "fractalShading", "lit");
   const lit = await frame(page);
@@ -121,7 +122,8 @@ contract("Lit and its settings survive a reload, and the palette still cycles", 
 for (const slug of ["julia-set", "burning-ship"]) {
   contract(`${slug} offers Lit too`, async ({ page }) => {
     await open(page, slug, { cycleSpeed: 0 });
-    await expect(page.locator('[data-colour-key="fractalShading"]')).toHaveValue("flat");
+    await expect(page.locator('[data-colour-key="fractalShading"]')).toHaveValue("lit");
+    await setColour(page, "fractalShading", "flat");
     const flat = await frame(page);
     await setColour(page, "fractalShading", "lit");
     const lit = await frame(page);

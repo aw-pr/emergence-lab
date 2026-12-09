@@ -7,7 +7,7 @@ export interface FractalShading {
 }
 
 export const DEFAULT_FRACTAL_SHADING: Readonly<FractalShading> = {
-  shading: "flat", lightAngle: 135, relief: 1, gloss: 0.5, texture: 0.3,
+  shading: "lit", lightAngle: 135, relief: 1, gloss: 0.5, texture: 0.3,
 };
 
 export const shadingRanges = [
@@ -21,7 +21,7 @@ export function sanitiseFractalShading(raw: unknown): FractalShading {
   const result = { ...DEFAULT_FRACTAL_SHADING };
   if (!raw || typeof raw !== "object") return result;
   const stored = raw as Record<string, unknown>;
-  if (stored.shading === "lit") result.shading = "lit";
+  if (stored.shading === "lit" || stored.shading === "flat") result.shading = stored.shading;
   for (const { key, max, step } of shadingRanges) {
     const value = stored[key];
     if (typeof value === "number" && value >= 0 && value <= max) {
