@@ -542,6 +542,15 @@ export async function renderSimView(
       explicitSeed === undefined ? next : { ...next, seed: explicitSeed });
   }
 
+  // The orbit cloud builds synchronously inside the Renderer constructor, so
+  // paint the build spinner first; its CSS spin then keeps turning on the
+  // compositor while the main thread is busy.
+  if (renderMode === "orbit3d") {
+    layout.canvas.dataset.orbit3dBuild = "building";
+    await nextPaint();
+    if (options.signal?.aborted) { immersiveAbort.abort(); kernel.destroy(); return { dispose() {} }; }
+  }
+
   const renderer = new Renderer({
     canvas: layout.canvas,
     fractalShading,
@@ -1484,6 +1493,12 @@ interface SimHeader {
   about?: SimAbout;
 }
 
+function nextPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
+}
+
 function buildLayout(
   container: HTMLElement,
   header: SimHeader,
@@ -1578,6 +1593,14 @@ function buildLayout(
   const canvas = document.createElement("canvas");
   canvas.className = "sim-view__canvas";
   stage.appendChild(canvas);
+
+  // Shown by styles.css while the canvas reports data-orbit3d-build="building",
+  // so it must stay a later sibling of the canvas.
+  const buildSpinner = document.createElement("div");
+  buildSpinner.className = "sim-view__build-spinner";
+  buildSpinner.setAttribute("role", "status");
+  buildSpinner.setAttribute("aria-label", "Building the point cloud");
+  stage.appendChild(buildSpinner);
 
   const fractalHud = isFractalSlug(slug) ? buildFractalHud(slug !== "markus-lyapunov") : undefined;
   if (fractalHud) stage.appendChild(fractalHud.root);

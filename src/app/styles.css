@@ -1790,6 +1790,43 @@ details.controls__colour:not([open]) summary {
   font-size: 13px;
 }
 
+/* ---------- Orbit build spinner ---------- */
+
+.sim-view__build-spinner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border-radius: 50%;
+  border: 3px solid color-mix(in srgb, var(--fg-dim) 22%, transparent);
+  border-top-color: var(--accent-bright);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 240ms ease, visibility 0s linear 240ms;
+  animation: sim-view-build-spin 0.9s linear infinite;
+}
+
+.sim-view__canvas[data-orbit3d-build="building"] ~ .sim-view__build-spinner {
+  opacity: 0.85;
+  visibility: visible;
+  transition: opacity 240ms ease, visibility 0s;
+}
+
+@keyframes sim-view-build-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sim-view__build-spinner {
+    animation-duration: 2.4s;
+  }
+}
+
 /* ---------- Loading / not found ---------- */
 
 .loading,
