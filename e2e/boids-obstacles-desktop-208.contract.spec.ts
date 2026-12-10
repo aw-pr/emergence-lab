@@ -90,11 +90,34 @@ async function noObstacleControls(page: Page, label: string) {
   expect(await page.getByText(/boulder|breakwater/i).count(), `${label}: no text offering boulders`).toBe(0);
 }
 
+const engine = (page: Page) => page.evaluate((s) => {
+  const e = (document.querySelector(s) as any).boidsGpu;
+  return { count: e.count as number, steps: e.steps as number };
+}, CANVAS);
+
+async function gpuFlockAdvances(page: Page, count: number, label: string) {
+  expect(await renderer(page), `${label}: on the GPU engine`).toBe("gpu-boids");
+  expect(await hasEngine(page), `${label}: engine handle`).toBe(true);
+  const before = await engine(page);
+  expect(before.count, `${label}: the engine holds the whole flock`).toBe(count);
+  await page.waitForTimeout(1000);
+  const after = await engine(page);
+  expect(after.count, `${label}: the engine still holds the whole flock`).toBe(count);
+  expect(after.steps, `${label}: the engine goes on stepping`).toBeGreaterThan(before.steps);
+}
+
 async function staysOnTheGpu(page: Page, name: Profile, label: string) {
+  const seeded = (await engine(page)).steps;
   await pokeTheCanvas(page, true);
-  expect(await renderer(page), `${label}: gestures on the canvas drop nothing`).toBe("gpu-boids");
-  expect(await hasEngine(page), `${label}: engine kept after gestures`).toBe(true);
+  await gpuFlockAdvances(page, OPENINGS[name].count, `${label} after gestures`);
+  expect((await engine(page)).steps, `${label}: the engine kept stepping through the gestures`).toBeGreaterThan(seeded);
   expect(await param(page, "boidCount"), `${label}: count kept after gestures`).toBe(String(OPENINGS[name].count));
+}
+
+async function setParam(page: Page, key: string, value: number) {
+  await page.locator(`[data-param-key="${key}"]`).evaluate((input: HTMLInputElement, v) => {
+    input.value = String(v); input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, value);
 }
 
 async function desktopBoulderField(browser: Browser) {
@@ -162,6 +185,11 @@ for (const name of ["tablet", "phone"] as const) {
     const page = await open(context, name);
     await onTheGpuAtItsOpening(page, name, `${name} with a saved layout`);
     await noObstacleControls(page, `${name} with a saved layout`);
+    // A parameter change re-reads storage and re-seeds the flock: the saved layout must not come back with it.
+    await setParam(page, "boidCount", 4000);
+    await expect.poll(() => param(page, "boidCount")).toBe("4000");
+    await page.waitForTimeout(1500);
+    await gpuFlockAdvances(page, 4000, `${name} after a parameter change`);
     await context.close();
   });
 }
