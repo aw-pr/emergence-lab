@@ -3,6 +3,7 @@ const test = require("node:test");
 
 const {
   classifyDeviceTier,
+  offersObstacleEditing,
   qualityProfileFor,
   tierCpuFallbackParamsFor,
   tierParamOverridesFor,
@@ -17,6 +18,12 @@ test("classifyDeviceTier: coarse pointer below 768 is phone, at or above is tabl
   assert.equal(classifyDeviceTier(true, 767), "phone");
   assert.equal(classifyDeviceTier(true, 768), "tablet");
   assert.equal(classifyDeviceTier(true, 1024), "tablet");
+});
+
+test("offersObstacleEditing: Boids offers obstacle editing only on desktop", () => {
+  assert.equal(offersObstacleEditing("boids", "desktop"), true);
+  assert.equal(offersObstacleEditing("boids", "tablet"), false);
+  assert.equal(offersObstacleEditing("boids", "phone"), false);
 });
 
 test("qualityProfileFor: logistic-mandelbrot defaults to extreme on desktop", () => {

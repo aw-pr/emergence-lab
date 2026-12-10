@@ -41,6 +41,10 @@ export function detectDeviceTier(): DeviceTier {
   return classifyDeviceTier(coarsePointer, minViewportDim);
 }
 
+export function offersObstacleEditing(slug: string, tier: DeviceTier): boolean {
+  return slug === "boids" && tier === "desktop";
+}
+
 // Ordered so a tier cap can find "is this preset above the ceiling" with a
 // plain index comparison instead of a bespoke rank table per call site.
 const PRESET_ORDER: readonly ResolutionPreset[] = [

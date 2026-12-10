@@ -133,6 +133,7 @@ import { isFractalViewSlug } from "./fractalView.ts";
 import { attachFractalHook } from "./fractalHook.ts";
 import {
   detectDeviceTier,
+  offersObstacleEditing,
   qualityProfileFor,
   tierCpuFallbackParamsFor,
   tierParamOverridesFor,
@@ -456,7 +457,17 @@ export async function renderSimView(
   if (options.signal?.aborted) { immersiveAbort.abort(); kernel.destroy(); return { dispose() {} }; }
 
   const tier = detectDeviceTier();
+  const obstacleEditing = offersObstacleEditing(slug, tier);
+  const boidsObstaclesDisabled = slug === "boids" && !obstacleEditing;
+  const editableSchema = boidsObstaclesDisabled
+    ? kernel.paramSchema.filter(({ key }) => key !== "obstacleLayout" && key !== "obstacleAmount")
+    : kernel.paramSchema;
   const schemaDefaults = defaultParamsFromSchema(kernel.paramSchema);
+  // Preset snapshots bypass the editable schema, and panel resets rebuild
+  // params from it. Supply the obstacle-free values at both renderer entry points.
+  const constrainParamsForTier = (next: SimParams): SimParams => boidsObstaclesDisabled
+    ? { ...next, obstacleLayout: "none", obstacleAmount: schemaDefaults.obstacleAmount }
+    : next;
   const qualityProfile = qualityProfileFor(slug, renderMode, tier);
   const factoryColourOptions = defaultColourOptionsFor(slug, kernel.channelCount);
   const factoryDisplayOptions = defaultDisplayOptionsFor(slug);
@@ -480,21 +491,21 @@ export async function renderSimView(
   };
   const restored: SimParams = snapshot ? { ...snapshot.params } : restorePersistedParams(
     slug,
-    kernel.paramSchema,
+    editableSchema,
     factoryParams,
   );
   // Variants share one persistence key (the slug), so the variant's selector
   // param must win over any restored value—otherwise picking Rössler could
   // reopen as a previously-saved Lorenz.
-  const params: SimParams = variantDef && !snapshot
+  const params = constrainParamsForTier(variantDef && !snapshot
     ? { ...restored, ...variantDef.params }
-    : restored;
+    : restored);
   // Prebaked clouds are machine-local, so the option list is only known once
   // the manifest resolves; a persisted selection naming a bake this machine
   // does not have falls back to the live build.
   let controlsSchema = paramSchemaForControls(
     slug,
-    kernel.paramSchema,
+    editableSchema,
     await bakesFor(slug),
   );
   if (options.signal?.aborted) { immersiveAbort.abort(); kernel.destroy(); return { dispose() {} }; }
@@ -583,13 +594,13 @@ export async function renderSimView(
     Object.assign(factoryParams, fallbackParams);
     const fallbackKeys = Object.keys(fallbackParams);
     if (!snapshot && fallbackKeys.length > 0) {
-      const cpuParams = restorePersistedParams(slug, kernel.paramSchema, factoryParams);
+      const cpuParams = restorePersistedParams(slug, editableSchema, factoryParams);
       for (const key of fallbackKeys) params[key] = cpuParams[key];
       renderer.reset(params);
     }
   }
 
-  const obstacleEditor = slug === "boids"
+  const obstacleEditor = obstacleEditing
     ? kernel as SimKernel & BoidsObstacleEditor
     : undefined;
   let initialObstacleMessage = "";
@@ -721,7 +732,7 @@ export async function renderSimView(
       onReset: () => {
         cancelFractalMotion?.();
         if (slug === "logistic-mandelbrot") renderer.resetOrbit3dCamera();
-        renderer.reset(controls.getParams());
+        renderer.reset(constrainParamsForTier(controls.getParams()));
       },
       onToggleFullscreen: toggleImmersive,
       onStepsPerFrameChange: (value) => {
@@ -741,7 +752,7 @@ export async function renderSimView(
       onParamChange: (next) => {
         cancelFractalMotion?.();
         explicitSeed = next.seed;
-        renderer.updateParams(next);
+        renderer.updateParams(constrainParamsForTier(next));
       },
       onResolutionChange: (preset) => {
         renderer.setResolution(preset);
@@ -770,7 +781,7 @@ export async function renderSimView(
     error.hidden = true;
     const live = presetButton("Return to live model", () => {
       controls.syncParamsFromExternal({ modelSource: LIVE_MODEL_SOURCE });
-      renderer.updateParams(controls.getParams());
+      renderer.updateParams(constrainParamsForTier(controls.getParams()));
       error.hidden = true;
       live.hidden = true;
       status.textContent = "Live model selected. You can now save its configuration.";
