@@ -14,16 +14,16 @@
 
 ![Julia set, escape-time render from the lab](docs/images/julia-hero.png)
 
-## The twenty
+## The twenty-four
 
-Twenty simulations, each a deterministic kernel, behind one renderer. Each is a different
+Twenty-four simulations, each a deterministic kernel, behind one renderer. Each is a different
 discipline's way of pointing at the same thing: local rules, global form.
 
 - **Gray-Scott** reaction diffusion. Chemistry's version of the question.
 - **Abelian sandpile.** Self-organised criticality in one toy.
 - **2D Ising model.** A magnetic lattice assembling order at a phase transition.
 - **Kuramoto oscillators.** Different rhythms crossing into collective synchrony.
-- **Conway's Game of Life.** The original, and still the cleanest.
+- **Game of Life.** Conway's original, and still the cleanest.
 - **Belousov-Zhabotinsky** waves. The reaction that taught chemistry about excitable media.
 - **Boids.** Flocking from three local rules.
 - **Particle life.** A handful of attraction rules, and cells assemble themselves.
@@ -32,11 +32,17 @@ discipline's way of pointing at the same thing: local rules, global form.
 - **Diffusion-limited aggregation.** How dendrites and lightning agree.
 - **Elementary cellular automata.** Wolfram's one-dimensional zoo.
 - **Brian's Brain.** Three states. Somehow it breathes.
-- **Cyclic cellular automata.** Rock-paper-scissors that spirals into itself.
+- **Cyclic Cellular Automaton.** Rock-paper-scissors that spirals into itself.
 - **Lenia.** Continuous cellular automata, and life gets smooth gliders.
-- **Mandelbrot, Julia, Burning Ship.** Iterated maps as the geometry of feedback.
+- **Mandelbrot.** Iteration maps which points stay bounded.
+- **Julia Set.** A fixed seed separates bounded points from escapees.
+- **Burning Ship.** Absolute-value iteration forges a jagged flaming hull.
 - **Logistic Mandelbrot.** The bifurcation cascade hung off the Mandelbrot set as a curtain.
-- **Clifford-DeJong.** Three variants, each its own card: Clifford, De Jong, and Svensson point-map attractors, with live coefficient drift.
+- **Clifford & De Jong.** Three variants, each its own card: Clifford, De Jong, and Svensson point-map attractors, with live coefficient drift.
+- **Naming Game.** Paired agents choose letters and earn points for matching.
+- **Network Merging.** Average two networks' weights and watch their learnt pictures blend.
+- **Self-Sorting Cells.** Shuffled rows sort themselves one cell swap at a time.
+- **Neural Cellular Automaton.** A single cell grows into a flatworm with two white eyes.
 
 Gray-Scott is the priority kernel. The sandpile and Boids are tuned as well.
 
@@ -51,7 +57,8 @@ Gray-Scott is the priority kernel. The sandpile and Boids are tuned as well.
   including Gray-Scott and Boids; Extreme for the sandpile and the
   logistic-Mandelbrot point cloud; High for Belousov-Zhabotinsky and Physarum;
   Performance for Lenia; Balanced for the other three. Tablets and phones are
-  capped at Balanced, and phones open Gray-Scott, Belousov-Zhabotinsky,
+  capped at Balanced, except that a tablet opens logistic-Mandelbrot at Ultra
+  with tail refinement off and edge glow 1; phones open Gray-Scott, Belousov-Zhabotinsky,
   Physarum, logistic-Mandelbrot and Lenia at Performance.
 - **Opening configurations.** Gray-Scott opens at three steps per frame,
   Cyclic CA on Square scrolls, the sandpile on Mandala with the pile fitted to
@@ -226,7 +233,7 @@ Legacy browsers are not a target.
 There is no fixed split of the codebase by model: any agent may work any
 part of it. Multi-agent work runs through autometta (a worker/verifier loop)
 when parallel work and cross-checking are wanted. The kernel contract in
-[`docs/INTERFACE.md`](docs/INTERFACE.md) stays a reviewed boundary. See
+[`docs/INTERFACE.md`](docs/INTERFACE.md) (v1.4.0) stays a reviewed boundary. See
 [`MODELS.md`](MODELS.md).
 
 ## Repository layout

@@ -13,6 +13,7 @@ export default defineConfig({
   // The app build already publishes public/ (thumbnails) under /labs/app/;
   // copying it into the lib artifact would duplicate megabytes of PNGs.
   publicDir: false,
+  define: { __LAB_HIDE_UNRELEASED__: "true" },
   build: {
     outDir: "dist-lib",
     lib: {

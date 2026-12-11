@@ -29,9 +29,9 @@ DLA, formalised by Witten and Sander in 1981, is the standard toy model for
 why branching, treelike structures show up constantly in nature without any
 plan behind them: mineral dendrites, lightning bolts, coral growth,
 electrodeposition patterns, and some models of bacterial colonies all echo
-its look. The mechanism is a race condition made visible — a random walker is
+its look. The mechanism is a race condition made visible: a random walker is
 far more likely to hit a branch tip sticking out toward it than to find its
-way into a deep concave gap — so growth is self-reinforcing at the tips and
+way into a deep concave gap, so growth is self-reinforcing at the tips and
 starved in the crevices, and the whole cluster becomes fractal purely as a
 side effect of that asymmetry.
 

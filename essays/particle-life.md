@@ -11,7 +11,7 @@ subtitle: A random attraction matrix breeds chasing, orbiting, cell-like life.
 
 A handful of coloured particle species drift on a wrap-around plane, each one
 nudged by every neighbour inside a short interaction radius. There is no goal,
-no fitness, and no genome — only a small square table of numbers that says how
+no fitness, and no genome, only a small square table of numbers that says how
 much each species is drawn to, or repelled by, each other species. From that
 table alone the field settles into membranes, cells, wandering hunters, and
 slow orbiting knots.
@@ -19,7 +19,7 @@ slow orbiting knots.
 ## The rule
 
 Every particle sums the forces from its nearby neighbours. Two particles that
-get too close always shove apart — a universal short-range repulsion that stops
+get too close always shove apart, a universal short-range repulsion that stops
 everything collapsing to a point. Beyond that repulsion band and out to the
 interaction radius, the force is a simple linear ramp scaled by the attraction
 coefficient for that pair of species: positive pulls them together, negative
@@ -37,7 +37,7 @@ forever getting out of the way.
 
 Particle Life is a minimal answer to a big question: how little do you need to
 specify before lifelike organisation appears on its own? The rules here know
-nothing about cells, membranes, or predators — those are words we put on the
+nothing about cells, membranes, or predators; those are words we put on the
 patterns afterwards. Yet a randomly generated matrix will, more often than not,
 produce structures that look uncannily biological: encapsulating shells, dividing
 blobs, and self-propelling creatures built from particles that individually do
@@ -47,7 +47,7 @@ than something any single part contains.
 
 ## Parameters to try
 
-- Reseed a few times (reload) to draw fresh attraction matrices — most are
+- Reseed a few times (reload) to draw fresh attraction matrices: most are
   inert soups, but some seeds hit on chasers or dividing cells. The variety is
   the point.
 - Raise friction and watch motion damp into stable membranes and static cells;
@@ -59,9 +59,9 @@ than something any single part contains.
 
 ## Further reading
 
-- Ventrella, J., "Clusters" — an early interactive incarnation of the idea.
-- Mohr, T., "Particle Life" — a widely-copied implementation and explainer of
+- Ventrella, J., "Clusters": an early interactive incarnation of the idea.
+- Mohr, T., "Particle Life": a widely-copied implementation and explainer of
   the asymmetric-force model.
 - Schmickl, T. et al., "How a life-like system emerges from a simple particle
-  motion law" (Scientific Reports, 2016) — the "Lenia"-adjacent research lineage
+  motion law" (Scientific Reports, 2016): the "Lenia"-adjacent research lineage
   on primordial-particle systems.

@@ -1,0 +1,28 @@
+{
+  "id": "qwen3-4b-96",
+  "title": "Qwen3 4B with 96 agents",
+  "models": [
+    {
+      "name": "qwen3:4b",
+      "count": 96
+    }
+  ],
+  "committed": null,
+  "initialConvention": null,
+  "pool": [
+    "F",
+    "J",
+    "K",
+    "M",
+    "Q",
+    "R",
+    "T",
+    "W",
+    "X",
+    "Z"
+  ],
+  "memoryLength": 5,
+  "seed": 187003,
+  "maxRounds": 60,
+  "holdRounds": 6
+}

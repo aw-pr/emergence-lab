@@ -19,7 +19,7 @@ a random seed into a stable, repeating pattern.
 Each cell holds a concentration of U and a concentration of V. Both diffuse
 into their neighbours every step. V consumes U in a feed reaction, and V
 itself decays away at a fixed rate. Two constants, feed (F) and kill (k),
-control the whole show — small changes to either tip the field between dead
+control the whole show: small changes to either tip the field between dead
 zero-state, spots, stripes, or slow-moving worms.
 
 ## Why it's interesting
@@ -37,12 +37,12 @@ structure can emerge from two numbers and a diffusion equation.
 - Nudge feed and kill together along the well-known Pearson parameter map to
   walk through spots → stripes → maze → worms.
 - Increase feed on its own to speed up how fast new material enters the
-  system — patterns grow and merge faster.
+  system: patterns grow and merge faster.
 - Lower the diffusion rate of V relative to U to sharpen pattern edges.
 
 ## Further reading
 
 - Alan Turing, "The Chemical Basis of Morphogenesis" (1952).
-- Pearson, J. E., "Complex Patterns in a Simple System" (1993) — the classic
+- Pearson, J. E., "Complex Patterns in a Simple System" (1993): the classic
   Gray-Scott parameter atlas.
 - Karl Sims and others' visual explorers of the Gray-Scott parameter space.

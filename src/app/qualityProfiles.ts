@@ -18,6 +18,8 @@ export interface QualityProfile {
 
 export type DeviceTier = "phone" | "tablet" | "desktop";
 
+export const fractalSamplesPerPixel = { desktop: 16, tablet: 8, phone: 4 } as const;
+
 /**
  * Pure classifier so device-tier logic is unit-testable without a DOM. A
  * coarse pointer (touch) below a phone-sized viewport is a phone; a coarse
@@ -37,6 +39,10 @@ export function detectDeviceTier(): DeviceTier {
   const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
   const minViewportDim = Math.min(window.innerWidth, window.innerHeight);
   return classifyDeviceTier(coarsePointer, minViewportDim);
+}
+
+export function offersObstacleEditing(slug: string, tier: DeviceTier): boolean {
+  return slug === "boids" && tier === "desktop";
 }
 
 // Ordered so a tier cap can find "is this preset above the ceiling" with a
@@ -88,18 +94,30 @@ const ULTRA_DEFAULTS = new Set([
 
 /**
  * Opening param values that depend on the device tier. Boids' neighbour radii
- * are absolute grid cells, so its count is really a density: the desktop
- * default over the ultra grid is about 0.017 boids a cell, and the same count
- * in a tablet or phone grid packs so tightly that no flock forms.
+ * are measured in grid cells. On a tablet the Ultra grid takes 21000 boids
+ * and on a phone the Balanced grid takes 5000, keeping their density close
+ * to the desktop's 28000 boids on Ultra.
  */
 export function tierParamOverridesFor(
   slug: string,
   tier: DeviceTier = detectDeviceTier(),
 ): Record<string, number> {
-  if (slug !== "boids") return {};
-  if (tier === "tablet") return { boidCount: 7000 };
-  if (tier === "phone") return { boidCount: 5000 };
+  if (tier === "desktop") return {};
+  if (slug === "boids") return { boidCount: tier === "tablet" ? 21000 : 5000 };
+  if (slug === "logistic-mandelbrot") {
+    // Tail refinement is the costly share of the cloud on a tablet GPU: with
+    // it off, the ultra grid moves smoothly under a finger and the bulbs keep
+    // every point.
+    return tier === "tablet" ? { edgeGlow: 1, tailRefinement: 0 } : { edgeGlow: 1 };
+  }
   return {};
+}
+
+export function tierCpuFallbackParamsFor(
+  slug: string,
+  tier: DeviceTier = detectDeviceTier(),
+): Record<string, number> {
+  return slug === "boids" && tier === "tablet" ? { boidCount: 7000 } : {};
 }
 
 export function qualityProfileFor(
@@ -136,7 +154,13 @@ export function qualityProfileFor(
   // slug's baseline as-is (logistic-mandelbrot's "extreme" point cloud
   // included); only tablet and phone trim it down.
   if (tier === "tablet") {
-    defaultPreset = capPreset(defaultPreset, "balanced");
+    // The orbit cloud opens with tail refinement off on a tablet (see
+    // tierParamOverridesFor), which is what makes the ultra grid affordable.
+    defaultPreset = capPreset(
+      defaultPreset,
+      slug === "logistic-mandelbrot" || slug === "boids" ? "ultra" : "balanced",
+    );
+    if (slug === "boids") cpuFallbackPreset = "balanced";
   } else if (tier === "phone") {
     defaultPreset = capPreset(defaultPreset, "balanced");
     if (PHONE_FORCED_PERFORMANCE.has(slug)) defaultPreset = "performance";
@@ -153,6 +177,7 @@ export function qualityProfileFor(
   // converts that tier into a point budget in the WebGL point-cloud builder.
   if (slug === "logistic-mandelbrot") computeScale = 1.5;
   if (slug === "gray-scott") computeScale = 1.25;
+  if (slug === "neural-cellular-automaton") computeScale = 0.08;
   if (slug === "physarum" || slug === "lenia") computeScale = 1;
 
   const expensiveDisplay =

@@ -3,10 +3,11 @@ import { test, expect, type Page } from "@playwright/test";
 import { driveKernel } from "./harness/driver.ts";
 import { coverage } from "./harness/metrics.ts";
 
-const REGISTRY_URL = "http://localhost:5173/src/app/registry.ts";
+const registryUrl = () => new URL("/src/app/registry.ts", test.info().project.use.baseURL).href;
 const SHOT_DIR = "e2e/artifacts/smoke";
 
 const ALL_SLUGS = [
+  "weights-as-tissue",
   "gray-scott",
   "abelian-sandpile",
   "ising-model",
@@ -26,6 +27,10 @@ const ALL_SLUGS = [
   "julia-set",
   "burning-ship",
   "lenia",
+  "neural-cellular-automaton",
+  "naming-game",
+  "network-merging",
+  "self-sorting-cells",
 ];
 
 const FRACTALS = new Set(["mandelbrot", "julia-set", "burning-ship"]);
@@ -49,7 +54,7 @@ async function fieldCoverage(
   primaryChannel = 0,
 ): Promise<number> {
   const result = await page.evaluate(driveKernel, {
-    registryUrl: REGISTRY_URL,
+    registryUrl: registryUrl(),
     slug,
     params,
     gridWidth: grid,
@@ -353,8 +358,10 @@ for (const slug of ["mandelbrot", "julia-set"]) {
       }));
     });
 
-    await expect(canvas).toHaveAttribute("data-render-quality", "preview");
-    expect(Number(await canvas.getAttribute("data-fractal-supersample"))).toBeLessThan(1);
+    const idle = () => canvas.evaluate(element => (element as HTMLCanvasElement & {
+      fractalView: { idle(): Promise<void> };
+    }).fractalView.idle());
+    await idle();
     await expect(canvas).toHaveAttribute("data-render-quality", "full", { timeout: 10_000 });
     expect(Number(await canvas.getAttribute("data-fractal-supersample"))).toBeGreaterThanOrEqual(1);
     expect(Number(await zoomInput.inputValue())).toBeGreaterThan(beforeZoom);
@@ -362,6 +369,7 @@ for (const slug of ["mandelbrot", "julia-set"]) {
     await expect(page.locator(".fractal-hud__zoom")).toContainText("×");
 
     await page.getByRole("button", { name: "Reset fractal view" }).click();
+    await idle();
     expect(Number(await zoomInput.inputValue())).toBe(beforeZoom);
     expect(Number(await centerXInput.inputValue())).toBe(beforeCenterX);
   });

@@ -1,11 +1,12 @@
+import type { FractalShading } from "./fractalShading.ts";
+import type { EscapeFrame } from "./fractalDeep.ts";
 import type { ColourMapOptions } from "./colormap.ts";
 import type { SimKernel, SimParams } from "./types.ts";
 
 export interface DisplayOptions {
   dotSize: number;
   /**
-   * Particle-mode trail persistence: fraction of the previous frame kept each
-   * frame (accumulate + fade). 0 = off; ~0.90–0.96 leaves flowing ribbons.
+   * Fraction of a particle trail retained per frame at 60 Hz. Zero disables trails.
    */
   trailFade: number;
   /**
@@ -23,7 +24,20 @@ export type RenderMode =
   | "particle"
   | "orbit3d";
 
+export type FractalFrameKind = "full" | "preview" | "reprojected" | "refine";
+export type FractalPass = "sample" | "move" | "redraw" | "refine";
+
+export interface FractalNavigationFrame {
+  pass: FractalPass;
+  /** Double-precision samples for newly exposed areas past the fragment precision limit. */
+  sampleCpuFill(width: number, height: number): Float32Array;
+  countPreview(): void;
+  recordRefinement(): void;
+}
+
 export interface RendererBackendFrame {
+  fractalShading?: FractalShading;
+  fractalNavigation?: FractalNavigationFrame;
   state: Float32Array;
   kernel: SimKernel;
   colourOptions: ColourMapOptions;
@@ -31,6 +45,8 @@ export interface RendererBackendFrame {
   mode: RenderMode;
   params: SimParams;
   elapsedTime: number;
+  /** Seconds since the previous animation frame for a running tick. */
+  frameSeconds?: number;
   speedScale: number;
 }
 
@@ -43,8 +59,13 @@ export interface Orbit3DMarkerSnapshot {
 }
 
 export interface RendererBackend {
+  readonly supportsDeepMandelbrot?: boolean;
+  fractalSettled?(): boolean;
+  needsFractalRefinement?(): boolean;
+  escapeFrame?(): EscapeFrame | null;
   readonly kind: "webgl2" | "canvas2d";
   readonly maxTextureSize?: number;
+  supportsFractalReprojection?(kernel: SimKernel): boolean;
   /** True when this backend can render the current model without a CPU field. */
   supportsDirectRendering?(
     mode: RenderMode,

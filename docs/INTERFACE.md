@@ -1,6 +1,6 @@
 # docs/INTERFACE.md: Kernel to Renderer Interface Contract
 
-**Status: reviewed contract, v1.3.0 (2026-08-15)**
+**Status: reviewed contract, v1.4.0 (2026-11-27)**
 
 This file defines the TypeScript interface that all simulation kernels must
 implement and that the renderer consumes. It is the only shared surface
@@ -34,6 +34,24 @@ export interface ParamDescriptor {
   group?: string;         // optional section heading; params sharing a group
                           // render together, in schema order. Ungrouped params
                           // render in the sim's default section.
+  live?: boolean;         // v1.4.0, decision 9. true: changing this parameter
+                          // alone does not reset the run (see init()). Omitted
+                          // or false: a change resets it, as before.
+}
+
+/**
+ * A scalar a kernel reports about its own state (v1.4.0): a loss, an order
+ * parameter, a sortedness score. The page plots each one against simulation
+ * time in a small chart built from this descriptor alone. The kernel never
+ * draws the chart.
+ */
+export interface MetricDescriptor {
+  key: string;            // stable identifier, unique within the kernel
+  label: string;          // legend text
+  range?: readonly [number, number]; // fixed vertical range. Omitted: the
+                          // chart scales to the values in view.
+  featured?: boolean;     // true: the chart opens expanded for this sim.
+                          // Omitted or false: it starts collapsed.
 }
 
 /**
@@ -56,6 +74,14 @@ export interface SimKernel {
   /**
    * Initialise or re-initialise the simulation.
    * Must be idempotent: calling again resets to initial conditions.
+   *
+   * One refinement (v1.4.0, decision 9): a kernel may mark parameters LIVE
+   * with `live: true` on their descriptors. When init() is called again with
+   * the same width and height and with every parameter that is not live
+   * unchanged since the previous init(), the kernel keeps its state and only
+   * applies the new live values. The first init(), and any call that changes
+   * the grid or a parameter that is not live (the seed included), is a full
+   * reset.
    *
    * @param width   Grid columns. The renderer chooses this; it is the
    *                 simulation's compute resolution, NOT the canvas pixel width.
@@ -175,10 +201,78 @@ export interface SimKernel {
    * not itself reset anything.
    */
   isComplete?(): boolean;
+
+  /**
+   * OPTIONAL metrics hook (v1.4.0). The scalars this kernel reports, in a
+   * fixed order. A kernel declares metricSchema and readMetrics together or
+   * neither; a kernel with neither has no chart and nothing else changes.
+   * The schema is constant for the life of the instance.
+   */
+  readonly metricSchema?: readonly MetricDescriptor[];
+
+  /**
+   * OPTIONAL metrics hook (v1.4.0). Write the current value of every metric
+   * into `out`, in metricSchema order. The renderer owns `out` and guarantees
+   * out.length >= metricSchema.length.
+   *
+   * Contract:
+   *   - Called only BETWEEN step() calls, at most once per rendered frame.
+   *   - A pure read: it never changes simulation state, so a run that is
+   *     sampled and a run that is not produce identical readState() output.
+   *   - Must NOT allocate. Report values the kernel already maintains, or
+   *     compute them in one pass over the grid at most. A metric that costs
+   *     more is refreshed every N steps inside step() and the last value is
+   *     reported in between.
+   *   - Every value written is finite.
+   */
+  readMetrics?(out: Float32Array): void;
 }
 ```
 
 ---
+
+## Resolved design decisions (v1.4.0)
+
+8. **Optional `metricSchema` and `readMetrics` for a live chart.** Three of
+   the Levin demos need a number plotted over time beside the picture: how
+   sorted the array is (the paper's "worse before better"), a network's loss
+   as it is damaged and retrained, and each parent's loss as two networks are
+   blended. A kernel may now describe its scalars with `metricSchema` and
+   report them through `readMetrics(out)`. The page samples once per rendered
+   frame after stepping, keeps the recent history, and draws one small chart
+   from the descriptors alone, with no per-sim branching; re-initialising the
+   kernel clears the history. `featured` on any descriptor opens the chart
+   expanded for that sim, so a demo whose point is the curve shows it without
+   a click, while a sim that merely offers a reading keeps its opening look.
+   The hook is a pure, allocation-free read, so sampling never changes a run.
+   It is additive and backwards-compatible: kernels without it behave exactly
+   as before and show no chart. A curve over something other than time (loss
+   along a blend path) is shown by moving that quantity over time and plotting
+   the result; the hook stays scalar-per-sample. Purely additive surface
+   change; bumps the minor version because the interface gains two members
+   and a descriptor type.
+
+9. **Live parameters may survive `init`.** The renderer re-initialises the
+   kernel on every parameter change, which is right for a sim whose state is
+   cheap to rebuild and wrong for one whose state is the point: a network
+   that has spent a minute learning must not start again because the visitor
+   paused training, moved a blend slider or switched what the picture shows.
+   A kernel may therefore mark parameters live, with `live: true` on their
+   `ParamDescriptor`. If `init` arrives with the grid size and every
+   parameter that is not live unchanged since the previous `init`, the kernel
+   keeps its state and applies only the new live values; the first `init` and
+   any other change is a full reset to initial conditions. The flag is in the
+   schema, not in prose, so the page can act on it too: a re-initialisation
+   in which only live parameters changed does not clear the metrics chart
+   (decision 8), so a loss or sortedness curve survives a pause, a blend or a
+   change of view. The renderer's Reset changes the `seed` parameter, which is
+   never live, so Reset always resets. Determinism holds over the whole call
+   sequence: the same sequence of `init`, `step` and `applyImpulse` calls
+   gives the same state. A kernel that uses this tests both paths. Kernels
+   that do not use it behave exactly as before. It adds one optional
+   descriptor member and refines the meaning of `init`, and shares v1.4.0
+   with decision 8, which no code yet implemented when it was written
+   (2026-11-28).
 
 ## Resolved design decisions (v1.2.0)
 
@@ -269,6 +363,12 @@ export interface SimKernel {
 - `isComplete` is optional; implement it only for sims that reach a terminal,
   unchanging state. Keep it a cheap, allocation-free read; it must report the
   kernel's own "done" state and never reset or mutate anything.
+- `metricSchema` and `readMetrics` are optional and come as a pair; implement
+  them only where a number over time helps the visitor read the picture. Keep
+  `readMetrics` a pure, allocation-free read that writes finite values.
+- A parameter may be live (decision 9): mark it `live: true`, and an `init`
+  that changes only live parameters keeps the run. Everything else, the seed
+  included, resets it.
 - Do not import from `src/app/**`. The kernel has no knowledge of the renderer.
 
 ## Notes for renderer authors
@@ -280,6 +380,11 @@ export interface SimKernel {
   A pure display/viewport resize must NOT call `init()`; it only rescales the
   canvas; the grid and simulation state are preserved.
 - Call `destroy()` when swapping kernels or unmounting.
+- Draw the metrics chart from `metricSchema` alone, sampling `readMetrics` at
+  most once per rendered frame, between steps. Clear its history on `init()`,
+  except when the re-initialisation came from a parameter change in which
+  every changed parameter is live and the grid is unchanged (decision 9).
+  Show no chart for a kernel without the hook.
 - Do not import a kernel class from `src/sims/**`. Kernels load dynamically.
   A sim's pure, dependency-free modules (a `model.ts` with seeding and param
   parsing, a layout store) may be imported by `src/app`; that is how a backend

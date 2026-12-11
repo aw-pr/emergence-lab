@@ -443,6 +443,8 @@ export function speedProfileFor(slug: string): SpeedProfile {
       return { initial: 1.8, control: fractal };
     case "burning-ship":
       return { initial: 0.5, control: fractal };
+    case "self-sorting-cells":
+      return { initial: 5, control: balanced };
     default:
       return { initial: 1, control: balanced };
   }

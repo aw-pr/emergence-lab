@@ -1,3 +1,5 @@
+import { DEFAULT_FRACTAL_SHADING, shadingRanges, type FractalShading } from "./fractalShading.ts";
+import { centreDecimal, decimalPattern, exactKey, fixed, setCentre } from "./highPrecision.ts";
 import type { ParamDescriptor, SimParams } from "./types.ts";
 import { siteOwnsChrome } from "./chrome.ts";
 import {
@@ -55,6 +57,7 @@ export interface ControlsCallbacks {
   onReset: () => void;
   onToggleFullscreen: () => void;
   onStepsPerFrameChange: (value: number) => void;
+  onFractalShadingChange: (next: FractalShading) => void;
   onColourChange: (next: ColourMapOptions) => void;
   onDisplayChange: (next: DisplayOptions) => void;
   onParamChange: (next: SimParams) => void;
@@ -102,6 +105,7 @@ export interface ControlsOptions {
   initialStepsPerFrame: number;
   defaultStepsPerFrame?: number;
   stepsControl: StepsControlOptions;
+  fractalShading?: FractalShading;
   initialColourOptions: ColourMapOptions;
   /** Factory-default colour options, ignoring persistence. Used by "Reset to defaults". */
   defaultColourOptions: ColourMapOptions;
@@ -175,6 +179,8 @@ export class ControlsPanel {
   private autoCycle: boolean;
   private autoCycleInput?: HTMLInputElement;
   private params: SimParams;
+  private fractalShading?: FractalShading;
+  private shadingSelect?: HTMLSelectElement;
   private colourOptions: ColourMapOptions;
   private displayOptions: DisplayOptions;
   private resolution: ResolutionPreset;
@@ -243,6 +249,7 @@ export class ControlsPanel {
       options.paramSchema,
       options.initialParams,
     );
+    this.fractalShading = options.fractalShading;
     this.colourOptions = { ...options.initialColourOptions };
     this.displayOptions = { ...options.initialDisplayOptions };
     this.resolution = options.initialResolution;
@@ -324,7 +331,7 @@ export class ControlsPanel {
       if (value === undefined) continue;
       this.syncParamControl(descriptor, value);
     }
-    if (persist && !this.presetSession) saveValues(this.slug, encodeStoredValues(this.params, this.paramSchema));
+    if (persist && !this.presetSession) this.persistParams();
   }
 
   getConfiguration() {
@@ -674,6 +681,9 @@ export class ControlsPanel {
 
     input.addEventListener("input", () => {
       const next = Number(input.value);
+      if (this.slug === "mandelbrot" && (descriptor.key === "centerX" || descriptor.key === "centerY")) {
+        delete this.params[exactKey(descriptor.key)];
+      }
       value.textContent = formatNumber(next, descriptor.step);
       this.updateParams({ ...this.params, [descriptor.key]: next });
     });
@@ -848,12 +858,44 @@ export class ControlsPanel {
     return wrap;
   }
 
+  private appendShadingControls(section: HTMLElement, options: FractalShading): void {
+    const row = document.createElement("label");
+    row.className = "control control--enum";
+    const label = document.createElement("span");
+    label.className = "control__label";
+    label.textContent = "Shading";
+    const select = document.createElement("select");
+    select.dataset.colourKey = "fractalShading";
+    select.add(new Option("Flat", "flat"));
+    select.add(new Option("Lit", "lit"));
+    select.value = options.shading;
+    const update = () => this.setShadingValue("shading", select.value === "lit" ? "lit" : "flat");
+    select.addEventListener("input", update);
+    select.addEventListener("change", update);
+    this.shadingSelect = select;
+    row.append(label, select);
+    section.appendChild(row);
+
+    for (const { key, label, max, step } of shadingRanges) {
+      section.appendChild(this.buildColourRangeControl(label, options[key], 0, max, step,
+        (value) => this.setShadingValue(key, value), key));
+    }
+  }
+
+  private setShadingValue<K extends keyof FractalShading>(key: K, value: FractalShading[K]): void {
+    if (!this.fractalShading || this.fractalShading[key] === value) return;
+    this.fractalShading = { ...this.fractalShading, [key]: value };
+    this.persistRenderOptions();
+    this.callbacks.onFractalShadingChange(this.fractalShading);
+  }
+
   private buildColourDashboard(
     fractalPaletteCycleUi: boolean,
     keyboardHint: boolean,
   ): HTMLElement {
     const section = collapsibleSection(this.slug, "Colour", "controls__colour");
 
+    if (this.fractalShading) this.appendShadingControls(section, this.fractalShading);
     if (fractalPaletteCycleUi) {
       section.appendChild(this.buildFractalPaletteCycleExtras(keyboardHint));
     }
@@ -1031,6 +1073,7 @@ export class ControlsPanel {
     max: number,
     step: number,
     onChange: (value: number) => void,
+    colourKey?: string,
   ): HTMLLabelElement {
     const wrap = document.createElement("label");
     wrap.className = "control control--number";
@@ -1053,11 +1096,16 @@ export class ControlsPanel {
     value.textContent = formatNumber(initial, step);
     wrap.appendChild(value);
 
-    input.addEventListener("input", () => {
+    const update = () => {
       const next = Number(input.value);
       value.textContent = formatNumber(next, step);
       onChange(next);
-    });
+    };
+    input.addEventListener("input", update);
+    if (colourKey) {
+      input.dataset.colourKey = colourKey;
+      input.addEventListener("change", update);
+    }
     this.colourRangeControls.set(labelText, { input, valueLabel: value, step });
 
     return wrap;
@@ -1124,9 +1172,27 @@ export class ControlsPanel {
     this.callbacks.onAutoCycleChange(enabled);
   }
 
+  // Stored against the opening values, not the schema's: a device tier or a
+  // sim may open away from the schema default, and a value moved back to the
+  // schema default has to survive a reload.
+  private persistParams(): void {
+    const openingDefaults = this.paramSchema.map((descriptor) => ({
+      key: descriptor.key,
+      default: this.defaultParams[descriptor.key] ?? descriptor.default,
+    }));
+    const stored = encodeStoredValues(this.params, openingDefaults);
+    if (this.slug === "mandelbrot") {
+      for (const key of ["centerX", "centerY"] as const) {
+        const exact = centreDecimal(this.params, key);
+        if (exact !== String(this.params[key])) stored[key] = exact;
+      }
+    }
+    saveValues(this.slug, stored);
+  }
+
   private updateParams(next: SimParams): void {
     this.params = next;
-    if (!this.presetSession) saveValues(this.slug, encodeStoredValues(this.params, this.paramSchema));
+    if (!this.presetSession) this.persistParams();
     this.callbacks.onParamChange(this.params);
   }
 
@@ -1161,6 +1227,12 @@ export class ControlsPanel {
     this.syncStepsControl(this.initialStepsPerFrame);
     this.colourOptions = { ...this.defaultColourOptions };
     this.displayOptions = { ...this.defaultDisplayOptions };
+    if (this.shadingSelect) {
+      this.fractalShading = { ...DEFAULT_FRACTAL_SHADING };
+      this.shadingSelect.value = this.fractalShading.shading;
+      for (const { key, label } of shadingRanges) this.syncColourRangeControl(label, this.fractalShading[key]);
+      this.callbacks.onFractalShadingChange(this.fractalShading);
+    }
     this.resolution = this.defaultResolution;
     if (this.resolutionSelect) {
       this.resolutionSelect.value = this.defaultResolution;
@@ -1262,6 +1334,7 @@ export class ControlsPanel {
   private persistRenderOptions(): void {
     if (this.presetSession) return;
     saveRenderOptions(this.slug, {
+      ...(this.fractalShading && { fractalShading: this.fractalShading }),
       steps: this.colourOptions.steps,
       trailFade: this.displayOptions.trailFade,
       bloom: this.displayOptions.bloom,
@@ -1284,6 +1357,10 @@ export class ControlsPanel {
     schema: readonly ParamDescriptor[],
   ): void {
     const nextParams = { ...this.params };
+    if (this.slug === "mandelbrot") {
+      delete nextParams.exactCenterX;
+      delete nextParams.exactCenterY;
+    }
     for (const descriptor of schema) {
       const value = presetParams[descriptor.key] ?? descriptor.default;
       nextParams[descriptor.key] = value;
@@ -1396,8 +1473,12 @@ export function restorePersistedParams(
 
     switch (descriptor.type) {
       case "number":
-        if (typeof value === "number" && Number.isFinite(value)) {
-          next[descriptor.key] = value;
+        if (slug === "mandelbrot" && (descriptor.key === "centerX" || descriptor.key === "centerY") &&
+            typeof value === "string" && decimalPattern.test(value) && Number.isFinite(Number(value))) {
+          setCentre(next, descriptor.key, fixed(value), descriptor.min!, descriptor.max!);
+        } else if (typeof value === "number" && Number.isFinite(value)) {
+          next[descriptor.key] = slug === "mandelbrot" && descriptor.key === "zoom"
+            ? clampToBounds(value, { min: descriptor.min!, max: descriptor.max! }) : value;
         }
         break;
       case "boolean":

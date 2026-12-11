@@ -1,5 +1,5 @@
 /**
- * Local mirror of the kernel/renderer contract defined in docs/INTERFACE.md (v1.3.0).
+ * Local mirror of the kernel/renderer contract defined in docs/INTERFACE.md (v1.4.0).
  *
  * The contract itself is owned by Claude; this file only restates the types the
  * renderer needs to consume kernels. Do not edit the shape without first
@@ -17,6 +17,23 @@ export interface ParamDescriptor {
   options?: readonly string[];
   info?: string;
   group?: string;
+  /**
+   * v1.4.0, decision 9. true: changing this parameter alone does not reset
+   * the run. Omitted or false: a change resets it.
+   */
+  live?: boolean;
+}
+
+/**
+ * A scalar a kernel reports about its own state (v1.4.0). The page plots each
+ * one against simulation time in a small chart built from this descriptor
+ * alone. See docs/INTERFACE.md.
+ */
+export interface MetricDescriptor {
+  key: string;
+  label: string;
+  range?: readonly [number, number];
+  featured?: boolean;
 }
 
 export type SimParams = Record<string, number | boolean | string>;
@@ -44,6 +61,18 @@ export interface SimKernel {
    * without it never complete and run indefinitely. See docs/INTERFACE.md.
    */
   isComplete?(): boolean;
+  /**
+   * Optional metrics hook (v1.4.0). The scalars this kernel reports, in a
+   * fixed order; declared together with readMetrics or not at all. Kernels
+   * without it show no chart. See docs/INTERFACE.md.
+   */
+  readonly metricSchema?: readonly MetricDescriptor[];
+  /**
+   * Optional metrics hook (v1.4.0). Writes the current value of every metric
+   * into `out`, in metricSchema order: a pure, allocation-free read called
+   * between steps, at most once per rendered frame. See docs/INTERFACE.md.
+   */
+  readMetrics?(out: Float32Array): void;
 }
 
 export type SimKernelConstructor = new () => SimKernel;

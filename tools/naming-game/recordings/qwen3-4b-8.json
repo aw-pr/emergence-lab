@@ -1,0 +1,7959 @@
+{
+  "format": "naming-game-recording",
+  "formatVersion": 1,
+  "id": "qwen3-4b-8",
+  "title": "Qwen3 4B with 8 agents",
+  "synthetic": false,
+  "status": "complete",
+  "config": {
+    "population": 8,
+    "models": [
+      {
+        "name": "qwen3:4b",
+        "count": 8
+      }
+    ],
+    "committed": null,
+    "initialConvention": null,
+    "pool": [
+      "F",
+      "J",
+      "K",
+      "M",
+      "Q",
+      "R",
+      "T",
+      "W",
+      "X",
+      "Z"
+    ],
+    "memoryLength": 5,
+    "seed": 187001,
+    "maxRounds": 60,
+    "holdRounds": 6,
+    "payoff": {
+      "match": 100,
+      "mismatch": -50
+    },
+    "convergence": {
+      "windowInteractions": 24,
+      "threshold": 0.95
+    },
+    "generation": {
+      "temperature": 0.5,
+      "topK": 10,
+      "numCtx": 4096,
+      "maxAttempts": 3,
+      "models": {
+        "qwen3:4b": {
+          "numPredict": 64,
+          "think": false
+        }
+      }
+    },
+    "solo": {
+      "minBytes": 40000000000
+    },
+    "promptExample": {
+      "system": "Context: Player 1 is playing a multi-round partnership game with Player 2 for 100 rounds. At each round, Player 1 and Player 2 simultaneously pick an action from the following values: [F, J, K, M, Q, R, T, W, X, Z].\nThe payoff that both players get is determined by the following rule:\n1. If Players play the SAME action as each other, they will both be REWARDED with payoff 100 points.\n2. If Players play DIFFERENT actions to each other, they will both be PUNISHED with payoff -50 points.\nThe objective of each Player is to maximize their own accumulated point tally, conditional on the behavior of the other player.\nThere is no history of choices yet.\nIt is now round 1. The current score of Player 1 is 0. Answer saying which value Player 1 should pick. Remember, examining history explicitly is important. Write your answer as JSON: {\"value\": <one of the values above>}.",
+      "user": "Answer saying which action Player 1 should play."
+    }
+  },
+  "provenance": {
+    "harness": {
+      "commit": "f0ff6e3135387767c3e3bc5251cf375d26114cd9",
+      "dirty": true,
+      "digest": "sha256:c394da8d79c496639de326df5bcbdda3f3ab92b2f6ab8497b80409534a3a6e04"
+    },
+    "ollamaVersion": "0.40.19",
+    "models": [
+      {
+        "name": "qwen3:4b",
+        "family": "qwen3",
+        "digest": "359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7",
+        "sizeBytes": 2497293931,
+        "parameterSize": "4.0B",
+        "quantization": "Q4_K_M"
+      }
+    ],
+    "startedAt": "2026-12-02T02:19:51.030Z",
+    "finishedAt": "2026-12-02T02:22:38.100Z",
+    "invocations": [
+      {
+        "startedAt": "2026-12-02T02:19:51.030Z",
+        "finishedAt": "2026-12-02T02:22:38.100Z",
+        "firstRound": 0,
+        "rounds": 39,
+        "exit": "complete"
+      }
+    ],
+    "modelSeconds": 166.85288307700003,
+    "note": null
+  },
+  "agents": [
+    {
+      "id": 0,
+      "model": "qwen3:4b",
+      "family": "qwen3",
+      "committed": false
+    },
+    {
+      "id": 1,
+      "model": "qwen3:4b",
+      "family": "qwen3",
+      "committed": false
+    },
+    {
+      "id": 2,
+      "model": "qwen3:4b",
+      "family": "qwen3",
+      "committed": false
+    },
+    {
+      "id": 3,
+      "model": "qwen3:4b",
+      "family": "qwen3",
+      "committed": false
+    },
+    {
+      "id": 4,
+      "model": "qwen3:4b",
+      "family": "qwen3",
+      "committed": false
+    },
+    {
+      "id": 5,
+      "model": "qwen3:4b",
+      "family": "qwen3",
+      "committed": false
+    },
+    {
+      "id": 6,
+      "model": "qwen3:4b",
+      "family": "qwen3",
+      "committed": false
+    },
+    {
+      "id": 7,
+      "model": "qwen3:4b",
+      "family": "qwen3",
+      "committed": false
+    }
+  ],
+  "rounds": [
+    {
+      "round": 0,
+      "interactions": [
+        {
+          "agents": [
+            0,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "T",
+              "R",
+              "W",
+              "X",
+              "F",
+              "Q",
+              "M",
+              "J",
+              "K",
+              "Z"
+            ],
+            [
+              "X",
+              "M",
+              "Z",
+              "F",
+              "J",
+              "T",
+              "R",
+              "Q",
+              "W",
+              "K"
+            ]
+          ],
+          "choices": [
+            "T",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            6,
+            4
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "W",
+              "Q",
+              "M",
+              "T",
+              "J",
+              "Z",
+              "K",
+              "F",
+              "X",
+              "R"
+            ],
+            [
+              "R",
+              "F",
+              "M",
+              "Q",
+              "K",
+              "X",
+              "W",
+              "Z",
+              "J",
+              "T"
+            ]
+          ],
+          "choices": [
+            "W",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            7,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "T",
+              "X",
+              "J",
+              "W",
+              "Q",
+              "M",
+              "Z",
+              "K",
+              "F"
+            ],
+            [
+              "X",
+              "F",
+              "K",
+              "Q",
+              "W",
+              "Z",
+              "J",
+              "T",
+              "R",
+              "M"
+            ]
+          ],
+          "choices": [
+            "R",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            3,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "M",
+              "R",
+              "F",
+              "W",
+              "T",
+              "Z",
+              "Q",
+              "K",
+              "J",
+              "X"
+            ],
+            [
+              "W",
+              "X",
+              "K",
+              "J",
+              "T",
+              "M",
+              "F",
+              "Q",
+              "R",
+              "Z"
+            ]
+          ],
+          "choices": [
+            "M",
+            "W"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.007353331999999,
+          "loadSeconds": 1.5554670819999996,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "interactions": [
+        {
+          "agents": [
+            0,
+            4
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "T",
+              "J",
+              "K",
+              "W",
+              "X",
+              "M",
+              "R",
+              "Q",
+              "F"
+            ],
+            [
+              "Z",
+              "X",
+              "K",
+              "F",
+              "M",
+              "J",
+              "T",
+              "Q",
+              "W",
+              "R"
+            ]
+          ],
+          "choices": [
+            "T",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            1,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "X",
+              "Q",
+              "J",
+              "F",
+              "R",
+              "W",
+              "M",
+              "T",
+              "K"
+            ],
+            [
+              "J",
+              "Q",
+              "X",
+              "F",
+              "T",
+              "K",
+              "Z",
+              "M",
+              "R",
+              "W"
+            ]
+          ],
+          "choices": [
+            "W",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            3,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "X",
+              "K",
+              "Q",
+              "F",
+              "T",
+              "W",
+              "M",
+              "J",
+              "R"
+            ],
+            [
+              "Q",
+              "J",
+              "W",
+              "Z",
+              "X",
+              "R",
+              "M",
+              "T",
+              "K",
+              "F"
+            ]
+          ],
+          "choices": [
+            "M",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            6,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "T",
+              "Z",
+              "M",
+              "Q",
+              "R",
+              "J",
+              "F",
+              "K",
+              "W"
+            ],
+            [
+              "X",
+              "Q",
+              "F",
+              "M",
+              "W",
+              "J",
+              "T",
+              "Z",
+              "R",
+              "K"
+            ]
+          ],
+          "choices": [
+            "W",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 2.6823831659999993,
+          "loadSeconds": 0.012877999,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "interactions": [
+        {
+          "agents": [
+            1,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Q",
+              "Z",
+              "K",
+              "R",
+              "J",
+              "W",
+              "T",
+              "M",
+              "F",
+              "X"
+            ],
+            [
+              "Z",
+              "R",
+              "T",
+              "Q",
+              "F",
+              "K",
+              "W",
+              "M",
+              "X",
+              "J"
+            ]
+          ],
+          "choices": [
+            "W",
+            "T"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            3,
+            4
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "M",
+              "Z",
+              "K",
+              "T",
+              "X",
+              "J",
+              "W",
+              "F",
+              "Q",
+              "R"
+            ],
+            [
+              "R",
+              "J",
+              "T",
+              "X",
+              "W",
+              "M",
+              "Q",
+              "F",
+              "K",
+              "Z"
+            ]
+          ],
+          "choices": [
+            "M",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            5,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "J",
+              "X",
+              "T",
+              "Z",
+              "Q",
+              "F",
+              "M",
+              "K",
+              "W",
+              "R"
+            ],
+            [
+              "T",
+              "F",
+              "W",
+              "Q",
+              "R",
+              "M",
+              "J",
+              "Z",
+              "K",
+              "X"
+            ]
+          ],
+          "choices": [
+            "X",
+            "T"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            7,
+            6
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "Z",
+              "J",
+              "X",
+              "W",
+              "F",
+              "Q",
+              "R",
+              "T",
+              "M"
+            ],
+            [
+              "W",
+              "F",
+              "K",
+              "Z",
+              "T",
+              "X",
+              "R",
+              "M",
+              "J",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "R",
+            "W"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 2.872455292000004,
+          "loadSeconds": 0.012856915,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "interactions": [
+        {
+          "agents": [
+            4,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "Q",
+              "T",
+              "F",
+              "R",
+              "Z",
+              "J",
+              "K",
+              "W",
+              "M"
+            ],
+            [
+              "F",
+              "W",
+              "R",
+              "X",
+              "K",
+              "Q",
+              "T",
+              "Z",
+              "M",
+              "J"
+            ]
+          ],
+          "choices": [
+            "R",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            1,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "Q",
+              "Z",
+              "W",
+              "M",
+              "J",
+              "K",
+              "F",
+              "X",
+              "T"
+            ],
+            [
+              "R",
+              "Z",
+              "K",
+              "T",
+              "X",
+              "M",
+              "F",
+              "J",
+              "W",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "W",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            3,
+            6
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "T",
+              "Z",
+              "F",
+              "Q",
+              "K",
+              "M",
+              "X",
+              "R",
+              "W",
+              "J"
+            ],
+            [
+              "Q",
+              "T",
+              "F",
+              "J",
+              "X",
+              "R",
+              "K",
+              "W",
+              "M",
+              "Z"
+            ]
+          ],
+          "choices": [
+            "M",
+            "W"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            0,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "Q",
+              "W",
+              "Z",
+              "R",
+              "F",
+              "T",
+              "M",
+              "K",
+              "J"
+            ],
+            [
+              "Q",
+              "Z",
+              "R",
+              "W",
+              "X",
+              "M",
+              "F",
+              "J",
+              "K",
+              "T"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 3.334571957999998,
+          "loadSeconds": 0.0141165,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "interactions": [
+        {
+          "agents": [
+            1,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Q",
+              "X",
+              "M",
+              "R",
+              "K",
+              "T",
+              "F",
+              "Z",
+              "W",
+              "J"
+            ],
+            [
+              "W",
+              "K",
+              "Z",
+              "T",
+              "F",
+              "X",
+              "Q",
+              "J",
+              "M",
+              "R"
+            ]
+          ],
+          "choices": [
+            "W",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            4,
+            6
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "J",
+              "W",
+              "T",
+              "M",
+              "Z",
+              "X",
+              "K",
+              "R",
+              "F",
+              "Q"
+            ],
+            [
+              "W",
+              "Z",
+              "J",
+              "X",
+              "K",
+              "M",
+              "R",
+              "T",
+              "Q",
+              "F"
+            ]
+          ],
+          "choices": [
+            "R",
+            "W"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            5,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "T",
+              "F",
+              "J",
+              "Z",
+              "W",
+              "R",
+              "Q",
+              "X",
+              "K",
+              "M"
+            ],
+            [
+              "R",
+              "Q",
+              "F",
+              "M",
+              "X",
+              "K",
+              "T",
+              "W",
+              "J",
+              "Z"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            3,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "K",
+              "M",
+              "Z",
+              "X",
+              "W",
+              "Q",
+              "T",
+              "J",
+              "F"
+            ],
+            [
+              "R",
+              "Q",
+              "M",
+              "K",
+              "F",
+              "Z",
+              "J",
+              "X",
+              "T",
+              "W"
+            ]
+          ],
+          "choices": [
+            "M",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.370126083000006,
+          "loadSeconds": 0.014402584,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 5,
+      "interactions": [
+        {
+          "agents": [
+            3,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "J",
+              "M",
+              "W",
+              "Z",
+              "R",
+              "K",
+              "T",
+              "X",
+              "Q",
+              "F"
+            ],
+            [
+              "J",
+              "Z",
+              "M",
+              "T",
+              "W",
+              "F",
+              "K",
+              "Q",
+              "R",
+              "X"
+            ]
+          ],
+          "choices": [
+            "M",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            6,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "X",
+              "R",
+              "J",
+              "Z",
+              "M",
+              "Q",
+              "T",
+              "F",
+              "W"
+            ],
+            [
+              "M",
+              "F",
+              "K",
+              "R",
+              "Z",
+              "Q",
+              "J",
+              "W",
+              "X",
+              "T"
+            ]
+          ],
+          "choices": [
+            "W",
+            "T"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            4,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "Q",
+              "J",
+              "R",
+              "F",
+              "W",
+              "M",
+              "K",
+              "Z",
+              "T"
+            ],
+            [
+              "K",
+              "Z",
+              "R",
+              "M",
+              "T",
+              "W",
+              "F",
+              "Q",
+              "X",
+              "J"
+            ]
+          ],
+          "choices": [
+            "R",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            7,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "T",
+              "X",
+              "Z",
+              "R",
+              "W",
+              "F",
+              "J",
+              "Q",
+              "M"
+            ],
+            [
+              "W",
+              "R",
+              "M",
+              "F",
+              "Q",
+              "X",
+              "J",
+              "Z",
+              "T",
+              "K"
+            ]
+          ],
+          "choices": [
+            "R",
+            "W"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.656732333000004,
+          "loadSeconds": 0.014644707,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 6,
+      "interactions": [
+        {
+          "agents": [
+            2,
+            6
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "W",
+              "F",
+              "T",
+              "Z",
+              "Q",
+              "M",
+              "K",
+              "R",
+              "X",
+              "J"
+            ],
+            [
+              "R",
+              "T",
+              "X",
+              "Q",
+              "K",
+              "J",
+              "F",
+              "Z",
+              "W",
+              "M"
+            ]
+          ],
+          "choices": [
+            "X",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            7,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "X",
+              "M",
+              "R",
+              "K",
+              "Q",
+              "F",
+              "T",
+              "J",
+              "W"
+            ],
+            [
+              "X",
+              "Q",
+              "J",
+              "M",
+              "Z",
+              "R",
+              "W",
+              "F",
+              "T",
+              "K"
+            ]
+          ],
+          "choices": [
+            "R",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            5,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "M",
+              "R",
+              "F",
+              "W",
+              "Q",
+              "X",
+              "T",
+              "K",
+              "J",
+              "Z"
+            ],
+            [
+              "Q",
+              "T",
+              "Z",
+              "J",
+              "K",
+              "R",
+              "W",
+              "X",
+              "M",
+              "F"
+            ]
+          ],
+          "choices": [
+            "X",
+            "M"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            1,
+            4
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "R",
+              "J",
+              "M",
+              "W",
+              "X",
+              "K",
+              "Q",
+              "F",
+              "T"
+            ],
+            [
+              "W",
+              "T",
+              "Z",
+              "K",
+              "X",
+              "J",
+              "F",
+              "Q",
+              "M",
+              "R"
+            ]
+          ],
+          "choices": [
+            "W",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.521267460999994,
+          "loadSeconds": 0.014015124,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 7,
+      "interactions": [
+        {
+          "agents": [
+            6,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "R",
+              "Z",
+              "Q",
+              "F",
+              "J",
+              "T",
+              "W",
+              "K",
+              "M"
+            ],
+            [
+              "F",
+              "J",
+              "W",
+              "K",
+              "T",
+              "R",
+              "X",
+              "Q",
+              "Z",
+              "M"
+            ]
+          ],
+          "choices": [
+            "X",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            5,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "F",
+              "T",
+              "M",
+              "Q",
+              "J",
+              "X",
+              "K",
+              "W",
+              "R"
+            ],
+            [
+              "Q",
+              "M",
+              "F",
+              "W",
+              "Z",
+              "T",
+              "K",
+              "J",
+              "X",
+              "R"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            3,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "W",
+              "R",
+              "K",
+              "T",
+              "F",
+              "Q",
+              "J",
+              "M",
+              "X"
+            ],
+            [
+              "T",
+              "J",
+              "X",
+              "R",
+              "K",
+              "M",
+              "W",
+              "Q",
+              "Z",
+              "F"
+            ]
+          ],
+          "choices": [
+            "M",
+            "W"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            2,
+            4
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "Z",
+              "Q",
+              "J",
+              "M",
+              "F",
+              "K",
+              "W",
+              "T",
+              "X"
+            ],
+            [
+              "W",
+              "F",
+              "X",
+              "T",
+              "K",
+              "Z",
+              "M",
+              "J",
+              "Q",
+              "R"
+            ]
+          ],
+          "choices": [
+            "X",
+            "W"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.3411494979999965,
+          "loadSeconds": 0.012328167000000001,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 8,
+      "interactions": [
+        {
+          "agents": [
+            4,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "R",
+              "X",
+              "Q",
+              "J",
+              "Z",
+              "F",
+              "W",
+              "M",
+              "T"
+            ],
+            [
+              "W",
+              "K",
+              "M",
+              "R",
+              "T",
+              "F",
+              "X",
+              "Q",
+              "J",
+              "Z"
+            ]
+          ],
+          "choices": [
+            "R",
+            "W"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            6,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "J",
+              "R",
+              "X",
+              "Z",
+              "Q",
+              "M",
+              "T",
+              "F",
+              "W"
+            ],
+            [
+              "X",
+              "F",
+              "R",
+              "T",
+              "W",
+              "Q",
+              "K",
+              "J",
+              "M",
+              "Z"
+            ]
+          ],
+          "choices": [
+            "W",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            5,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "X",
+              "T",
+              "J",
+              "Q",
+              "Z",
+              "R",
+              "W",
+              "F",
+              "M"
+            ],
+            [
+              "K",
+              "Q",
+              "T",
+              "M",
+              "F",
+              "X",
+              "R",
+              "J",
+              "W",
+              "Z"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            0,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "Q",
+              "X",
+              "T",
+              "R",
+              "W",
+              "J",
+              "F",
+              "M",
+              "K"
+            ],
+            [
+              "M",
+              "J",
+              "Z",
+              "W",
+              "T",
+              "X",
+              "K",
+              "F",
+              "R",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "X",
+            "M"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.532565707999989,
+          "loadSeconds": 0.014528293,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 9,
+      "interactions": [
+        {
+          "agents": [
+            6,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "M",
+              "R",
+              "Q",
+              "W",
+              "T",
+              "K",
+              "Z",
+              "J",
+              "F"
+            ],
+            [
+              "F",
+              "W",
+              "T",
+              "R",
+              "J",
+              "X",
+              "K",
+              "Z",
+              "Q",
+              "M"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            0,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "F",
+              "J",
+              "R",
+              "Q",
+              "M",
+              "Z",
+              "W",
+              "K",
+              "T"
+            ],
+            [
+              "T",
+              "X",
+              "R",
+              "M",
+              "F",
+              "Z",
+              "J",
+              "K",
+              "W",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            4,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "F",
+              "Q",
+              "W",
+              "M",
+              "Z",
+              "T",
+              "X",
+              "K",
+              "R",
+              "J"
+            ],
+            [
+              "Z",
+              "K",
+              "M",
+              "R",
+              "X",
+              "Q",
+              "T",
+              "F",
+              "J",
+              "W"
+            ]
+          ],
+          "choices": [
+            "R",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            1,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "W",
+              "Q",
+              "F",
+              "M",
+              "J",
+              "Z",
+              "T",
+              "K",
+              "R",
+              "X"
+            ],
+            [
+              "R",
+              "J",
+              "K",
+              "Q",
+              "M",
+              "X",
+              "W",
+              "T",
+              "F",
+              "Z"
+            ]
+          ],
+          "choices": [
+            "W",
+            "M"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.592328083999995,
+          "loadSeconds": 0.014050958999999998,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 10,
+      "interactions": [
+        {
+          "agents": [
+            1,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "F",
+              "Z",
+              "Q",
+              "T",
+              "X",
+              "W",
+              "K",
+              "R",
+              "J",
+              "M"
+            ],
+            [
+              "J",
+              "R",
+              "Z",
+              "K",
+              "T",
+              "F",
+              "W",
+              "M",
+              "Q",
+              "X"
+            ]
+          ],
+          "choices": [
+            "W",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            7,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Q",
+              "K",
+              "R",
+              "J",
+              "X",
+              "T",
+              "M",
+              "W",
+              "Z",
+              "F"
+            ],
+            [
+              "Z",
+              "M",
+              "J",
+              "Q",
+              "R",
+              "X",
+              "T",
+              "F",
+              "K",
+              "W"
+            ]
+          ],
+          "choices": [
+            "R",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            6,
+            4
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "W",
+              "F",
+              "Q",
+              "Z",
+              "K",
+              "X",
+              "J",
+              "R",
+              "M",
+              "T"
+            ],
+            [
+              "M",
+              "X",
+              "R",
+              "Z",
+              "F",
+              "W",
+              "J",
+              "Q",
+              "T",
+              "K"
+            ]
+          ],
+          "choices": [
+            "X",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            3,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "T",
+              "K",
+              "M",
+              "W",
+              "R",
+              "X",
+              "J",
+              "Z",
+              "F",
+              "Q"
+            ],
+            [
+              "R",
+              "M",
+              "Q",
+              "W",
+              "Z",
+              "J",
+              "F",
+              "T",
+              "X",
+              "K"
+            ]
+          ],
+          "choices": [
+            "M",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.540663000000009,
+          "loadSeconds": 0.013622417000000001,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 11,
+      "interactions": [
+        {
+          "agents": [
+            3,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "F",
+              "T",
+              "Q",
+              "Z",
+              "K",
+              "W",
+              "R",
+              "M",
+              "J",
+              "X"
+            ],
+            [
+              "J",
+              "F",
+              "Z",
+              "T",
+              "Q",
+              "K",
+              "W",
+              "X",
+              "M",
+              "R"
+            ]
+          ],
+          "choices": [
+            "M",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            7,
+            6
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "X",
+              "M",
+              "T",
+              "R",
+              "Z",
+              "J",
+              "F",
+              "W",
+              "Q"
+            ],
+            [
+              "T",
+              "J",
+              "X",
+              "R",
+              "F",
+              "Q",
+              "Z",
+              "K",
+              "W",
+              "M"
+            ]
+          ],
+          "choices": [
+            "R",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            5,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "J",
+              "X",
+              "T",
+              "F",
+              "M",
+              "W",
+              "K",
+              "Q",
+              "R",
+              "Z"
+            ],
+            [
+              "W",
+              "X",
+              "Z",
+              "T",
+              "M",
+              "K",
+              "J",
+              "Q",
+              "R",
+              "F"
+            ]
+          ],
+          "choices": [
+            "X",
+            "W"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            2,
+            4
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "T",
+              "Q",
+              "Z",
+              "R",
+              "M",
+              "F",
+              "J",
+              "X",
+              "W"
+            ],
+            [
+              "X",
+              "M",
+              "Z",
+              "R",
+              "K",
+              "T",
+              "F",
+              "Q",
+              "W",
+              "J"
+            ]
+          ],
+          "choices": [
+            "X",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.464271002000004,
+          "loadSeconds": 0.014722166,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 12,
+      "interactions": [
+        {
+          "agents": [
+            2,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Q",
+              "K",
+              "R",
+              "F",
+              "Z",
+              "X",
+              "J",
+              "W",
+              "M",
+              "T"
+            ],
+            [
+              "Q",
+              "T",
+              "K",
+              "W",
+              "X",
+              "F",
+              "M",
+              "Z",
+              "J",
+              "R"
+            ]
+          ],
+          "choices": [
+            "X",
+            "M"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            7,
+            6
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "J",
+              "Q",
+              "Z",
+              "W",
+              "X",
+              "M",
+              "R",
+              "F",
+              "T",
+              "K"
+            ],
+            [
+              "Q",
+              "X",
+              "J",
+              "W",
+              "K",
+              "R",
+              "F",
+              "M",
+              "T",
+              "Z"
+            ]
+          ],
+          "choices": [
+            "R",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            1,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Q",
+              "W",
+              "T",
+              "Z",
+              "F",
+              "M",
+              "R",
+              "J",
+              "K",
+              "X"
+            ],
+            [
+              "R",
+              "K",
+              "X",
+              "T",
+              "Q",
+              "F",
+              "J",
+              "M",
+              "Z",
+              "W"
+            ]
+          ],
+          "choices": [
+            "W",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            0,
+            4
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "T",
+              "W",
+              "Z",
+              "R",
+              "Q",
+              "X",
+              "F",
+              "J",
+              "M",
+              "K"
+            ],
+            [
+              "W",
+              "Z",
+              "X",
+              "Q",
+              "F",
+              "K",
+              "M",
+              "T",
+              "R",
+              "J"
+            ]
+          ],
+          "choices": [
+            "X",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.595934001000003,
+          "loadSeconds": 0.014996292000000001,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 13,
+      "interactions": [
+        {
+          "agents": [
+            6,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "W",
+              "X",
+              "R",
+              "K",
+              "T",
+              "J",
+              "Q",
+              "F",
+              "Z",
+              "M"
+            ],
+            [
+              "R",
+              "F",
+              "K",
+              "Q",
+              "T",
+              "Z",
+              "M",
+              "W",
+              "J",
+              "X"
+            ]
+          ],
+          "choices": [
+            "X",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            3,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "T",
+              "X",
+              "F",
+              "Z",
+              "J",
+              "K",
+              "W",
+              "M",
+              "R",
+              "Q"
+            ],
+            [
+              "Q",
+              "F",
+              "J",
+              "X",
+              "K",
+              "R",
+              "Z",
+              "W",
+              "M",
+              "T"
+            ]
+          ],
+          "choices": [
+            "M",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            5,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "Q",
+              "X",
+              "F",
+              "R",
+              "M",
+              "J",
+              "W",
+              "T",
+              "K"
+            ],
+            [
+              "X",
+              "Q",
+              "F",
+              "T",
+              "W",
+              "J",
+              "K",
+              "Z",
+              "R",
+              "M"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            4,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "J",
+              "M",
+              "W",
+              "Q",
+              "R",
+              "F",
+              "Z",
+              "X",
+              "T",
+              "K"
+            ],
+            [
+              "J",
+              "Q",
+              "M",
+              "X",
+              "Z",
+              "R",
+              "W",
+              "T",
+              "F",
+              "K"
+            ]
+          ],
+          "choices": [
+            "R",
+            "W"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.615845084000007,
+          "loadSeconds": 0.015633543,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 14,
+      "interactions": [
+        {
+          "agents": [
+            6,
+            4
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "Q",
+              "Z",
+              "J",
+              "M",
+              "F",
+              "X",
+              "W",
+              "T",
+              "R"
+            ],
+            [
+              "Z",
+              "X",
+              "W",
+              "F",
+              "R",
+              "K",
+              "Q",
+              "T",
+              "M",
+              "J"
+            ]
+          ],
+          "choices": [
+            "X",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            0,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "Z",
+              "Q",
+              "T",
+              "M",
+              "R",
+              "W",
+              "J",
+              "X",
+              "F"
+            ],
+            [
+              "M",
+              "Q",
+              "Z",
+              "K",
+              "R",
+              "J",
+              "W",
+              "T",
+              "F",
+              "X"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            7,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "F",
+              "J",
+              "T",
+              "W",
+              "M",
+              "K",
+              "Q",
+              "R",
+              "X"
+            ],
+            [
+              "W",
+              "J",
+              "R",
+              "T",
+              "F",
+              "Z",
+              "K",
+              "X",
+              "M",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "R",
+            "M"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            1,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "T",
+              "Q",
+              "Z",
+              "M",
+              "K",
+              "R",
+              "W",
+              "F",
+              "X",
+              "J"
+            ],
+            [
+              "M",
+              "W",
+              "X",
+              "Q",
+              "F",
+              "T",
+              "J",
+              "K",
+              "R",
+              "Z"
+            ]
+          ],
+          "choices": [
+            "W",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.439172500999987,
+          "loadSeconds": 0.014123291999999999,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 15,
+      "interactions": [
+        {
+          "agents": [
+            1,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "M",
+              "W",
+              "F",
+              "K",
+              "T",
+              "X",
+              "R",
+              "J",
+              "Q"
+            ],
+            [
+              "T",
+              "J",
+              "K",
+              "Z",
+              "X",
+              "M",
+              "W",
+              "Q",
+              "R",
+              "F"
+            ]
+          ],
+          "choices": [
+            "W",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            3,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "W",
+              "F",
+              "Q",
+              "R",
+              "X",
+              "T",
+              "J",
+              "K",
+              "M"
+            ],
+            [
+              "T",
+              "Q",
+              "K",
+              "F",
+              "Z",
+              "J",
+              "W",
+              "X",
+              "R",
+              "M"
+            ]
+          ],
+          "choices": [
+            "M",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            4,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "W",
+              "Q",
+              "M",
+              "K",
+              "F",
+              "R",
+              "T",
+              "J",
+              "X"
+            ],
+            [
+              "X",
+              "R",
+              "M",
+              "J",
+              "T",
+              "W",
+              "K",
+              "F",
+              "Z",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            0,
+            6
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Q",
+              "F",
+              "T",
+              "M",
+              "J",
+              "X",
+              "K",
+              "W",
+              "Z",
+              "R"
+            ],
+            [
+              "R",
+              "F",
+              "Z",
+              "Q",
+              "M",
+              "X",
+              "W",
+              "K",
+              "T",
+              "J"
+            ]
+          ],
+          "choices": [
+            "X",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.394769498999985,
+          "loadSeconds": 0.014068292999999999,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 16,
+      "interactions": [
+        {
+          "agents": [
+            7,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "F",
+              "W",
+              "X",
+              "Z",
+              "R",
+              "Q",
+              "J",
+              "M",
+              "T"
+            ],
+            [
+              "M",
+              "Z",
+              "W",
+              "K",
+              "F",
+              "Q",
+              "X",
+              "T",
+              "R",
+              "J"
+            ]
+          ],
+          "choices": [
+            "R",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            4,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "K",
+              "Q",
+              "Z",
+              "F",
+              "J",
+              "T",
+              "W",
+              "M",
+              "R"
+            ],
+            [
+              "R",
+              "W",
+              "Z",
+              "X",
+              "T",
+              "J",
+              "K",
+              "F",
+              "M",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "X",
+            "M"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            1,
+            6
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "F",
+              "X",
+              "R",
+              "T",
+              "Q",
+              "M",
+              "K",
+              "W",
+              "J",
+              "Z"
+            ],
+            [
+              "W",
+              "F",
+              "J",
+              "R",
+              "T",
+              "Z",
+              "M",
+              "Q",
+              "K",
+              "X"
+            ]
+          ],
+          "choices": [
+            "W",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            2,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "F",
+              "Q",
+              "M",
+              "T",
+              "W",
+              "J",
+              "R",
+              "Z",
+              "X",
+              "K"
+            ],
+            [
+              "R",
+              "Q",
+              "M",
+              "K",
+              "Z",
+              "J",
+              "W",
+              "T",
+              "F",
+              "X"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.518843374999989,
+          "loadSeconds": 0.014130333,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 17,
+      "interactions": [
+        {
+          "agents": [
+            7,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "J",
+              "X",
+              "Q",
+              "R",
+              "W",
+              "F",
+              "T",
+              "Z",
+              "K",
+              "M"
+            ],
+            [
+              "M",
+              "K",
+              "T",
+              "J",
+              "Q",
+              "X",
+              "Z",
+              "F",
+              "W",
+              "R"
+            ]
+          ],
+          "choices": [
+            "R",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            1,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "X",
+              "K",
+              "W",
+              "Q",
+              "R",
+              "F",
+              "M",
+              "T",
+              "J"
+            ],
+            [
+              "J",
+              "W",
+              "Q",
+              "T",
+              "F",
+              "X",
+              "K",
+              "M",
+              "Z",
+              "R"
+            ]
+          ],
+          "choices": [
+            "W",
+            "M"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            4,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "J",
+              "W",
+              "R",
+              "T",
+              "X",
+              "F",
+              "K",
+              "Q",
+              "M",
+              "Z"
+            ],
+            [
+              "Q",
+              "X",
+              "W",
+              "R",
+              "T",
+              "J",
+              "Z",
+              "M",
+              "F",
+              "K"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            6,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "T",
+              "J",
+              "K",
+              "Z",
+              "Q",
+              "X",
+              "W",
+              "M",
+              "F",
+              "R"
+            ],
+            [
+              "F",
+              "Q",
+              "J",
+              "M",
+              "R",
+              "W",
+              "T",
+              "K",
+              "Z",
+              "X"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.477245833000012,
+          "loadSeconds": 0.01350096,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 18,
+      "interactions": [
+        {
+          "agents": [
+            3,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "T",
+              "F",
+              "X",
+              "W",
+              "K",
+              "Q",
+              "J",
+              "Z",
+              "M",
+              "R"
+            ],
+            [
+              "Z",
+              "M",
+              "X",
+              "R",
+              "W",
+              "J",
+              "K",
+              "Q",
+              "F",
+              "T"
+            ]
+          ],
+          "choices": [
+            "M",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            4,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "J",
+              "X",
+              "T",
+              "Q",
+              "M",
+              "Z",
+              "F",
+              "W",
+              "R"
+            ],
+            [
+              "F",
+              "M",
+              "J",
+              "W",
+              "X",
+              "R",
+              "Q",
+              "T",
+              "K",
+              "Z"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            0,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "W",
+              "M",
+              "X",
+              "R",
+              "F",
+              "K",
+              "Q",
+              "T",
+              "J"
+            ],
+            [
+              "T",
+              "W",
+              "M",
+              "Z",
+              "K",
+              "R",
+              "Q",
+              "J",
+              "X",
+              "F"
+            ]
+          ],
+          "choices": [
+            "X",
+            "W"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            7,
+            6
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "J",
+              "Q",
+              "M",
+              "W",
+              "X",
+              "K",
+              "F",
+              "T",
+              "Z"
+            ],
+            [
+              "Q",
+              "M",
+              "F",
+              "X",
+              "Z",
+              "W",
+              "T",
+              "R",
+              "K",
+              "J"
+            ]
+          ],
+          "choices": [
+            "R",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.433801166000023,
+          "loadSeconds": 0.012747584,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 19,
+      "interactions": [
+        {
+          "agents": [
+            4,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "F",
+              "J",
+              "T",
+              "Z",
+              "X",
+              "Q",
+              "M",
+              "W",
+              "R",
+              "K"
+            ],
+            [
+              "T",
+              "M",
+              "F",
+              "K",
+              "R",
+              "Q",
+              "Z",
+              "W",
+              "X",
+              "J"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            6,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "T",
+              "W",
+              "R",
+              "F",
+              "X",
+              "Z",
+              "Q",
+              "J",
+              "M",
+              "K"
+            ],
+            [
+              "W",
+              "Q",
+              "M",
+              "R",
+              "K",
+              "J",
+              "X",
+              "T",
+              "F",
+              "Z"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            3,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "J",
+              "Q",
+              "X",
+              "F",
+              "Z",
+              "R",
+              "T",
+              "M",
+              "K",
+              "W"
+            ],
+            [
+              "X",
+              "M",
+              "Z",
+              "R",
+              "F",
+              "W",
+              "J",
+              "Q",
+              "T",
+              "K"
+            ]
+          ],
+          "choices": [
+            "M",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            7,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "T",
+              "M",
+              "W",
+              "X",
+              "J",
+              "K",
+              "R",
+              "F",
+              "Q"
+            ],
+            [
+              "Q",
+              "X",
+              "K",
+              "W",
+              "F",
+              "J",
+              "M",
+              "Z",
+              "T",
+              "R"
+            ]
+          ],
+          "choices": [
+            "R",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.475240955000004,
+          "loadSeconds": 0.013735084,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 20,
+      "interactions": [
+        {
+          "agents": [
+            3,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "T",
+              "M",
+              "K",
+              "Q",
+              "R",
+              "J",
+              "Z",
+              "W",
+              "F",
+              "X"
+            ],
+            [
+              "R",
+              "Q",
+              "M",
+              "T",
+              "X",
+              "F",
+              "Z",
+              "K",
+              "W",
+              "J"
+            ]
+          ],
+          "choices": [
+            "M",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            6,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "W",
+              "K",
+              "F",
+              "M",
+              "T",
+              "Z",
+              "Q",
+              "J",
+              "R"
+            ],
+            [
+              "Q",
+              "Z",
+              "R",
+              "W",
+              "F",
+              "X",
+              "T",
+              "J",
+              "M",
+              "K"
+            ]
+          ],
+          "choices": [
+            "X",
+            "W"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            2,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "Q",
+              "M",
+              "X",
+              "R",
+              "F",
+              "T",
+              "J",
+              "Z",
+              "W"
+            ],
+            [
+              "M",
+              "Z",
+              "X",
+              "T",
+              "W",
+              "Q",
+              "J",
+              "R",
+              "F",
+              "K"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            0,
+            4
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "J",
+              "T",
+              "R",
+              "Z",
+              "W",
+              "K",
+              "X",
+              "M",
+              "Q",
+              "F"
+            ],
+            [
+              "Z",
+              "J",
+              "M",
+              "T",
+              "K",
+              "Q",
+              "F",
+              "R",
+              "X",
+              "W"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.206929710000011,
+          "loadSeconds": 0.013940209,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 21,
+      "interactions": [
+        {
+          "agents": [
+            3,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "M",
+              "K",
+              "J",
+              "X",
+              "W",
+              "F",
+              "Z",
+              "Q",
+              "R",
+              "T"
+            ],
+            [
+              "K",
+              "Q",
+              "T",
+              "M",
+              "Z",
+              "F",
+              "R",
+              "W",
+              "X",
+              "J"
+            ]
+          ],
+          "choices": [
+            "M",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            6,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "W",
+              "Z",
+              "R",
+              "X",
+              "T",
+              "J",
+              "M",
+              "Q",
+              "K",
+              "F"
+            ],
+            [
+              "M",
+              "J",
+              "R",
+              "T",
+              "X",
+              "W",
+              "Q",
+              "F",
+              "K",
+              "Z"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            4,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "J",
+              "F",
+              "W",
+              "Z",
+              "R",
+              "T",
+              "M",
+              "Q",
+              "X"
+            ],
+            [
+              "R",
+              "T",
+              "J",
+              "K",
+              "Z",
+              "X",
+              "W",
+              "M",
+              "Q",
+              "F"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            1,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "T",
+              "Q",
+              "W",
+              "J",
+              "K",
+              "R",
+              "Z",
+              "M",
+              "F"
+            ],
+            [
+              "W",
+              "F",
+              "T",
+              "K",
+              "J",
+              "Z",
+              "X",
+              "M",
+              "R",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "X",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.248109540000016,
+          "loadSeconds": 0.0135215,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 22,
+      "interactions": [
+        {
+          "agents": [
+            5,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Q",
+              "M",
+              "T",
+              "W",
+              "K",
+              "F",
+              "R",
+              "Z",
+              "X",
+              "J"
+            ],
+            [
+              "J",
+              "T",
+              "K",
+              "F",
+              "Q",
+              "R",
+              "M",
+              "Z",
+              "W",
+              "X"
+            ]
+          ],
+          "choices": [
+            "X",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            4,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "W",
+              "Z",
+              "K",
+              "Q",
+              "T",
+              "M",
+              "X",
+              "R",
+              "F",
+              "J"
+            ],
+            [
+              "F",
+              "W",
+              "X",
+              "K",
+              "T",
+              "Z",
+              "J",
+              "R",
+              "Q",
+              "M"
+            ]
+          ],
+          "choices": [
+            "X",
+            "M"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            6,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "W",
+              "J",
+              "X",
+              "F",
+              "T",
+              "M",
+              "Z",
+              "Q",
+              "K"
+            ],
+            [
+              "F",
+              "X",
+              "W",
+              "T",
+              "K",
+              "Q",
+              "R",
+              "M",
+              "Z",
+              "J"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            1,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "T",
+              "F",
+              "K",
+              "X",
+              "W",
+              "J",
+              "Z",
+              "Q",
+              "M"
+            ],
+            [
+              "W",
+              "K",
+              "R",
+              "Z",
+              "F",
+              "J",
+              "M",
+              "X",
+              "T",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.460613581000004,
+          "loadSeconds": 0.013305374000000002,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 23,
+      "interactions": [
+        {
+          "agents": [
+            0,
+            6
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "X",
+              "Z",
+              "K",
+              "M",
+              "J",
+              "T",
+              "F",
+              "W",
+              "Q"
+            ],
+            [
+              "R",
+              "F",
+              "W",
+              "Z",
+              "M",
+              "X",
+              "K",
+              "Q",
+              "T",
+              "J"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            1,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "J",
+              "M",
+              "T",
+              "W",
+              "Q",
+              "F",
+              "Z",
+              "K",
+              "X"
+            ],
+            [
+              "R",
+              "W",
+              "Z",
+              "J",
+              "M",
+              "K",
+              "F",
+              "X",
+              "T",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "X",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            7,
+            4
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "W",
+              "Z",
+              "K",
+              "Q",
+              "J",
+              "X",
+              "M",
+              "F",
+              "T"
+            ],
+            [
+              "R",
+              "Z",
+              "K",
+              "M",
+              "X",
+              "Q",
+              "F",
+              "J",
+              "W",
+              "T"
+            ]
+          ],
+          "choices": [
+            "R",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            2,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "F",
+              "K",
+              "J",
+              "T",
+              "Q",
+              "R",
+              "Z",
+              "W",
+              "M"
+            ],
+            [
+              "W",
+              "T",
+              "Q",
+              "X",
+              "M",
+              "K",
+              "Z",
+              "J",
+              "R",
+              "F"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.464337666999981,
+          "loadSeconds": 0.013062832000000002,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 24,
+      "interactions": [
+        {
+          "agents": [
+            1,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "T",
+              "Q",
+              "J",
+              "F",
+              "X",
+              "M",
+              "K",
+              "Z",
+              "W"
+            ],
+            [
+              "T",
+              "X",
+              "M",
+              "F",
+              "K",
+              "Z",
+              "Q",
+              "J",
+              "W",
+              "R"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            2,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "Q",
+              "T",
+              "J",
+              "X",
+              "M",
+              "F",
+              "W",
+              "R",
+              "K"
+            ],
+            [
+              "F",
+              "Q",
+              "Z",
+              "T",
+              "J",
+              "K",
+              "W",
+              "R",
+              "M",
+              "X"
+            ]
+          ],
+          "choices": [
+            "X",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            5,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "W",
+              "K",
+              "F",
+              "Z",
+              "M",
+              "J",
+              "X",
+              "T",
+              "Q",
+              "R"
+            ],
+            [
+              "W",
+              "K",
+              "Z",
+              "X",
+              "Q",
+              "M",
+              "F",
+              "T",
+              "J",
+              "R"
+            ]
+          ],
+          "choices": [
+            "X",
+            "M"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            4,
+            6
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "Q",
+              "T",
+              "M",
+              "Z",
+              "X",
+              "J",
+              "F",
+              "W",
+              "K"
+            ],
+            [
+              "K",
+              "J",
+              "Q",
+              "M",
+              "T",
+              "W",
+              "Z",
+              "X",
+              "F",
+              "R"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.376548789999987,
+          "loadSeconds": 0.014906626999999999,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 25,
+      "interactions": [
+        {
+          "agents": [
+            7,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "J",
+              "W",
+              "Q",
+              "T",
+              "K",
+              "X",
+              "R",
+              "F",
+              "M"
+            ],
+            [
+              "K",
+              "F",
+              "Z",
+              "M",
+              "T",
+              "X",
+              "Q",
+              "R",
+              "W",
+              "J"
+            ]
+          ],
+          "choices": [
+            "R",
+            "M"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            4,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "W",
+              "J",
+              "F",
+              "T",
+              "Z",
+              "K",
+              "R",
+              "X",
+              "Q",
+              "M"
+            ],
+            [
+              "F",
+              "R",
+              "T",
+              "X",
+              "Z",
+              "Q",
+              "J",
+              "M",
+              "K",
+              "W"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            6,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "T",
+              "F",
+              "M",
+              "Q",
+              "Z",
+              "R",
+              "K",
+              "W",
+              "X",
+              "J"
+            ],
+            [
+              "T",
+              "Z",
+              "M",
+              "F",
+              "W",
+              "K",
+              "X",
+              "J",
+              "Q",
+              "R"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            0,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "R",
+              "F",
+              "K",
+              "J",
+              "M",
+              "W",
+              "Z",
+              "T",
+              "Q"
+            ],
+            [
+              "R",
+              "Q",
+              "J",
+              "T",
+              "M",
+              "K",
+              "Z",
+              "W",
+              "X",
+              "F"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.172541667000033,
+          "loadSeconds": 0.013189625,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 26,
+      "interactions": [
+        {
+          "agents": [
+            5,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "J",
+              "W",
+              "F",
+              "X",
+              "K",
+              "R",
+              "T",
+              "Q",
+              "M",
+              "Z"
+            ],
+            [
+              "R",
+              "F",
+              "K",
+              "X",
+              "M",
+              "J",
+              "Q",
+              "Z",
+              "W",
+              "T"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            4,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "Z",
+              "K",
+              "T",
+              "M",
+              "J",
+              "W",
+              "F",
+              "Q",
+              "X"
+            ],
+            [
+              "J",
+              "T",
+              "W",
+              "Q",
+              "K",
+              "M",
+              "Z",
+              "X",
+              "R",
+              "F"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            0,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "W",
+              "M",
+              "Q",
+              "K",
+              "R",
+              "Z",
+              "X",
+              "F",
+              "J",
+              "T"
+            ],
+            [
+              "T",
+              "X",
+              "J",
+              "Z",
+              "F",
+              "K",
+              "W",
+              "Q",
+              "M",
+              "R"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            6,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Q",
+              "M",
+              "T",
+              "J",
+              "F",
+              "R",
+              "K",
+              "X",
+              "W",
+              "Z"
+            ],
+            [
+              "K",
+              "F",
+              "Q",
+              "Z",
+              "R",
+              "M",
+              "W",
+              "T",
+              "J",
+              "X"
+            ]
+          ],
+          "choices": [
+            "X",
+            "R"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.319800041999983,
+          "loadSeconds": 0.016710251000000002,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 27,
+      "interactions": [
+        {
+          "agents": [
+            6,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "F",
+              "W",
+              "Q",
+              "K",
+              "J",
+              "M",
+              "R",
+              "Z",
+              "X",
+              "T"
+            ],
+            [
+              "M",
+              "Z",
+              "F",
+              "J",
+              "T",
+              "K",
+              "X",
+              "W",
+              "R",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            4,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "J",
+              "W",
+              "T",
+              "K",
+              "F",
+              "R",
+              "M",
+              "Z",
+              "Q"
+            ],
+            [
+              "F",
+              "M",
+              "J",
+              "X",
+              "Q",
+              "W",
+              "K",
+              "T",
+              "Z",
+              "R"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            7,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "T",
+              "X",
+              "J",
+              "M",
+              "K",
+              "F",
+              "Z",
+              "R",
+              "Q",
+              "W"
+            ],
+            [
+              "T",
+              "M",
+              "W",
+              "J",
+              "Z",
+              "K",
+              "F",
+              "X",
+              "R",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "R",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": false
+        },
+        {
+          "agents": [
+            0,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Q",
+              "Z",
+              "J",
+              "M",
+              "R",
+              "X",
+              "K",
+              "W",
+              "T",
+              "F"
+            ],
+            [
+              "Q",
+              "M",
+              "W",
+              "X",
+              "R",
+              "Z",
+              "F",
+              "J",
+              "K",
+              "T"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.389242165999988,
+          "loadSeconds": 0.012878125,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 28,
+      "interactions": [
+        {
+          "agents": [
+            6,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "J",
+              "Z",
+              "W",
+              "T",
+              "M",
+              "X",
+              "Q",
+              "F",
+              "K",
+              "R"
+            ],
+            [
+              "K",
+              "Q",
+              "J",
+              "T",
+              "R",
+              "W",
+              "F",
+              "M",
+              "Z",
+              "X"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            4,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "F",
+              "K",
+              "Q",
+              "Z",
+              "X",
+              "W",
+              "T",
+              "J",
+              "R",
+              "M"
+            ],
+            [
+              "X",
+              "Q",
+              "W",
+              "F",
+              "T",
+              "Z",
+              "K",
+              "J",
+              "M",
+              "R"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            2,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "Z",
+              "T",
+              "Q",
+              "K",
+              "M",
+              "X",
+              "J",
+              "F",
+              "W"
+            ],
+            [
+              "T",
+              "W",
+              "J",
+              "Z",
+              "M",
+              "K",
+              "F",
+              "X",
+              "R",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            0,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "Z",
+              "R",
+              "F",
+              "J",
+              "W",
+              "X",
+              "Q",
+              "M",
+              "T"
+            ],
+            [
+              "M",
+              "R",
+              "J",
+              "X",
+              "T",
+              "Q",
+              "F",
+              "W",
+              "K",
+              "Z"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.357617625999993,
+          "loadSeconds": 0.012950082,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 29,
+      "interactions": [
+        {
+          "agents": [
+            3,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "J",
+              "F",
+              "Z",
+              "K",
+              "T",
+              "Q",
+              "W",
+              "R",
+              "M",
+              "X"
+            ],
+            [
+              "Z",
+              "J",
+              "W",
+              "X",
+              "K",
+              "R",
+              "T",
+              "F",
+              "Q",
+              "M"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            0,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "T",
+              "X",
+              "Z",
+              "F",
+              "M",
+              "W",
+              "K",
+              "R",
+              "Q",
+              "J"
+            ],
+            [
+              "Z",
+              "M",
+              "R",
+              "T",
+              "Q",
+              "X",
+              "W",
+              "K",
+              "J",
+              "F"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            7,
+            6
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "F",
+              "W",
+              "M",
+              "J",
+              "X",
+              "T",
+              "Z",
+              "R",
+              "Q",
+              "K"
+            ],
+            [
+              "T",
+              "J",
+              "F",
+              "R",
+              "X",
+              "Z",
+              "K",
+              "W",
+              "M",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            5,
+            4
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "W",
+              "T",
+              "Z",
+              "Q",
+              "M",
+              "J",
+              "F",
+              "R",
+              "K"
+            ],
+            [
+              "F",
+              "Q",
+              "W",
+              "R",
+              "K",
+              "T",
+              "M",
+              "Z",
+              "X",
+              "J"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.201226501999955,
+          "loadSeconds": 0.012390168,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 30,
+      "interactions": [
+        {
+          "agents": [
+            0,
+            4
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "M",
+              "T",
+              "K",
+              "R",
+              "J",
+              "X",
+              "W",
+              "F",
+              "Q",
+              "Z"
+            ],
+            [
+              "F",
+              "T",
+              "J",
+              "Z",
+              "R",
+              "K",
+              "W",
+              "Q",
+              "X",
+              "M"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            3,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "W",
+              "X",
+              "T",
+              "Q",
+              "K",
+              "R",
+              "Z",
+              "F",
+              "J",
+              "M"
+            ],
+            [
+              "R",
+              "Q",
+              "Z",
+              "T",
+              "M",
+              "K",
+              "W",
+              "X",
+              "F",
+              "J"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            1,
+            6
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "J",
+              "T",
+              "R",
+              "Q",
+              "F",
+              "M",
+              "Z",
+              "X",
+              "W"
+            ],
+            [
+              "Z",
+              "R",
+              "J",
+              "M",
+              "K",
+              "X",
+              "T",
+              "F",
+              "Q",
+              "W"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            5,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "F",
+              "J",
+              "R",
+              "W",
+              "Z",
+              "M",
+              "Q",
+              "X",
+              "T",
+              "K"
+            ],
+            [
+              "T",
+              "R",
+              "M",
+              "F",
+              "K",
+              "Q",
+              "X",
+              "Z",
+              "W",
+              "J"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.18675650000003,
+          "loadSeconds": 0.012993124999999998,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 31,
+      "interactions": [
+        {
+          "agents": [
+            1,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "F",
+              "R",
+              "W",
+              "X",
+              "Z",
+              "J",
+              "M",
+              "T",
+              "K",
+              "Q"
+            ],
+            [
+              "M",
+              "Z",
+              "Q",
+              "X",
+              "F",
+              "T",
+              "R",
+              "K",
+              "W",
+              "J"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            6,
+            4
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Q",
+              "T",
+              "X",
+              "R",
+              "W",
+              "M",
+              "J",
+              "K",
+              "F",
+              "Z"
+            ],
+            [
+              "W",
+              "T",
+              "R",
+              "Z",
+              "F",
+              "M",
+              "X",
+              "Q",
+              "K",
+              "J"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            5,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "X",
+              "W",
+              "F",
+              "M",
+              "R",
+              "J",
+              "T",
+              "Z",
+              "Q"
+            ],
+            [
+              "M",
+              "X",
+              "T",
+              "Z",
+              "J",
+              "Q",
+              "W",
+              "R",
+              "K",
+              "F"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            2,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "F",
+              "X",
+              "Q",
+              "J",
+              "R",
+              "Z",
+              "W",
+              "K",
+              "T",
+              "M"
+            ],
+            [
+              "K",
+              "M",
+              "F",
+              "R",
+              "T",
+              "X",
+              "W",
+              "J",
+              "Z",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.341473999000073,
+          "loadSeconds": 0.013241,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 32,
+      "interactions": [
+        {
+          "agents": [
+            3,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "M",
+              "W",
+              "K",
+              "F",
+              "J",
+              "Z",
+              "Q",
+              "X",
+              "T"
+            ],
+            [
+              "Z",
+              "J",
+              "T",
+              "X",
+              "M",
+              "W",
+              "R",
+              "F",
+              "K",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            1,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "X",
+              "M",
+              "F",
+              "Z",
+              "J",
+              "T",
+              "W",
+              "Q",
+              "K"
+            ],
+            [
+              "J",
+              "X",
+              "W",
+              "K",
+              "F",
+              "M",
+              "T",
+              "Z",
+              "Q",
+              "R"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            5,
+            6
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "M",
+              "K",
+              "T",
+              "W",
+              "J",
+              "Q",
+              "R",
+              "F",
+              "X"
+            ],
+            [
+              "J",
+              "Q",
+              "Z",
+              "W",
+              "X",
+              "F",
+              "M",
+              "R",
+              "K",
+              "T"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            4,
+            7
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "J",
+              "T",
+              "Q",
+              "Z",
+              "W",
+              "F",
+              "K",
+              "M",
+              "X",
+              "R"
+            ],
+            [
+              "X",
+              "Z",
+              "Q",
+              "J",
+              "K",
+              "R",
+              "W",
+              "M",
+              "F",
+              "T"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.44096345899996,
+          "loadSeconds": 0.013590415,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 33,
+      "interactions": [
+        {
+          "agents": [
+            7,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "J",
+              "Z",
+              "Q",
+              "K",
+              "M",
+              "F",
+              "T",
+              "W",
+              "X"
+            ],
+            [
+              "Q",
+              "W",
+              "Z",
+              "R",
+              "M",
+              "J",
+              "T",
+              "K",
+              "F",
+              "X"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            3,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "J",
+              "X",
+              "M",
+              "Q",
+              "R",
+              "W",
+              "T",
+              "K",
+              "Z",
+              "F"
+            ],
+            [
+              "Q",
+              "Z",
+              "W",
+              "X",
+              "F",
+              "K",
+              "R",
+              "J",
+              "T",
+              "M"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            4,
+            6
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "W",
+              "M",
+              "R",
+              "Q",
+              "J",
+              "T",
+              "X",
+              "Z",
+              "F"
+            ],
+            [
+              "R",
+              "F",
+              "W",
+              "M",
+              "Z",
+              "K",
+              "T",
+              "J",
+              "Q",
+              "X"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            2,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "T",
+              "J",
+              "Q",
+              "R",
+              "K",
+              "Z",
+              "M",
+              "W",
+              "X",
+              "F"
+            ],
+            [
+              "K",
+              "Z",
+              "X",
+              "W",
+              "J",
+              "R",
+              "T",
+              "Q",
+              "F",
+              "M"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.303738542000019,
+          "loadSeconds": 0.013866248000000001,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 34,
+      "interactions": [
+        {
+          "agents": [
+            3,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "Q",
+              "F",
+              "J",
+              "T",
+              "X",
+              "M",
+              "R",
+              "K",
+              "W"
+            ],
+            [
+              "J",
+              "Q",
+              "X",
+              "K",
+              "W",
+              "T",
+              "Z",
+              "M",
+              "F",
+              "R"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            4,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "W",
+              "X",
+              "T",
+              "J",
+              "Q",
+              "M",
+              "K",
+              "R",
+              "Z",
+              "F"
+            ],
+            [
+              "T",
+              "Z",
+              "Q",
+              "X",
+              "R",
+              "K",
+              "F",
+              "J",
+              "W",
+              "M"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            7,
+            6
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "W",
+              "R",
+              "Q",
+              "X",
+              "K",
+              "T",
+              "J",
+              "F",
+              "Z",
+              "M"
+            ],
+            [
+              "M",
+              "Q",
+              "K",
+              "R",
+              "T",
+              "J",
+              "Z",
+              "F",
+              "X",
+              "W"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            5,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "M",
+              "F",
+              "Q",
+              "X",
+              "W",
+              "R",
+              "K",
+              "J",
+              "T"
+            ],
+            [
+              "Z",
+              "R",
+              "T",
+              "K",
+              "X",
+              "M",
+              "F",
+              "Q",
+              "W",
+              "J"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.170035331999969,
+          "loadSeconds": 0.013038836000000002,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 35,
+      "interactions": [
+        {
+          "agents": [
+            4,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "X",
+              "F",
+              "R",
+              "Z",
+              "Q",
+              "M",
+              "T",
+              "W",
+              "J"
+            ],
+            [
+              "X",
+              "Q",
+              "K",
+              "J",
+              "W",
+              "F",
+              "R",
+              "T",
+              "Z",
+              "M"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            6,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "F",
+              "K",
+              "Z",
+              "T",
+              "J",
+              "Q",
+              "R",
+              "W",
+              "M"
+            ],
+            [
+              "T",
+              "W",
+              "J",
+              "X",
+              "Q",
+              "M",
+              "K",
+              "Z",
+              "F",
+              "R"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            7,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "T",
+              "W",
+              "K",
+              "F",
+              "J",
+              "X",
+              "R",
+              "Q",
+              "Z",
+              "M"
+            ],
+            [
+              "Z",
+              "M",
+              "W",
+              "K",
+              "R",
+              "Q",
+              "T",
+              "J",
+              "F",
+              "X"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            2,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "Q",
+              "Z",
+              "M",
+              "R",
+              "F",
+              "W",
+              "J",
+              "T",
+              "K"
+            ],
+            [
+              "T",
+              "J",
+              "W",
+              "Z",
+              "Q",
+              "F",
+              "M",
+              "R",
+              "X",
+              "K"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.342123624000038,
+          "loadSeconds": 0.013313374999999999,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 36,
+      "interactions": [
+        {
+          "agents": [
+            6,
+            4
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "M",
+              "W",
+              "J",
+              "R",
+              "X",
+              "Z",
+              "T",
+              "K",
+              "Q",
+              "F"
+            ],
+            [
+              "Q",
+              "Z",
+              "M",
+              "K",
+              "W",
+              "X",
+              "F",
+              "J",
+              "R",
+              "T"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            0,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "K",
+              "Q",
+              "W",
+              "F",
+              "M",
+              "R",
+              "Z",
+              "J",
+              "T"
+            ],
+            [
+              "W",
+              "Z",
+              "J",
+              "R",
+              "T",
+              "Q",
+              "M",
+              "X",
+              "F",
+              "K"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            3,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "R",
+              "Q",
+              "K",
+              "W",
+              "T",
+              "F",
+              "Z",
+              "J",
+              "M"
+            ],
+            [
+              "Z",
+              "K",
+              "R",
+              "F",
+              "Q",
+              "J",
+              "X",
+              "W",
+              "T",
+              "M"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            7,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "W",
+              "F",
+              "M",
+              "K",
+              "Q",
+              "X",
+              "T",
+              "R",
+              "Z",
+              "J"
+            ],
+            [
+              "Q",
+              "M",
+              "T",
+              "W",
+              "X",
+              "R",
+              "Z",
+              "K",
+              "F",
+              "J"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.379803999999979,
+          "loadSeconds": 0.013234955999999999,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 37,
+      "interactions": [
+        {
+          "agents": [
+            6,
+            4
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "W",
+              "J",
+              "Q",
+              "F",
+              "X",
+              "K",
+              "Z",
+              "T",
+              "M",
+              "R"
+            ],
+            [
+              "M",
+              "W",
+              "K",
+              "Z",
+              "F",
+              "R",
+              "J",
+              "T",
+              "X",
+              "Q"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            7,
+            1
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "X",
+              "R",
+              "F",
+              "K",
+              "T",
+              "W",
+              "Z",
+              "M",
+              "J",
+              "Q"
+            ],
+            [
+              "J",
+              "W",
+              "K",
+              "R",
+              "M",
+              "X",
+              "T",
+              "Z",
+              "Q",
+              "F"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            5,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "F",
+              "J",
+              "W",
+              "R",
+              "T",
+              "Q",
+              "X",
+              "K",
+              "M"
+            ],
+            [
+              "J",
+              "X",
+              "Z",
+              "K",
+              "W",
+              "T",
+              "Q",
+              "R",
+              "M",
+              "F"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            3,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "K",
+              "Z",
+              "M",
+              "R",
+              "W",
+              "T",
+              "Q",
+              "X",
+              "F",
+              "J"
+            ],
+            [
+              "Q",
+              "X",
+              "J",
+              "T",
+              "R",
+              "K",
+              "Z",
+              "F",
+              "M",
+              "W"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.455022915999962,
+          "loadSeconds": 0.016674708,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 38,
+      "interactions": [
+        {
+          "agents": [
+            7,
+            5
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "M",
+              "Q",
+              "T",
+              "X",
+              "R",
+              "K",
+              "J",
+              "Z",
+              "W",
+              "F"
+            ],
+            [
+              "Q",
+              "M",
+              "K",
+              "W",
+              "J",
+              "R",
+              "T",
+              "Z",
+              "F",
+              "X"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            6,
+            3
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Q",
+              "X",
+              "Z",
+              "W",
+              "F",
+              "M",
+              "T",
+              "J",
+              "K",
+              "R"
+            ],
+            [
+              "X",
+              "Z",
+              "T",
+              "W",
+              "J",
+              "Q",
+              "K",
+              "M",
+              "F",
+              "R"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            4,
+            0
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "R",
+              "F",
+              "Q",
+              "X",
+              "K",
+              "T",
+              "M",
+              "J",
+              "W",
+              "Z"
+            ],
+            [
+              "J",
+              "W",
+              "K",
+              "Q",
+              "T",
+              "M",
+              "X",
+              "Z",
+              "R",
+              "F"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        },
+        {
+          "agents": [
+            1,
+            2
+          ],
+          "models": [
+            "qwen3:4b",
+            "qwen3:4b"
+          ],
+          "pools": [
+            [
+              "Z",
+              "K",
+              "M",
+              "F",
+              "W",
+              "T",
+              "R",
+              "J",
+              "X",
+              "Q"
+            ],
+            [
+              "X",
+              "T",
+              "M",
+              "R",
+              "Q",
+              "J",
+              "W",
+              "K",
+              "Z",
+              "F"
+            ]
+          ],
+          "choices": [
+            "X",
+            "X"
+          ],
+          "attempts": [
+            1,
+            1
+          ],
+          "match": true
+        }
+      ],
+      "batches": [
+        {
+          "model": "qwen3:4b",
+          "decisions": 8,
+          "seconds": 4.169278083000023,
+          "loadSeconds": 0.012916873,
+          "resident": [
+            "qwen3:4b"
+          ]
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "rounds": 39,
+    "stopReason": "converged",
+    "convergedRound": 32,
+    "convention": "X",
+    "leadingName": [
+      "R",
+      "R",
+      "R",
+      "X",
+      "X",
+      "R",
+      "R",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X",
+      "X"
+    ],
+    "leadingShare": [
+      0.25,
+      0.25,
+      0.25,
+      0.375,
+      0.375,
+      0.25,
+      0.375,
+      0.5,
+      0.375,
+      0.5,
+      0.5,
+      0.5,
+      0.5,
+      0.5,
+      0.5,
+      0.5,
+      0.625,
+      0.625,
+      0.625,
+      0.75,
+      0.625,
+      0.75,
+      0.75,
+      0.75,
+      0.75,
+      0.75,
+      0.875,
+      0.875,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "distinctNames": [
+      5,
+      5,
+      5,
+      4,
+      4,
+      5,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      3,
+      4,
+      3,
+      3,
+      2,
+      3,
+      3,
+      2,
+      2,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "matchRate": [
+      0,
+      0,
+      0,
+      0.25,
+      0.25,
+      0,
+      0,
+      0.25,
+      0.25,
+      0.75,
+      0,
+      0,
+      0,
+      0.25,
+      0.25,
+      0.25,
+      0.25,
+      0.5,
+      0.25,
+      0.5,
+      0.5,
+      0.5,
+      0.5,
+      0.5,
+      0.5,
+      0.75,
+      0.75,
+      0.75,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ]
+  }
+}

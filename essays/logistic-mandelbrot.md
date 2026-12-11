@@ -9,8 +9,8 @@ subtitle: Orbit attractors stacked over the c-plane reveal the bifurcation diagr
 
 ## What it is
 
-Two of the most famous pictures in chaos theory — the logistic map's
-bifurcation diagram and the Mandelbrot set — are the same object seen from
+Two of the most famous pictures in chaos theory (the logistic map's
+bifurcation diagram and the Mandelbrot set) are the same object seen from
 different angles, and this simulation draws them together. For every point c
 of the complex plane, the orbit of z → z² + c is run past its transient and
 its settled values are stacked as height above c. The Mandelbrot set lies
@@ -48,7 +48,7 @@ directly over the small period-3 copy of the whole set on the real axis: the
 windows of the bifurcation diagram are the minibrots of the needle. Off the
 real axis the picture answers a question the 1D diagram cannot ask: every
 hyperbolic bulb holds an attracting period-q cycle, so each bulb carries its
-own stack of q sheets — period-doubling continues outward through the bulbs
+own stack of q sheets; period-doubling continues outward through the bulbs
 in every direction, not just along the real line.
 
 ## Parameters to try
