@@ -491,7 +491,7 @@ export async function renderSimView(
     ...(variantDef?.params ?? {}),
   };
   const selfSortingGpu = slug === "self-sorting-cells" && tier === "desktop" &&
-    navigator.maxTouchPoints === 0 && simulationRendererOverrideFromUrl() === "gpu";
+    navigator.maxTouchPoints === 0 && simulationRendererOverrideFromUrl() !== "cpu";
   const restored: SimParams = snapshot ? { ...snapshot.params } : restorePersistedParams(
     slug,
     editableSchema,
