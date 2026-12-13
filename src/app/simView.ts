@@ -1625,9 +1625,9 @@ function buildLayout(
   if (siteChrome) {
     const pills = document.createElement("div");
     pills.className = "sim-view__pills";
-    pills.appendChild(back);
+    if (!getChrome().hostDrawsBack) pills.appendChild(back);
     if (aboutButton) pills.appendChild(aboutButton);
-    stage.appendChild(pills);
+    if (pills.childElementCount > 0) stage.appendChild(pills);
   }
 
   body.appendChild(stage);

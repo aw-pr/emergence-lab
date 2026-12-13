@@ -29,7 +29,8 @@ function ensureDocumentKatexFonts(assetBase: string): void {
  * optional `variant`) it pins to one simulation and ignores the hash.
  *
  * Attributes: sim, variant, chrome ("site-embedded" | "standalone",
- * default site-embedded), asset-base, site-gallery-href.
+ * default site-embedded), asset-base, site-gallery-href, host-back (present
+ * when the host draws its own "← Gallery", so the stage pills omit theirs).
  * Events: "sim-title" (CustomEvent<{ title: string | null }>, bubbles,
  * composed) whenever the visible simulation changes.
  * Methods: toggleImmersive() — toggles the top-layer overlay that hides the
@@ -108,6 +109,7 @@ export function defineLabElement(): string {
             ? "standalone"
             : "site-embedded",
         siteGalleryHref: this.getAttribute("site-gallery-href") ?? "/labs",
+        hostDrawsBack: this.hasAttribute("host-back"),
         assetBase: this.#assetBase(),
         onTitleChange: (title) => {
           this.dispatchEvent(
