@@ -48,7 +48,7 @@ const BASE_FIXTURE_SHA = "38ad35f7882c76a42633253c8dce4eb8c23fec9b0f938e227ebc81
 const base = () => JSON.parse(readFileSync(join(ROOT, BASE_FIXTURE), "utf8"));
 
 const CYCLIC_DEFAULTS = { states: 23, threshold: 1, neighbourhood: "moore", stepsPerFrame: 1 };
-const GRAY_SCOTT_DEFAULTS = { Du: 0.2097, Dv: 0.105, F: 0.018, k: 0.0487, stencil: "nine-point", dt: 1, stepsPerFrame: 3 };
+const GRAY_SCOTT_DEFAULTS = { Du: 0.2097, Dv: 0.105, F: 0.018, k: 0.0487, stencil: "nine-point", dt: 1, stepsPerFrame: 2 };
 const CHANGED = { "cyclic-ca": CYCLIC_DEFAULTS, "gray-scott": GRAY_SCOTT_DEFAULTS };
 const CYCLIC_PRESETS = [
   { id: "demons", label: "Demons", params: { states: 14, threshold: 1, neighbourhood: "moore" } },
@@ -63,7 +63,7 @@ const GRAY_SCOTT_PRESETS = [
   { id: "worms", label: "Worms", params: { ...GS, F: 0.054, k: 0.063, stepsPerFrame: 9 } },
   { id: "maze", label: "Maze", params: { ...GS, F: 0.029, k: 0.057, stepsPerFrame: 6 } },
   { id: "spots", label: "Spots", params: { ...GS, F: 0.026, k: 0.0597, stepsPerFrame: 9 } },
-  { id: "waves", label: "Waves", params: { ...GS, F: 0.018, k: 0.0487, stepsPerFrame: 3 } },
+  { id: "waves", label: "Waves", params: { ...GS, F: 0.018, k: 0.0487, stepsPerFrame: 2 } },
 ];
 
 const run = (slug, params, steps) => {
@@ -73,7 +73,7 @@ const run = (slug, params, steps) => {
   return Array.from(kernel.readState());
 };
 
-test("the schema defaults: Cyclic CA reads Square scrolls' values, Gray-Scott reads three steps per frame, every other kernel is unchanged", { skip }, () => {
+test("the schema defaults: Cyclic CA reads Square scrolls' values, Gray-Scott reads two steps per frame, every other kernel is unchanged", { skip }, () => {
   assert.equal(sha256(BASE_FIXTURE), BASE_FIXTURE_SHA, "base fixture edited");
   const fixture = base();
   assert.equal(Object.keys(fixture.defaults).length, 22);
@@ -90,7 +90,7 @@ test("a kernel initialised with no params runs exactly as one given the new defa
     assert.deepEqual(implicit, run(slug, defaults, 6), `${slug}: init({}) differs from the new defaults`);
     assert.notDeepEqual(implicit, run(slug, fixture.defaults[slug], 6), `${slug}: init({}) still runs the old defaults`);
   }
-  assert.equal(require("../../.test-build/sims/gray-scott/model.js").readGrayScottConfig({}).stepsPerFrame, 3);
+  assert.equal(require("../../.test-build/sims/gray-scott/model.js").readGrayScottConfig({}).stepsPerFrame, 2);
 });
 
 test("Cyclic CA keeps its presets and Gray-Scott uses the tuned step counts", { skip }, () => {

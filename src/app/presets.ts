@@ -49,7 +49,7 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
     {
       id: "waves",
       label: "Waves",
-      params: { Du: 0.2097, Dv: 0.105, F: 0.018, k: 0.0487, stepsPerFrame: 3 },
+      params: { Du: 0.2097, Dv: 0.105, F: 0.018, k: 0.0487, stepsPerFrame: 2 },
     },
     // A "U-skate gliders" preset (F=0.062, k=0.0609) shipped here until the
     // 2026-09-02 sweep retired it. That is the canonical u-skate pair from the
