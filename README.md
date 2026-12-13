@@ -60,7 +60,7 @@ Gray-Scott is the priority kernel. The sandpile and Boids are tuned as well.
   capped at Balanced, except that a tablet opens logistic-Mandelbrot at Ultra
   with tail refinement off and edge glow 1; phones open Gray-Scott, Belousov-Zhabotinsky,
   Physarum, logistic-Mandelbrot and Lenia at Performance.
-- **Opening configurations.** Gray-Scott opens at three steps per frame,
+- **Opening configurations.** Gray-Scott opens at two steps per frame with compact circular seeds,
   Cyclic CA on Square scrolls, the sandpile on Mandala with the pile fitted to
   the screen at one cell per device pixel, and Boids with five flocks close in,
   aimed just off the centre.
@@ -218,7 +218,8 @@ with no runtime dependencies. The renderer uses a quality-first WebGL2/GPU
 path, including direct fragment-shader fractals, with Canvas 2D kept as a
 fallback and debug surface.
 Gray-Scott, Kuramoto and the sandpile step GPU-resident in WebGL2 wherever
-float render targets are available, and Boids does the same on desktop. The
+float render targets are available. Boids and Self-Sorting Cells do the same on
+eligible non-touch desktops. The
 CPU kernels stay as the fallback and the reference: they run Boids on tablets
 and phones, with obstacles or with large visual radii, and they take over if a
 GPU engine fails. There is no WebGPU path.
