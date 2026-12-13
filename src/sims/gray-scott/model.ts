@@ -38,7 +38,9 @@ const CHANNEL_COUNT = 2;
  * bigger ones: spacing is what fills the frame, radius is what survives.
  */
 const SEED_BLOB_RADIUS = 4;
-const SEED_SPACING = 56;
+const SEED_SPACING = 88;
+// Four rings give 64 origins including the centre, leaving room to grow on large grids.
+const MAX_SEED_RINGS = 4;
 /** Keep the outermost ring inside the frame rather than against the edge. */
 const SEED_EXTENT = 0.44;
 
@@ -218,7 +220,7 @@ function seedOrigins(target: Float32Array, width: number, height: number): void 
 
   seedBlob(target, width, height, centreX, centreY, radius);
   let ring = 0;
-  for (let ringRadius = spacing; ringRadius <= extent; ringRadius += spacing) {
+  for (let ringRadius = spacing; ring < MAX_SEED_RINGS && ringRadius <= extent; ringRadius += spacing) {
     // Constant arc spacing, so a wider ring carries more origins instead of
     // stretching the same few apart.
     const count = Math.max(6, Math.round((2 * Math.PI * ringRadius) / spacing));
