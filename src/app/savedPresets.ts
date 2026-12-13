@@ -405,7 +405,7 @@ export function speedProfileFor(slug: string): SpeedProfile {
 
   switch (slug) {
     case "gray-scott":
-      return { initial: 1, control: balanced };
+      return { initial: 1.25, control: balanced };
     case "belousov-zhabotinsky":
       // Slower default so the spiral fronts read as they unfurl; the finer
       // (high-resolution) medium carries the detail.

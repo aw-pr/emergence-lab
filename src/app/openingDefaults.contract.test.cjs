@@ -58,12 +58,12 @@ const CYCLIC_PRESETS = [
 ];
 const GS = { Du: 0.2097, Dv: 0.105 };
 const GRAY_SCOTT_PRESETS = [
-  { id: "mitosis", label: "Mitosis", params: { ...GS, F: 0.0367, k: 0.0649, stepsPerFrame: 20 } },
-  { id: "coral", label: "Coral", params: { ...GS, F: 0.0545, k: 0.062, stepsPerFrame: 20 } },
-  { id: "worms", label: "Worms", params: { ...GS, F: 0.054, k: 0.063, stepsPerFrame: 20 } },
-  { id: "maze", label: "Maze", params: { ...GS, F: 0.029, k: 0.057, stepsPerFrame: 20 } },
-  { id: "spots", label: "Spots", params: { ...GS, F: 0.026, k: 0.0597, stepsPerFrame: 20 } },
-  { id: "waves", label: "Waves", params: { ...GS, F: 0.018, k: 0.0487, stepsPerFrame: 20 } },
+  { id: "mitosis", label: "Mitosis", params: { ...GS, F: 0.0367, k: 0.0649, stepsPerFrame: 14 } },
+  { id: "coral", label: "Coral", params: { ...GS, F: 0.0545, k: 0.062, stepsPerFrame: 7 } },
+  { id: "worms", label: "Worms", params: { ...GS, F: 0.054, k: 0.063, stepsPerFrame: 9 } },
+  { id: "maze", label: "Maze", params: { ...GS, F: 0.029, k: 0.057, stepsPerFrame: 6 } },
+  { id: "spots", label: "Spots", params: { ...GS, F: 0.026, k: 0.0597, stepsPerFrame: 9 } },
+  { id: "waves", label: "Waves", params: { ...GS, F: 0.018, k: 0.0487, stepsPerFrame: 3 } },
 ];
 
 const run = (slug, params, steps) => {
@@ -93,7 +93,7 @@ test("a kernel initialised with no params runs exactly as one given the new defa
   assert.equal(require("../../.test-build/sims/gray-scott/model.js").readGrayScottConfig({}).stepsPerFrame, 3);
 });
 
-test("the Cyclic CA and Gray-Scott preset lists are unchanged", { skip }, () => {
+test("Cyclic CA keeps its presets and Gray-Scott uses the tuned step counts", { skip }, () => {
   const { presetsFor } = presetsModule();
   assert.deepEqual(presetsFor("cyclic-ca"), CYCLIC_PRESETS);
   assert.deepEqual(presetsFor("gray-scott"), GRAY_SCOTT_PRESETS);

@@ -24,32 +24,32 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
     {
       id: "mitosis",
       label: "Mitosis",
-      params: { Du: 0.2097, Dv: 0.105, F: 0.0367, k: 0.0649, stepsPerFrame: 20 },
+      params: { Du: 0.2097, Dv: 0.105, F: 0.0367, k: 0.0649, stepsPerFrame: 14 },
     },
     {
       id: "coral",
       label: "Coral",
-      params: { Du: 0.2097, Dv: 0.105, F: 0.0545, k: 0.062, stepsPerFrame: 20 },
+      params: { Du: 0.2097, Dv: 0.105, F: 0.0545, k: 0.062, stepsPerFrame: 7 },
     },
     {
       id: "worms",
       label: "Worms",
-      params: { Du: 0.2097, Dv: 0.105, F: 0.054, k: 0.063, stepsPerFrame: 20 },
+      params: { Du: 0.2097, Dv: 0.105, F: 0.054, k: 0.063, stepsPerFrame: 9 },
     },
     {
       id: "maze",
       label: "Maze",
-      params: { Du: 0.2097, Dv: 0.105, F: 0.029, k: 0.057, stepsPerFrame: 20 },
+      params: { Du: 0.2097, Dv: 0.105, F: 0.029, k: 0.057, stepsPerFrame: 6 },
     },
     {
       id: "spots",
       label: "Spots",
-      params: { Du: 0.2097, Dv: 0.105, F: 0.026, k: 0.0597, stepsPerFrame: 20 },
+      params: { Du: 0.2097, Dv: 0.105, F: 0.026, k: 0.0597, stepsPerFrame: 9 },
     },
     {
       id: "waves",
       label: "Waves",
-      params: { Du: 0.2097, Dv: 0.105, F: 0.018, k: 0.0487, stepsPerFrame: 20 },
+      params: { Du: 0.2097, Dv: 0.105, F: 0.018, k: 0.0487, stepsPerFrame: 3 },
     },
     // A "U-skate gliders" preset (F=0.062, k=0.0609) shipped here until the
     // 2026-09-02 sweep retired it. That is the canonical u-skate pair from the
