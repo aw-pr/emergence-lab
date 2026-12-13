@@ -44,6 +44,8 @@ export interface RendererOptions {
    */
   autoCycle?: boolean;
   qualityProfile?: QualityProfile;
+  selfSortingGpu?: boolean;
+  transientCellSizeFallback?: number;
 }
 
 /** Seconds a completed run stays on screen before auto-cycling to a new one. */
@@ -108,6 +110,7 @@ export class Renderer {
   private displayOptions: DisplayOptions;
   private renderMode: RenderMode;
   private readonly qualityProfile?: QualityProfile;
+  private transientCellSizeFallback?: number;
 
   private running = false;
   private rafHandle = 0;
@@ -168,6 +171,7 @@ export class Renderer {
     this.resolution = options.resolution ?? DEFAULT_RESOLUTION;
     this.autoCycle = options.autoCycle ?? false;
     this.qualityProfile = options.qualityProfile;
+    this.transientCellSizeFallback = options.transientCellSizeFallback;
     const metricSchema = sampledMetricSchema(this.kernel);
     this.metricsOut = metricSchema ? new Float32Array(metricSchema.length) : null;
     this.orbitAutoRotateEnabled =
@@ -175,7 +179,8 @@ export class Renderer {
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     this.backend =
-      createWebGLRendererBackend(this.canvas) ?? new CanvasRendererBackend(this.canvas);
+      createWebGLRendererBackend(this.canvas, { selfSortingGpu: options.selfSortingGpu }) ??
+      new CanvasRendererBackend(this.canvas);
     if (this.kernel.name === "Mandelbrot") {
       (this.kernel as MandelbrotKernel).topDown = this.backend.kind === "canvas2d";
       this.params = this.viewParams(this.params);
@@ -702,7 +707,7 @@ export class Renderer {
       }
       cpuKernelStepped = stepCount > 0;
     }
-    if (cpuKernelStepped) this.sampleMetrics();
+    if (cpuKernelStepped || directStepHandled) this.sampleMetrics(directStepHandled);
     if (stepCount > 0) {
       this.iterationCount += stepCount;
       this.onIterationChange?.(this.iterationCount);
@@ -733,16 +738,18 @@ export class Renderer {
       return;
     }
 
-    if (this.kernel.isComplete?.()) {
+    if (this.backend.directComplete?.() ?? this.kernel.isComplete?.()) {
       this.cycleHold = CYCLE_HOLD_SECONDS;
     }
   }
 
-  /** The CPU kernel's state is stale while a GPU engine steps, so callers
-   * sample only on a frame in which the kernel itself stepped. */
-  private sampleMetrics(): void {
+  private sampleMetrics(direct: boolean): void {
     if (!this.metricsOut || !this.metricsSink) return;
-    this.kernel.readMetrics?.(this.metricsOut);
+    if (direct) {
+      if (!this.backend.readDirectMetrics?.(this.metricsOut)) return;
+    } else {
+      this.kernel.readMetrics?.(this.metricsOut);
+    }
     this.metricsSink.sample(this.metricsOut);
   }
 
@@ -1028,14 +1035,21 @@ export class Renderer {
     this.canvas.dataset.renderSize = `${width}x${height}`;
     this.canvas.dataset.renderQuality = quality;
 
-    this.backend.setGrid(
-      width,
-      height,
-      this.kernel,
-      this.renderMode,
-      { ...initParams },
-    );
+    if (!keepRun || !this.backend.updateDirectLive?.(initParams)) {
+      this.backend.setGrid(width, height, this.kernel, this.renderMode, { ...initParams });
+    }
     const direct = this.usesDirectRendering();
+    if (this.transientCellSizeFallback !== undefined) {
+      if (this.params.cellSize !== 1) {
+        this.transientCellSizeFallback = undefined;
+      } else if (!direct) {
+        this.params.cellSize = this.transientCellSizeFallback;
+        this.transientCellSizeFallback = undefined;
+        this.reinitGrid();
+        this.notifyParamsChange();
+        return;
+      }
+    }
     const kernelParams = this.reprojectsFractal ? { ...initParams, palettePhase: 0, cycleSpeed: 0 } : { ...initParams };
     if (!(direct && this.kernel.name === "Mandelbrot")) {
       this.kernel.init(direct ? 1 : width, direct ? 1 : height, kernelParams);

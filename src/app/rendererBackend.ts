@@ -77,6 +77,10 @@ export interface RendererBackend {
    * kernel. A continuous-time simulation steps once at dt seconds instead.
    */
   advanceDirect?(steps: number, params: SimParams, dt?: number): boolean;
+  /** Preserve resident state for a live-only reinitialisation. */
+  updateDirectLive?(params: SimParams): boolean;
+  readDirectMetrics?(out: Float32Array): boolean;
+  directComplete?(): boolean | undefined;
   /** Apply a grid-space brush directly to GPU-resident simulation state. */
   applyDirectImpulse?(
     x: number,

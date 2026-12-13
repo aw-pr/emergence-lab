@@ -10,6 +10,7 @@ import { setSimDocumentTitle } from "./docTitle.ts";
 import { getChrome, siteOwnsChrome } from "./chrome.ts";
 import { isEditableKeyboardEvent } from "./keyboardTarget.ts";
 import { isFramedBySite } from "./embed.ts";
+import { simulationRendererOverrideFromUrl } from "./webglRenderer.ts";
 import { loadKernel } from "./loader.ts";
 import { findEntry } from "./registry.ts";
 import {
@@ -489,11 +490,18 @@ export async function renderSimView(
     ...tierParamOverridesFor(slug, tier),
     ...(variantDef?.params ?? {}),
   };
+  const selfSortingGpu = slug === "self-sorting-cells" && tier === "desktop" &&
+    navigator.maxTouchPoints === 0 && simulationRendererOverrideFromUrl() === "gpu";
   const restored: SimParams = snapshot ? { ...snapshot.params } : restorePersistedParams(
     slug,
     editableSchema,
-    factoryParams,
+    selfSortingGpu ? { ...factoryParams, cellSize: 1 } : factoryParams,
   );
+  // Only withdraw an implicit one-point opening. An explicitly saved 1
+  // survives even if GPU setup fails on this device or a later reset.
+  const savedOnePoint = selfSortingGpu && !snapshot && restored.cellSize === 1 &&
+    restorePersistedParams(slug, editableSchema, factoryParams).cellSize === 1;
+  const transientSize = selfSortingGpu && !snapshot && restored.cellSize === 1 && !savedOnePoint;
   // Variants share one persistence key (the slug), so the variant's selector
   // param must win over any restored value—otherwise picking Rössler could
   // reopen as a previously-saved Lorenz.
@@ -574,7 +582,14 @@ export async function renderSimView(
     resolution,
     autoCycle: initialAutoCycle,
     qualityProfile,
+    selfSortingGpu,
+    transientCellSizeFallback: transientSize ? Number(factoryParams.cellSize) : undefined,
   });
+  if (selfSortingGpu) {
+    params.cellSize = renderer.currentParams().cellSize;
+    // The panel persists deviations from its defaults, including on view changes.
+    if (renderer.usesDirectRendering() && !snapshot && !savedOnePoint) factoryParams.cellSize = 1;
+  }
 
   const viewSchema = slug === "mandelbrot"
     ? kernel.paramSchema.map(p => p.key === "zoom" ? { ...p, max: renderer.mandelbrotZoomMax } : p)

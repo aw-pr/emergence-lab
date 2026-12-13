@@ -36,6 +36,7 @@ import {
   type BoidsGpuDiagnosticCanvas,
   type GpuBoidsSimulation,
 } from "./boidsGpu.ts";
+import { createSelfSortingGpu, type SelfSortingGpu } from "./selfSortingGpu.ts";
 import { detectDeviceTier, fractalSamplesPerPixel } from "./qualityProfiles.ts";
 import {
   createProgram,
@@ -1774,6 +1775,8 @@ export class WebGLRendererBackend implements RendererBackend {
   private fillField: FractalField | null = null;
   private useFill = false;
   private readonly fieldEngines: RegisteredFieldEngine[];
+  private sorting: SelfSortingGpu | null = null;
+  private sortingEnabled: boolean;
   private readonly forceCpuSimulation = simulationRendererOverrideFromUrl() === "cpu";
   /**
    * Boids can step on the GPU on every tier with float render targets,
@@ -1868,6 +1871,7 @@ export class WebGLRendererBackend implements RendererBackend {
     );
     const floatTargets = gl.getExtension("EXT_color_buffer_float");
     this.supportsDeepMandelbrot = !!floatTargets;
+    this.sortingEnabled = !!floatTargets && !!options.selfSortingGpu;
     this.fieldEngines = GPU_FIELD_ENGINES.map(build => build(gl, this.quadBuffer, !!floatTargets));
     this.boids =
       floatTargets && !this.forceCpuSimulation && !options.boidsOnCpu
@@ -1948,6 +1952,7 @@ export class WebGLRendererBackend implements RendererBackend {
     kernel: SimKernel,
     params: Record<string, number | boolean | string>,
   ): boolean {
+    if (this.sorting && kernel.name === "Self-Sorting Cells") return true;
     if (this.supportsOrbit3d(mode, kernel)) return true;
     if (this.claimingFieldEngine(mode, kernel)) return true;
     if (this.boidsStepping(mode, kernel)) return true;
@@ -1973,11 +1978,22 @@ export class WebGLRendererBackend implements RendererBackend {
     // The kernel is re-initialised next; the flock is taken over again from
     // its fresh seed when it is first drawn.
     this.releaseBoids();
+    this.sorting?.destroy();
+    this.sorting = null;
     const orbit3d = this.supportsOrbit3d(mode, kernel);
     if (!orbit3d) this.orbit3d?.cancelBuild();
     const claimant = orbit3d ? undefined : this.claimingFieldEngine(mode, kernel);
     for (const field of this.fieldEngines) {
       if (field !== claimant) field.release();
+    }
+    if (this.sortingEnabled && kernel.name === "Self-Sorting Cells") {
+      try {
+        this.sorting = createSelfSortingGpu(this.gl, this.gridWidth, this.gridHeight, params);
+      } catch (error) {
+        console.warn("Self-Sorting Cells GPU unavailable, using CPU", error);
+      }
+      if (this.sorting) return;
+      this.sortingEnabled = false;
     }
     if (orbit3d) {
       this.updateOrbit3dParams(params);
@@ -1994,11 +2010,31 @@ export class WebGLRendererBackend implements RendererBackend {
     this.configureTexture(kernel.channelCount);
   }
 
+  updateDirectLive(params: SimParams): boolean {
+    if (!this.sorting) return false;
+    this.sorting.setLive(params.view, numericParam(params, "activationsPerCell", 0.25));
+    return true;
+  }
+
+  readDirectMetrics(out: Float32Array): boolean {
+    if (!this.sorting) return false;
+    this.sorting.readMetrics(out);
+    return true;
+  }
+
+  directComplete(): boolean | undefined {
+    return this.sorting?.isComplete();
+  }
+
   advanceDirect(
     steps: number,
     params: Record<string, number | boolean | string>,
     dt?: number,
   ): boolean {
+    if (this.sorting) {
+      this.sorting.advance(steps);
+      return true;
+    }
     if (this.boids?.ready && this.boidsKernel) {
       this.syncBoids(this.boidsKernel, "particle", params);
       if (!this.boids.ready) return false;
@@ -2014,6 +2050,10 @@ export class WebGLRendererBackend implements RendererBackend {
     radius: number,
     strength: number,
   ): boolean {
+    if (this.sorting) {
+      this.sorting.applyImpulse(x, y, radius, strength);
+      return true;
+    }
     return this.readyFieldEngine()?.applyImpulse(x, y, radius, strength) ?? false;
   }
 
@@ -2121,6 +2161,10 @@ export class WebGLRendererBackend implements RendererBackend {
     }
     if (this.supportsOrbit3d(mode, kernel)) {
       this.drawOrbit3d(frame);
+      return;
+    }
+    if (this.sorting) {
+      this.drawGpuField(this.sorting, frame, "gpu-self-sorting");
       return;
     }
     const field = this.claimingFieldEngine(mode, kernel);
@@ -2709,8 +2753,9 @@ export class WebGLRendererBackend implements RendererBackend {
   }
 
   private drawGpuField(
-    simulation: GpuFieldEngine,
+    simulation: Pick<GpuFieldEngine, "bindForPresentation">,
     frame: RendererBackendFrame,
+    renderer = "gpu-ping-pong",
   ): void {
     if (!simulation.bindForPresentation()) return;
     const canvas = this.gl.canvas as HTMLCanvasElement;
@@ -2718,7 +2763,7 @@ export class WebGLRendererBackend implements RendererBackend {
     delete canvas.dataset.fractalSupersample;
     delete canvas.dataset.orbit3dSampler;
     delete canvas.dataset.orbit3dBoundaryDetail;
-    canvas.dataset.simulationRenderer = "gpu-ping-pong";
+    canvas.dataset.simulationRenderer = renderer;
     this.setUniforms(
       frame.kernel,
       frame.colourOptions,
@@ -3744,6 +3789,7 @@ export class WebGLRendererBackend implements RendererBackend {
       field.engine?.destroy();
     }
     this.releaseBoids();
+    this.sorting?.destroy();
     this.boids?.destroy();
     this.orbit3d?.destroy();
     if (this.orbit3dGroundTexture) gl.deleteTexture(this.orbit3dGroundTexture);
@@ -4077,6 +4123,7 @@ export class WebGLRendererBackend implements RendererBackend {
 }
 
 export interface WebGLRendererOptions {
+  selfSortingGpu?: boolean;
   /** Keep Boids on its CPU kernel, for one-shot stills drawn from the kernel's own state. */
   boidsOnCpu?: boolean;
 }
@@ -4353,7 +4400,7 @@ function orbit3dSamplerOverrideFromUrl(): "cpu" | null {
  * every tier when eligible, so `?simulationRenderer=gpu` is the same as no parameter.
  * Read once when the backend is built; any other value is ignored.
  */
-function simulationRendererOverrideFromUrl(): "cpu" | "gpu" | null {
+export function simulationRendererOverrideFromUrl(): "cpu" | "gpu" | null {
   if (typeof window === "undefined") return null;
   const value = new URLSearchParams(window.location.search).get("simulationRenderer");
   return value === "cpu" || value === "gpu" ? value : null;
