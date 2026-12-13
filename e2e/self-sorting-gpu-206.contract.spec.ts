@@ -18,6 +18,9 @@ run("c1 desktop opt-in, resolution, changing frames and insertion preset", async
   const frame = await canvas.screenshot();
   await expect.poll(async () => (await canvas.screenshot()).equals(frame)).toBe(false);
   await page.goto("about:blank");
+  const plain = await open(page, "");
+  await expect(plain).toHaveAttribute("data-render-size", /^480x28\d$/);
+  await page.goto("about:blank");
   const insertion = await open(page, "?simulationRenderer=gpu", "?preset=insertion-sort");
   await expect(insertion).toHaveAttribute("data-simulation-renderer", gpu);
   await expect(insertion).toHaveAttribute("data-render-size", /^11\dx6\d$/);
@@ -121,6 +124,27 @@ for (const rule of ["bubble", "selection", "insertion", "all-three"]) {
       if (mixed) check(live.state[2*w+6] === 1 && last.metrics[3] === 5/(w*h), "brush footprint");
       engine.destroy();
       check(gl.getError() === gl.NO_ERROR, "GL error");
+      if (rule === "bubble") {
+        for (const frozenKind of ["immovable", "movable"]) {
+          const damaged = { ...params, frozenKind, frozenShare: 0.25 };
+          const k = new SelfSortingCellsKernel();
+          k.init(w, h, damaged);
+          const e = createSelfSortingGpu(gl, w, h, damaged);
+          const seeded = e.read();
+          check(near(seeded.metrics[3], 0.25) && rows(keys(seeded)) === rows(keys({
+            values: k.values, algotypes: k.algotypes, frozen: k.frozen,
+          })), "seeded damage");
+          e.advance(512);
+          const end = e.read();
+          check(rows(keys(end)) === rows(keys(seeded)), "lost damaged tuple");
+          if (frozenKind === "immovable") {
+            for (let n=0; n<512; ++n) k.step(1/60);
+            check(k.isComplete() && end.complete && end.metrics[0] < 1, "blocked completion");
+            check(Array.from(k.values).every((v,i) => v === end.values[i]), "blocked segments");
+          }
+          e.destroy();
+        }
+      }
       return "ok";
     }, rule);
     expect(result).toBe("ok");
