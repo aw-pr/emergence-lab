@@ -13,7 +13,6 @@ const { BoidsKernel } = require("../../.test-build/sims/boids/kernel.js");
 
 const OPENING = {
   requested: true,
-  desktop: true,
   floatTargets: true,
   obstacleLayout: "none",
   hasObstacles: false,
@@ -22,7 +21,7 @@ const OPENING = {
   binningMinBoids: 256,
 };
 
-test("the opening flock steps on the GPU when asked on a desktop with float targets", () => {
+test("the opening flock steps on the GPU when asked with float targets", () => {
   assert.equal(boidsGpuEligible(OPENING), true);
   assert.equal(boidsGpuEligible({ ...OPENING, obstacleLayout: undefined }), true);
 });
@@ -30,7 +29,6 @@ test("the opening flock steps on the GPU when asked on a desktop with float targ
 test("everything else stays on the CPU kernel", () => {
   const cpu = {
     "switch absent": { requested: false },
-    "tablet or phone": { desktop: false },
     "no float render targets": { floatTargets: false },
     "a preset layout": { obstacleLayout: "rocks" },
     "the custom layout": { obstacleLayout: "custom" },

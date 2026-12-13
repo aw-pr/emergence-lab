@@ -85,6 +85,24 @@ const SHELVED_SLUGS: ReadonlySet<string> = new Set([
   "markus-lyapunov",
 ]);
 
+/**
+ * Sims registered but not yet published: the dev server shows them and a
+ * production build leaves them out of the gallery and its routes. Delete a
+ * slug from this set to release that sim.
+ */
+export const UNRELEASED_SLUGS: ReadonlySet<string> = new Set([
+  "naming-game",
+  "network-merging",
+  "neural-cellular-automaton",
+  "weights-as-tissue",
+]);
+
+// Defined by the Vite configs; undefined when Node loads this file directly
+// (the registry manifest script filters UNRELEASED_SLUGS itself).
+declare const __LAB_HIDE_UNRELEASED__: boolean | undefined;
+const hideUnreleased =
+  typeof __LAB_HIDE_UNRELEASED__ !== "undefined" && __LAB_HIDE_UNRELEASED__ === true;
+
 const CATALOGUE: readonly SimEntry[] = [
   {
     slug: "gray-scott",
@@ -164,7 +182,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Stigmergy",
     subtitle: "Trail-following agents weave a slime-mould transport network.",
     description:
-      "Thousands of agents sniff, steer toward, and reinforce a shared trail field—diffusion and decay prune it into branching, self-optimising veins.",
+      "Thousands of agents sniff, steer toward, and reinforce a shared trail field; diffusion and decay prune it into branching, self-optimising veins.",
     load: async () => {
       const mod = await import("../sims/physarum/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);
@@ -176,7 +194,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Swarm & Flocking",
     subtitle: "Three steering urges turn scattered agents into a flock.",
     description:
-      "Simple local rules yield flocking—alignment, cohesion, and separation sculpt coherent motion from noise.",
+      "Simple local rules yield flocking: alignment, cohesion, and separation sculpt coherent motion from noise.",
     load: async () => {
       const mod = await import("../sims/boids/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);
@@ -188,7 +206,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Swarm & Flocking",
     subtitle: "A random attraction matrix breeds chasing, orbiting, cell-like life.",
     description:
-      "Coloured particles pull and push by species. Asymmetric forces—A chases B while B flees A—self-organise into membranes, cells, and roving hunters.",
+      "Coloured particles pull and push by species. Asymmetric forces (A chases B while B flees A) self-organise into membranes, cells, and roving hunters.",
     load: async () => {
       const mod = await import("../sims/particle-life/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);
@@ -200,7 +218,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Swarm & Flocking",
     subtitle: "Oscillators couple where they gather to shape living phase waves.",
     description:
-      "Particles attract and repel while their internal clocks synchronise or split—forming still discs, rainbow rings, rotating shards, and restless waves.",
+      "Particles attract and repel while their internal clocks synchronise or split, forming still discs, rainbow rings, rotating shards, and restless waves.",
     load: async () => {
       const mod = await import("../sims/swarmalators/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);
@@ -212,14 +230,14 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Chaotic Systems",
     subtitle: "A gallery of three-variable flows tracing strange attractors.",
     description:
-      "Pick an attractor—Lorenz butterfly, Rössler spiral, Thomas coil, Aizawa spindle or Halvorsen bloom—and follow a single trajectory trace out its shape.",
+      "Pick an attractor (Lorenz butterfly, Rössler spiral, Thomas coil, Aizawa spindle or Halvorsen bloom) and follow a single trajectory trace out its shape.",
     variants: [
       {
         variant: "lorenz",
         name: "Lorenz Attractor",
         subtitle: "The classic butterfly: convection rolls that never repeat.",
         description:
-          "Two lobes traced by a single never-repeating orbit—the original strange attractor.",
+          "Two lobes traced by a single never-repeating orbit, the original strange attractor.",
         params: { attractor: "lorenz" },
       },
       {
@@ -227,7 +245,7 @@ const CATALOGUE: readonly SimEntry[] = [
         name: "Rössler Attractor",
         subtitle: "A flat spiral that periodically folds up out of plane.",
         description:
-          "A slow outward spiral punctuated by a sharp z-axis fold—chaos from one quadratic term.",
+          "A slow outward spiral punctuated by a sharp z-axis fold, chaos from one quadratic term.",
         params: { attractor: "rossler" },
       },
       {
@@ -266,7 +284,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Chaotic Systems",
     subtitle: "Two sin/cos rules scatter millions of points into gauzy attractors.",
     description:
-      "Iterate a four-coefficient trigonometric map and plot every visit: the density histogram condenses into folded, smoke-like figures — Clifford's weighted curls, De Jong's whorls, Svensson's ribbons.",
+      "Iterate a four-coefficient trigonometric map and plot every visit: the density histogram condenses into folded, smoke-like figures: Clifford's weighted curls, De Jong's whorls, Svensson's ribbons.",
     variants: [
       {
         variant: "clifford",
@@ -343,7 +361,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Escape-Time Fractals",
     subtitle: "Iterating z² + c maps which points stay bounded forever.",
     description:
-      "Quadratic cardioid shoreline—deep zoom stacks escape-time into saturated rings, the zoom-and-palette rhythm of dedicated fractal explorers.",
+      "Quadratic cardioid shoreline: deep zoom stacks escape-time into saturated rings, the zoom-and-palette rhythm of dedicated fractal explorers.",
     load: async () => {
       const mod = await import("../sims/mandelbrot/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);
@@ -355,7 +373,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Escape-Time Fractals",
     subtitle: "A fixed seed c splits the plane into prisoner and escapee sets.",
     description:
-      "Fix a complex seed c and carve the prisoner set—dendrites, spirals and lacework tides shift as one constant rewires the whole picture.",
+      "Fix a complex seed c and carve the prisoner set: dendrites, spirals and lacework tides shift as one constant rewires the whole picture.",
     load: async () => {
       const mod = await import("../sims/julia-set/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);
@@ -367,7 +385,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Escape-Time Fractals",
     subtitle: "Absolute-value iteration forges a jagged flaming hull.",
     description:
-      "Escaping iteration with mirrored absolute axes—ridge-like corridors and flaming hull wakes along jagged quadratic coastlines.",
+      "Escaping iteration with mirrored absolute axes: ridge-like corridors and flaming hull wakes along jagged quadratic coastlines.",
     load: async () => {
       const mod = await import("../sims/burning-ship/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);
@@ -403,7 +421,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Cellular Automata",
     subtitle: "Rock-paper-scissors states chase each other into spiral waves.",
     description:
-      "Each cell's state is consumed by its cyclic successor once enough neighbours reach it—random noise resolves into droplets, demons, and full-screen spirals.",
+      "Each cell's state is consumed by its cyclic successor once enough neighbours reach it; random noise resolves into droplets, demons, and full-screen spirals.",
     load: async () => {
       const mod = await import("../sims/cyclic-ca/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);
@@ -421,10 +439,72 @@ const CATALOGUE: readonly SimEntry[] = [
       return pickKernelExport(mod as Record<string, unknown>);
     },
   },
+  {
+    slug: "naming-game",
+    name: "Naming Game",
+    family: "Language-Model Agents",
+    subtitle: "How do strangers come to use the same name?",
+    description:
+      "Follow pairs of agents as they choose letters and earn points for a match. Replay their meetings to see which name spreads.",
+    load: async () => {
+      const mod = await import("../sims/naming-game/kernel.ts");
+      return pickKernelExport(mod as Record<string, unknown>);
+    },
+  },
+  {
+    slug: "network-merging",
+    name: "Network Merging",
+    family: "Neural Networks",
+    subtitle: "Can you turn a butterfly into a planarian by averaging two networks?",
+    description:
+      "Watch two networks learn a picture each. Slide between their weights and see what survives when the networks share a starting point or learn independently.",
+    load: async () => {
+      const mod = await import("../sims/network-merging/kernel.ts");
+      return pickKernelExport(mod as Record<string, unknown>);
+    },
+  },
+  {
+    slug: "self-sorting-cells",
+    name: "Self-Sorting Cells",
+    family: "Morphogenesis",
+    subtitle: "Shuffled rows sort themselves one cell swap at a time.",
+    description:
+      "Each cell follows its own rule for swapping places until its row runs from dark to bright. Break a few cells to see which rules can still bring the row into order.",
+    load: async () => {
+      const mod = await import("../sims/self-sorting-cells/kernel.ts");
+      return pickKernelExport(mod as Record<string, unknown>);
+    },
+  },
+  {
+    slug: "neural-cellular-automaton",
+    name: "Neural Cellular Automaton",
+    family: "Morphogenesis",
+    subtitle: "A single cell grows into a flatworm with two white eyes.",
+    description:
+      "Every cell follows the same learnt rule as the planarian takes shape. Wipe a band across its body and watch the surviving cells fill the gap.",
+    load: async () => {
+      const mod = await import("../sims/neural-cellular-automaton/kernel.ts");
+      return pickKernelExport(mod as Record<string, unknown>);
+    },
+  },
+  {
+    slug: "weights-as-tissue",
+    name: "Weights as Tissue",
+    family: "Neural Networks",
+    subtitle: "A network learns to draw a butterfly. Brush away its weights and watch the drawing change.",
+    description:
+      "Coloured static resolves into an orange butterfly with a blue spot on each wing. Damage the weights that draw it, then watch the network learn its shape again.",
+    load: async () => {
+      const mod = await import("../sims/weights-as-tissue/kernel.ts");
+      return pickKernelExport(mod as Record<string, unknown>);
+    },
+  },
 ];
 
 export const REGISTRY: readonly SimEntry[] = CATALOGUE.filter(
-  (entry) => !SHELVED_SLUGS.has(entry.slug),
+  (entry) =>
+    !SHELVED_SLUGS.has(entry.slug) &&
+    !(hideUnreleased && UNRELEASED_SLUGS.has(entry.slug)),
 );
 
 export function findEntry(slug: string): SimEntry | undefined {

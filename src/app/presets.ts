@@ -1,3 +1,4 @@
+import { NAMING_GAME_RECORDINGS } from "../sims/naming-game/recordingIndex.generated.js";
 import type { SimParams } from "./types.ts";
 
 export interface ParamPreset {
@@ -7,6 +8,18 @@ export interface ParamPreset {
 }
 
 const PRESETS: Record<string, readonly ParamPreset[]> = {
+  "weights-as-tissue": [
+    { id: "butterfly", label: "Butterfly", params: { target: "butterfly", openingLesion: 0 } },
+    { id: "planarian", label: "Planarian", params: { target: "planarian", openingLesion: 0 } },
+    { id: "aw-mark", label: "AW mark", params: { target: "aw-mark", openingLesion: 0 } },
+    { id: "heavy-damage", label: "Heavy damage", params: { target: "butterfly", openingLesion: 0.6 } },
+  ],
+  "naming-game": NAMING_GAME_RECORDINGS.map(({ id, title, synthetic }) => ({
+    id,
+    label: synthetic && !/synthetic/i.test(title) ? `Synthetic: ${title}`
+      : synthetic ? title : title.replace(/synthetic/gi, "recorded"),
+    params: { recording: id },
+  })),
   "gray-scott": [
     {
       id: "mitosis",
@@ -856,6 +869,136 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
       id: "square-scrolls",
       label: "Square scrolls",
       params: { states: 23, threshold: 1, neighbourhood: "moore" },
+    },
+  ],
+  "network-merging": [
+    { id: "siblings", label: "Siblings", params: { mode: "siblings", autoSweep: true } },
+    { id: "strangers", label: "Strangers", params: { mode: "strangers", autoSweep: true } },
+    { id: "midpoint", label: "Sibling midpoint", params: { mode: "siblings", autoSweep: false, blend: 0.5 } },
+  ],
+  "self-sorting-cells": [
+    {
+      id: "bubble-sort",
+      label: "Bubble sort",
+      params: {
+        algotypes: "bubble",
+        values: "distinct",
+        cellSize: 3,
+        frozenShare: 0,
+        frozenKind: "movable",
+        activationsPerCell: 0.25,
+        view: "value",
+      },
+    },
+    {
+      id: "insertion-sort",
+      label: "Insertion sort",
+      params: {
+        algotypes: "insertion",
+        values: "distinct",
+        cellSize: 13,
+        frozenShare: 0,
+        frozenKind: "movable",
+        activationsPerCell: 4,
+        view: "value",
+      },
+    },
+    {
+      id: "selection-sort",
+      label: "Selection sort",
+      params: {
+        algotypes: "selection",
+        values: "distinct",
+        cellSize: 3,
+        frozenShare: 0,
+        frozenKind: "movable",
+        activationsPerCell: 0.25,
+        view: "value",
+      },
+    },
+    {
+      id: "mixed-policies",
+      label: "Two policies clump",
+      params: {
+        algotypes: "bubble-selection",
+        values: "distinct",
+        cellSize: 3,
+        frozenShare: 0,
+        frozenKind: "movable",
+        activationsPerCell: 0.15,
+        view: "algotype",
+      },
+    },
+    {
+      id: "repeated-values",
+      label: "Repeated values stay clumped",
+      params: {
+        algotypes: "insertion-selection",
+        values: "repeated",
+        cellSize: 13,
+        frozenShare: 0,
+        frozenKind: "movable",
+        activationsPerCell: 1,
+        view: "algotype",
+      },
+    },
+    {
+      id: "broken-pushed-aside",
+      label: "Broken cells pushed aside",
+      params: {
+        algotypes: "bubble",
+        values: "distinct",
+        cellSize: 3,
+        frozenShare: 0.03,
+        frozenKind: "movable",
+        activationsPerCell: 0.25,
+        view: "value",
+      },
+    },
+    {
+      id: "stuck-routed-around",
+      label: "Stuck cells routed around",
+      params: {
+        algotypes: "selection",
+        values: "distinct",
+        cellSize: 3,
+        frozenShare: 0.03,
+        frozenKind: "immovable",
+        activationsPerCell: 0.25,
+        view: "value",
+      },
+    },
+  ],
+  "neural-cellular-automaton": [
+    {
+      id: "grow",
+      label: "Grow from one cell",
+      params: { weights: "planarian", organisms: 1, fireRate: 0.5 },
+    },
+    {
+      id: "three-organisms",
+      label: "Three at once",
+      params: { weights: "planarian", organisms: 3, fireRate: 0.5 },
+    },
+    {
+      id: "slow-cells",
+      label: "A quarter of cells fire",
+      params: { weights: "planarian", organisms: 1, fireRate: 0.25 },
+    },
+    {
+      id: "all-at-once",
+      label: "Every cell at once",
+      params: { weights: "planarian", organisms: 1, fireRate: 1 },
+    },
+    {
+      id: "aw-mark",
+      label: "The AW mark",
+      params: { weights: "aw-mark", organisms: 1, fireRate: 0.5 },
+    },
+    {
+      id: "regrowth",
+      label: "Trained with cuts",
+      params: { weights: "planarian-regrowth", organisms: 1, fireRate: 0.5 },
     },
   ],
   // muDrift keeps the field reorganising; muDrift 0 is classic static-growth

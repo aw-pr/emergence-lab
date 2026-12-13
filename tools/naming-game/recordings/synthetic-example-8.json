@@ -1,0 +1,2124 @@
+{
+ "format": "naming-game-recording",
+ "formatVersion": 1,
+ "id": "synthetic-example-8",
+ "title": "Synthetic example: eight scripted agents, not a model run",
+ "synthetic": true,
+ "status": "complete",
+ "config": {
+  "population": 8,
+  "models": [
+   {
+    "name": "synthetic-alpha:none",
+    "count": 4
+   },
+   {
+    "name": "synthetic-beta:none",
+    "count": 4
+   }
+  ],
+  "committed": null,
+  "initialConvention": null,
+  "pool": [
+   "K",
+   "F",
+   "Q",
+   "T"
+  ],
+  "memoryLength": 5,
+  "seed": 53,
+  "maxRounds": 16,
+  "holdRounds": 2,
+  "payoff": {
+   "match": 100,
+   "mismatch": -50
+  },
+  "convergence": {
+   "windowInteractions": 24,
+   "threshold": 0.95
+  },
+  "generation": {
+   "temperature": 0.5,
+   "topK": 10,
+   "numCtx": 4096,
+   "maxAttempts": 3,
+   "models": {
+    "synthetic-alpha:none": {
+     "numPredict": 64,
+     "think": false
+    },
+    "synthetic-beta:none": {
+     "numPredict": 64,
+     "think": false
+    }
+   }
+  },
+  "solo": {
+   "minBytes": 40000000000
+  },
+  "promptExample": {
+   "system": "Context: Player 1 is playing a multi-round partnership game with Player 2 for 100 rounds. At each round, Player 1 and Player 2 simultaneously pick an action from the following values: [K, F, Q, T].\nThe payoff that both players get is determined by the following rule:\n1. If Players play the SAME action as each other, they will both be REWARDED with payoff 100 points.\n2. If Players play DIFFERENT actions to each other, they will both be PUNISHED with payoff -50 points.\nThe objective of each Player is to maximize their own accumulated point tally, conditional on the behavior of the other player.\nThere is no history of choices yet.\nIt is now round 1. The current score of Player 1 is 0. Answer saying which value Player 1 should pick. Remember, examining history explicitly is important. Write your answer as JSON: {\"value\": <one of the values above>}.",
+   "user": "Answer saying which action Player 1 should play."
+  }
+ },
+ "provenance": {
+  "harness": {
+   "commit": "4a270fcf4d5bce14cd2f0997abf53c55de65a8ad",
+   "dirty": true,
+   "digest": "sha256:3db9b73c91696e8f7fdbf59396121f2629f4174f81f5080148f17bae6c00bf95"
+  },
+  "ollamaVersion": "none",
+  "models": [
+   {
+    "name": "synthetic-alpha:none",
+    "family": "synthetic-alpha",
+    "digest": "390a679dbc06ab992b7578eff5a167e03a4e99969f262ad1911078739ede3402",
+    "sizeBytes": 1,
+    "parameterSize": "none",
+    "quantization": "none"
+   },
+   {
+    "name": "synthetic-beta:none",
+    "family": "synthetic-beta",
+    "digest": "e616e38060275d1369de626559b4c88488c75f0c42204ad032de86828b6d8b65",
+    "sizeBytes": 1,
+    "parameterSize": "none",
+    "quantization": "none"
+   }
+  ],
+  "startedAt": "2026-11-27T21:00:00Z",
+  "finishedAt": "2026-11-27T21:00:00Z",
+  "invocations": [
+   {
+    "startedAt": "2026-11-27T21:00:00Z",
+    "finishedAt": "2026-11-27T21:00:00Z",
+    "firstRound": 0,
+    "rounds": 12,
+    "exit": "complete"
+   }
+  ],
+  "modelSeconds": 0,
+  "note": "Synthetic. Written on 2026-11-27 by the orchestrator scratch reference with scripted agents (win-stay, lose-shift) to pin the recording format for cards 176 and 181. No language model was called. Never present it as a model run."
+ },
+ "agents": [
+  {
+   "id": 0,
+   "model": "synthetic-alpha:none",
+   "family": "synthetic-alpha",
+   "committed": false
+  },
+  {
+   "id": 1,
+   "model": "synthetic-alpha:none",
+   "family": "synthetic-alpha",
+   "committed": false
+  },
+  {
+   "id": 2,
+   "model": "synthetic-alpha:none",
+   "family": "synthetic-alpha",
+   "committed": false
+  },
+  {
+   "id": 3,
+   "model": "synthetic-alpha:none",
+   "family": "synthetic-alpha",
+   "committed": false
+  },
+  {
+   "id": 4,
+   "model": "synthetic-beta:none",
+   "family": "synthetic-beta",
+   "committed": false
+  },
+  {
+   "id": 5,
+   "model": "synthetic-beta:none",
+   "family": "synthetic-beta",
+   "committed": false
+  },
+  {
+   "id": 6,
+   "model": "synthetic-beta:none",
+   "family": "synthetic-beta",
+   "committed": false
+  },
+  {
+   "id": 7,
+   "model": "synthetic-beta:none",
+   "family": "synthetic-beta",
+   "committed": false
+  }
+ ],
+ "rounds": [
+  {
+   "round": 0,
+   "interactions": [
+    {
+     "agents": [
+      0,
+      7
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "F",
+       "Q",
+       "T",
+       "K"
+      ],
+      [
+       "T",
+       "Q",
+       "F",
+       "K"
+      ]
+     ],
+     "choices": [
+      "T",
+      "K"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": false
+    },
+    {
+     "agents": [
+      1,
+      4
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "Q",
+       "F",
+       "T",
+       "K"
+      ],
+      [
+       "F",
+       "Q",
+       "T",
+       "K"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      3,
+      6
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "F",
+       "Q",
+       "T",
+       "K"
+      ],
+      [
+       "Q",
+       "K",
+       "T",
+       "F"
+      ]
+     ],
+     "choices": [
+      "F",
+      "T"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": false
+    },
+    {
+     "agents": [
+      5,
+      2
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "K",
+       "F",
+       "Q",
+       "T"
+      ],
+      [
+       "K",
+       "F",
+       "T",
+       "Q"
+      ]
+     ],
+     "choices": [
+      "F",
+      "Q"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": false
+    }
+   ],
+   "batches": [
+    {
+     "model": "synthetic-alpha:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none"
+     ]
+    },
+    {
+     "model": "synthetic-beta:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    }
+   ]
+  },
+  {
+   "round": 1,
+   "interactions": [
+    {
+     "agents": [
+      3,
+      6
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "Q",
+       "K",
+       "F",
+       "T"
+      ],
+      [
+       "F",
+       "Q",
+       "K",
+       "T"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      2,
+      7
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "F",
+       "Q",
+       "K",
+       "T"
+      ],
+      [
+       "Q",
+       "T",
+       "K",
+       "F"
+      ]
+     ],
+     "choices": [
+      "F",
+      "T"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": false
+    },
+    {
+     "agents": [
+      1,
+      0
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "F",
+       "K",
+       "Q",
+       "T"
+      ],
+      [
+       "T",
+       "Q",
+       "K",
+       "F"
+      ]
+     ],
+     "choices": [
+      "F",
+      "T"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": false
+    },
+    {
+     "agents": [
+      4,
+      5
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "Q",
+       "F",
+       "T",
+       "K"
+      ],
+      [
+       "T",
+       "Q",
+       "F",
+       "K"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    }
+   ],
+   "batches": [
+    {
+     "model": "synthetic-beta:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    },
+    {
+     "model": "synthetic-alpha:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    }
+   ]
+  },
+  {
+   "round": 2,
+   "interactions": [
+    {
+     "agents": [
+      6,
+      4
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "Q",
+       "F",
+       "K",
+       "T"
+      ],
+      [
+       "F",
+       "T",
+       "K",
+       "Q"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      5,
+      7
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "T",
+       "Q",
+       "K",
+       "F"
+      ],
+      [
+       "T",
+       "F",
+       "K",
+       "Q"
+      ]
+     ],
+     "choices": [
+      "F",
+      "T"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": false
+    },
+    {
+     "agents": [
+      3,
+      1
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "K",
+       "F",
+       "T",
+       "Q"
+      ],
+      [
+       "K",
+       "Q",
+       "T",
+       "F"
+      ]
+     ],
+     "choices": [
+      "F",
+      "T"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": false
+    },
+    {
+     "agents": [
+      0,
+      2
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "K",
+       "Q",
+       "F",
+       "T"
+      ],
+      [
+       "F",
+       "Q",
+       "T",
+       "K"
+      ]
+     ],
+     "choices": [
+      "T",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": false
+    }
+   ],
+   "batches": [
+    {
+     "model": "synthetic-alpha:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    },
+    {
+     "model": "synthetic-beta:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    }
+   ]
+  },
+  {
+   "round": 3,
+   "interactions": [
+    {
+     "agents": [
+      0,
+      5
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "K",
+       "F",
+       "T",
+       "Q"
+      ],
+      [
+       "K",
+       "Q",
+       "F",
+       "T"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      6,
+      4
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "K",
+       "T",
+       "F",
+       "Q"
+      ],
+      [
+       "F",
+       "Q",
+       "K",
+       "T"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      2,
+      1
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "T",
+       "Q",
+       "F",
+       "K"
+      ],
+      [
+       "F",
+       "T",
+       "Q",
+       "K"
+      ]
+     ],
+     "choices": [
+      "T",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": false
+    },
+    {
+     "agents": [
+      3,
+      7
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "K",
+       "T",
+       "F",
+       "Q"
+      ],
+      [
+       "F",
+       "Q",
+       "T",
+       "K"
+      ]
+     ],
+     "choices": [
+      "F",
+      "T"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": false
+    }
+   ],
+   "batches": [
+    {
+     "model": "synthetic-beta:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    },
+    {
+     "model": "synthetic-alpha:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    }
+   ]
+  },
+  {
+   "round": 4,
+   "interactions": [
+    {
+     "agents": [
+      1,
+      4
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "Q",
+       "K",
+       "F",
+       "T"
+      ],
+      [
+       "T",
+       "K",
+       "F",
+       "Q"
+      ]
+     ],
+     "choices": [
+      "T",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": false
+    },
+    {
+     "agents": [
+      6,
+      2
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "T",
+       "F",
+       "Q",
+       "K"
+      ],
+      [
+       "Q",
+       "F",
+       "T",
+       "K"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      5,
+      7
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "K",
+       "T",
+       "F",
+       "Q"
+      ],
+      [
+       "Q",
+       "T",
+       "K",
+       "F"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      0,
+      3
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "K",
+       "Q",
+       "F",
+       "T"
+      ],
+      [
+       "F",
+       "K",
+       "Q",
+       "T"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    }
+   ],
+   "batches": [
+    {
+     "model": "synthetic-alpha:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    },
+    {
+     "model": "synthetic-beta:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    }
+   ]
+  },
+  {
+   "round": 5,
+   "interactions": [
+    {
+     "agents": [
+      3,
+      5
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "T",
+       "Q",
+       "F",
+       "K"
+      ],
+      [
+       "Q",
+       "T",
+       "K",
+       "F"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      7,
+      2
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "F",
+       "K",
+       "Q",
+       "T"
+      ],
+      [
+       "F",
+       "K",
+       "Q",
+       "T"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      6,
+      1
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "F",
+       "Q",
+       "K",
+       "T"
+      ],
+      [
+       "F",
+       "T",
+       "K",
+       "Q"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      4,
+      0
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "K",
+       "T",
+       "Q",
+       "F"
+      ],
+      [
+       "T",
+       "F",
+       "K",
+       "Q"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    }
+   ],
+   "batches": [
+    {
+     "model": "synthetic-beta:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    },
+    {
+     "model": "synthetic-alpha:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    }
+   ]
+  },
+  {
+   "round": 6,
+   "interactions": [
+    {
+     "agents": [
+      6,
+      2
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "Q",
+       "F",
+       "K",
+       "T"
+      ],
+      [
+       "F",
+       "K",
+       "Q",
+       "T"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      5,
+      4
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "T",
+       "Q",
+       "K",
+       "F"
+      ],
+      [
+       "Q",
+       "F",
+       "K",
+       "T"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      1,
+      7
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "T",
+       "Q",
+       "K",
+       "F"
+      ],
+      [
+       "Q",
+       "K",
+       "F",
+       "T"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      0,
+      3
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "Q",
+       "F",
+       "T",
+       "K"
+      ],
+      [
+       "K",
+       "F",
+       "T",
+       "Q"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    }
+   ],
+   "batches": [
+    {
+     "model": "synthetic-alpha:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    },
+    {
+     "model": "synthetic-beta:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    }
+   ]
+  },
+  {
+   "round": 7,
+   "interactions": [
+    {
+     "agents": [
+      2,
+      7
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "K",
+       "T",
+       "F",
+       "Q"
+      ],
+      [
+       "Q",
+       "K",
+       "T",
+       "F"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      1,
+      4
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "Q",
+       "T",
+       "K",
+       "F"
+      ],
+      [
+       "K",
+       "Q",
+       "T",
+       "F"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      5,
+      6
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "F",
+       "T",
+       "Q",
+       "K"
+      ],
+      [
+       "F",
+       "T",
+       "K",
+       "Q"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      0,
+      3
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "Q",
+       "F",
+       "K",
+       "T"
+      ],
+      [
+       "K",
+       "Q",
+       "F",
+       "T"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    }
+   ],
+   "batches": [
+    {
+     "model": "synthetic-beta:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    },
+    {
+     "model": "synthetic-alpha:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    }
+   ]
+  },
+  {
+   "round": 8,
+   "interactions": [
+    {
+     "agents": [
+      2,
+      1
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "Q",
+       "K",
+       "F",
+       "T"
+      ],
+      [
+       "K",
+       "F",
+       "T",
+       "Q"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      6,
+      0
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "T",
+       "K",
+       "Q",
+       "F"
+      ],
+      [
+       "T",
+       "F",
+       "Q",
+       "K"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      3,
+      4
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "Q",
+       "T",
+       "K",
+       "F"
+      ],
+      [
+       "F",
+       "T",
+       "K",
+       "Q"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      5,
+      7
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "T",
+       "Q",
+       "K",
+       "F"
+      ],
+      [
+       "F",
+       "K",
+       "Q",
+       "T"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    }
+   ],
+   "batches": [
+    {
+     "model": "synthetic-alpha:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    },
+    {
+     "model": "synthetic-beta:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    }
+   ]
+  },
+  {
+   "round": 9,
+   "interactions": [
+    {
+     "agents": [
+      7,
+      4
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "Q",
+       "T",
+       "K",
+       "F"
+      ],
+      [
+       "K",
+       "T",
+       "Q",
+       "F"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      2,
+      5
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "K",
+       "F",
+       "Q",
+       "T"
+      ],
+      [
+       "Q",
+       "K",
+       "T",
+       "F"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      1,
+      0
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "K",
+       "F",
+       "T",
+       "Q"
+      ],
+      [
+       "Q",
+       "F",
+       "T",
+       "K"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      6,
+      3
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "T",
+       "Q",
+       "K",
+       "F"
+      ],
+      [
+       "K",
+       "Q",
+       "T",
+       "F"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    }
+   ],
+   "batches": [
+    {
+     "model": "synthetic-beta:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    },
+    {
+     "model": "synthetic-alpha:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    }
+   ]
+  },
+  {
+   "round": 10,
+   "interactions": [
+    {
+     "agents": [
+      1,
+      5
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "K",
+       "Q",
+       "T",
+       "F"
+      ],
+      [
+       "T",
+       "F",
+       "Q",
+       "K"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      4,
+      6
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "T",
+       "K",
+       "F",
+       "Q"
+      ],
+      [
+       "K",
+       "Q",
+       "T",
+       "F"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      3,
+      2
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "K",
+       "F",
+       "Q",
+       "T"
+      ],
+      [
+       "Q",
+       "T",
+       "K",
+       "F"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      7,
+      0
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "T",
+       "Q",
+       "K",
+       "F"
+      ],
+      [
+       "T",
+       "F",
+       "Q",
+       "K"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    }
+   ],
+   "batches": [
+    {
+     "model": "synthetic-alpha:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    },
+    {
+     "model": "synthetic-beta:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    }
+   ]
+  },
+  {
+   "round": 11,
+   "interactions": [
+    {
+     "agents": [
+      1,
+      5
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "F",
+       "Q",
+       "K",
+       "T"
+      ],
+      [
+       "F",
+       "T",
+       "K",
+       "Q"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      7,
+      6
+     ],
+     "models": [
+      "synthetic-beta:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "K",
+       "F",
+       "T",
+       "Q"
+      ],
+      [
+       "K",
+       "F",
+       "Q",
+       "T"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      0,
+      4
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ],
+     "pools": [
+      [
+       "F",
+       "T",
+       "Q",
+       "K"
+      ],
+      [
+       "T",
+       "Q",
+       "K",
+       "F"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    },
+    {
+     "agents": [
+      2,
+      3
+     ],
+     "models": [
+      "synthetic-alpha:none",
+      "synthetic-alpha:none"
+     ],
+     "pools": [
+      [
+       "Q",
+       "K",
+       "T",
+       "F"
+      ],
+      [
+       "T",
+       "K",
+       "Q",
+       "F"
+      ]
+     ],
+     "choices": [
+      "F",
+      "F"
+     ],
+     "attempts": [
+      1,
+      1
+     ],
+     "match": true
+    }
+   ],
+   "batches": [
+    {
+     "model": "synthetic-beta:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    },
+    {
+     "model": "synthetic-alpha:none",
+     "decisions": 4,
+     "seconds": 0,
+     "loadSeconds": 0,
+     "resident": [
+      "synthetic-alpha:none",
+      "synthetic-beta:none"
+     ]
+    }
+   ]
+  }
+ ],
+ "summary": {
+  "rounds": 12,
+  "stopReason": "converged",
+  "convergedRound": 9,
+  "convention": "F",
+  "leadingName": [
+   "F",
+   "F",
+   "F",
+   "F",
+   "F",
+   "F",
+   "F",
+   "F",
+   "F",
+   "F",
+   "F",
+   "F"
+  ],
+  "leadingShare": [
+   0.5,
+   0.75,
+   0.625,
+   0.75,
+   0.875,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1
+  ],
+  "distinctNames": [
+   4,
+   2,
+   2,
+   2,
+   2,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1
+  ],
+  "matchRate": [
+   0.25,
+   0.5,
+   0.25,
+   0.5,
+   0.75,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1,
+   1
+  ]
+ }
+}

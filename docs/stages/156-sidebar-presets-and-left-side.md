@@ -110,3 +110,8 @@ Report every command and exit, bounding boxes for sidebar, legend, pills and HUD
 Baseline on `dev` at `ee7f42462`: `npm run verify` exit 0 (470 tests, 419 pass, 51 skips, 0 fail), `npm run build:lib` exit 0. Claims closure on 2026-11-08: `.sim-view__legend` is positioned in `styles.css:740` only; the exit pill in `styles.css:938`; the fractal HUD in `styles.css:444`; the right-edge drawer position is asserted once, `e2e/cycle-interestingness.sweep.spec.ts:295`; the other ten drawer-handle uses click the handle and do not assume a side. `savedPresetStore`'s mutations are consumed by `presetLibrary.ts` and `simView.ts` only.
 
 Held on 2026-11-08 at the operator's request. Gated on card 155 landing and its operator look, because the left-side reading order is a taste call the operator should see before the list is built on top of it. Still to do before `add-stage.sh`: settle Open decision 1, the oracle, a cold read by the Codex family, `card-lint.sh --strict` exit 0.
+
+## Retired
+
+- **Retired:** 2026-12-02 by the operator, in the orchestration chat: "just retire the 156 card as superseeded".
+- **Status:** superseded. Never queued or dispatched; no attempt, branch or preserved work exists for it.

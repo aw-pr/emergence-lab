@@ -1,3 +1,4 @@
+import { sanitiseFractalShading, type FractalShading } from "./fractalShading.ts";
 import {
   removeObstacleLayoutSlot,
   upsertObstacleLayoutSlot,
@@ -230,6 +231,7 @@ export function deleteCustomObstacleLayout(
  * the core colour controls (gamma/contrast/preset) behave.
  */
 export interface RenderOptionsStore {
+  fractalShading?: FractalShading;
   steps?: number;
   trailFade?: number;
   bloom?: number;
@@ -253,6 +255,9 @@ export function loadRenderOptions(slug: string): RenderOptionsStore | null {
       return null;
     }
     const out: RenderOptionsStore = {};
+    if (parsed.fractalShading !== undefined) {
+      out.fractalShading = sanitiseFractalShading(parsed.fractalShading);
+    }
     if (typeof parsed.steps === "number" && Number.isFinite(parsed.steps)) {
       out.steps = parsed.steps;
     }

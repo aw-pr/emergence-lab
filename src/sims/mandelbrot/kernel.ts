@@ -32,6 +32,8 @@ interface SimKernel {
   destroy(): void;
 }
 
+export const MAX_MANDELBROT_ZOOM = 1e30;
+
 const DEFAULT_CENTER_X = -0.5;
 const DEFAULT_CENTER_Y = 0;
 const DEFAULT_ZOOM = 1;
@@ -100,7 +102,7 @@ export class MandelbrotKernel implements SimKernel {
       type: "number",
       default: DEFAULT_ZOOM,
       min: 0.25,
-      max: MAX_FRACTAL_ZOOM,
+      max: MAX_MANDELBROT_ZOOM,
       step: 0.01,
       group: "Navigation",
       info: "How far into the fractal the view is magnified. Higher values reveal finer boundary structure; changing it recomputes the whole image.",
@@ -150,6 +152,10 @@ export class MandelbrotKernel implements SimKernel {
   private height = 0;
   private state = new Float32Array(0);
   private base = new Float32Array(0);
+  private counts = new Int16Array(0);
+  private sampling = { centerX: DEFAULT_CENTER_X, centerY: DEFAULT_CENTER_Y, scale: 0, maxIterations: 0 };
+  // Canvas2D consumes rows top first. Texture uploads consume them bottom first.
+  topDown = false;
   private phase = DEFAULT_PALETTE_PHASE;
   private cycleSpeed = DEFAULT_CYCLE_SPEED;
 
@@ -161,6 +167,7 @@ export class MandelbrotKernel implements SimKernel {
     if (this.state.length !== length) {
       this.state = new Float32Array(length);
       this.base = new Float32Array(length);
+      this.counts = new Int16Array(length);
     } else {
       this.state.fill(0);
       this.base.fill(0);
@@ -202,6 +209,7 @@ export class MandelbrotKernel implements SimKernel {
       5,
     );
 
+    this.counts.fill(-1);
     this.computeBase(centerX, centerY, zoom, maxIterations);
     this.writeStateFromBase();
   }
@@ -219,7 +227,22 @@ export class MandelbrotKernel implements SimKernel {
     return this.state;
   }
 
+  escapeFrame() {
+    const { centerX, centerY, scale, maxIterations } = this.sampling;
+    const { width, height } = this;
+    const iterations = new Int16Array(this.counts.length);
+    for (let y = 0; y < height; y++) {
+      const row = this.topDown ? y : height - 1 - y;
+      iterations.set(this.counts.subarray(row * width, (row + 1) * width), y * width);
+    }
+    return { width, height, maxIterations, iterations, point: (x: number, y: number) => ({
+      re: centerX + (x - (width - 1) / 2) * scale,
+      im: centerY + ((height - 1) / 2 - y) * scale,
+    }) };
+  }
+
   destroy(): void {
+    this.counts = new Int16Array(0);
     this.width = 0;
     this.height = 0;
     this.state = new Float32Array(0);
@@ -242,8 +265,11 @@ export class MandelbrotKernel implements SimKernel {
     const height = this.height;
     const scale = 3 / (Math.min(width, height) * zoom);
 
+    this.sampling = { centerX, centerY, scale, maxIterations };
+
     for (let y = 0; y < height; y += 1) {
-      const cy = centerY + (y - (height - 1) / 2) * scale;
+      const row = this.topDown ? height - 1 - y : y;
+      const cy = centerY + (row - (height - 1) / 2) * scale;
 
       for (let x = 0; x < width; x += 1) {
         const cx = centerX + (x - (width - 1) / 2) * scale;
@@ -268,6 +294,7 @@ export class MandelbrotKernel implements SimKernel {
           continue;
         }
 
+        this.counts[index] = iteration;
         const magnitude = Math.sqrt(zx * zx + zy * zy);
         const smooth = iteration + 1 - Math.log2(Math.log2(magnitude));
         this.base[index] = boundedNumber(smooth / maxIterations, 0, 1);

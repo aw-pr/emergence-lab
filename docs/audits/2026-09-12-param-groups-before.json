@@ -436,6 +436,45 @@
     ],
     "view": []
   },
+  "naming-game": {
+    "sections": [],
+    "ungrouped": [
+      "recording",
+      "colourBy",
+      "roundsPerSecond"
+    ],
+    "view": []
+  },
+  "network-merging": {
+    "sections": [
+      {
+        "keys": [
+          "mode",
+          "stepsPerFrame"
+        ],
+        "label": "Training"
+      },
+      {
+        "keys": [
+          "blend",
+          "autoSweep",
+          "sweepSteps"
+        ],
+        "label": "Blend"
+      }
+    ],
+    "ungrouped": [],
+    "view": []
+  },
+  "neural-cellular-automaton": {
+    "sections": [],
+    "ungrouped": [
+      "weights",
+      "organisms",
+      "fireRate"
+    ],
+    "view": []
+  },
   "particle-life": {
     "sections": [
       {
@@ -491,6 +530,31 @@
     ],
     "view": []
   },
+  "self-sorting-cells": {
+    "sections": [
+      {
+        "keys": [
+          "algotypes",
+          "values",
+          "cellSize"
+        ],
+        "label": "Cells"
+      },
+      {
+        "keys": [
+          "frozenShare",
+          "frozenKind"
+        ],
+        "label": "Damage"
+      }
+    ],
+    "ungrouped": [
+      "activationsPerCell"
+    ],
+    "view": [
+      "view"
+    ]
+  },
   "swarmalators": {
     "sections": [
       {
@@ -512,6 +576,33 @@
       "trailPersistence",
       "cameraDrift"
     ],
+    "view": []
+  },
+  "weights-as-tissue": {
+    "sections": [
+      {
+        "keys": [
+          "target"
+        ],
+        "label": "Picture"
+      },
+      {
+        "keys": [
+          "learningRate",
+          "stepsPerFrame",
+          "keepTraining"
+        ],
+        "label": "Training"
+      },
+      {
+        "keys": [
+          "damageMode",
+          "openingLesion"
+        ],
+        "label": "Damage"
+      }
+    ],
+    "ungrouped": [],
     "view": []
   }
 }

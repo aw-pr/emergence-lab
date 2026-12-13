@@ -22,6 +22,22 @@ export interface SimAbout {
 }
 
 const ABOUT: Readonly<Record<string, SimAbout>> = {
+  "weights-as-tissue": {
+    history:
+      "Fallon Durant, Michael Levin and colleagues studied how a planarian recovers its shape after injury (Biophysical Journal, 2017), which is why a planarian is one of the pictures on offer. Here the injury is to the network that draws the picture, whether the butterfly, the planarian or the AW mark. In Optimal Brain Damage (1990), LeCun, Denker and Solla asked which weights a trained network could lose with the least harm.",
+    maths:
+      "Following Matthew Tancik and colleagues (2020), the network represents each pixel position with Fourier features, waves at several scales that help it draw fine detail. It predicts red, green and blue there. Each training step fits one quarter of the 64 by 64 picture, every second pixel of every second row, and the four interleaved quarters take turns. Adam uses gradient descent to reduce the mean squared difference between that quarter's colours and the target.",
+    interaction:
+      "Drag across the squares to zero weights or add noise. Even with the brush centred on the picture, its rim can still catch a nearby weight. The brush never paints pixels directly. The picture changes because the damaged network draws it differently, and continued training lets it learn the colours again.",
+  },
+  "naming-game": {
+    history:
+      "In 2025 Ashery, Aiello and Baronchelli found that agents using the same language model could settle on a name through chance meetings. This lab extends their experiment by mixing model families. The model runs were recorded locally with Ollama using qwen3:4b, llama4:scout, gpt-oss:20b, gemma4:e4b and qwen3:32b. The synthetic example uses eight scripted agents.",
+    maths:
+      "Each round gives every agent one partner. Both gain 100 points for matching letters or lose 50 for a mismatch. Each sees its own last five plays. The leading share counts how many agents last chose the most popular letter, divided by the whole population.",
+    interaction:
+      "The white frames mark the pair making its choices. Switch from name to family to see which agents share a model family, or slow the replay to follow one block from meeting to meeting.",
+  },
   "gray-scott": {
     history:
       "Alan Turing argued in 1952 that two chemicals diffusing at different rates could break their own symmetry and paint an embryo's stripes and spots, which was a startling claim: structure with no blueprint. Peter Gray and Stephen Scott studied such an autocatalytic reaction in the early 1980s, and John Pearson's 1993 map of its parameter space showed a single pair of equations producing spots, stripes, worms and self-replicating blobs depending only on two dials.",
@@ -132,17 +148,17 @@ const ABOUT: Readonly<Record<string, SimAbout>> = {
     history:
       "These maps come from the 1980s–90s culture of home-computer chaos: pick four coefficients, iterate a pair of trig formulas millions of times, and plot every point. Clifford Pickover popularised his version in books like 'Computers, Pattern, Chaos and Beauty'; Peter de Jong's map spread through Usenet and early fractal galleries. They remain the classic demonstration that two lines of arithmetic can paint like smoke.",
     maths:
-      "Each iterate is one plotted point, and unlike a flow there is no continuity between consecutive points — the orbit teleports across the plane. Structure appears only in aggregate: the visit histogram converges to the map's invariant measure, whose filaments and voids are the attractor. Because every term is a bounded sine or cosine, the orbit can never escape, no matter the coefficients.",
+      "Each iterate is one plotted point, and unlike a flow there is no continuity between consecutive points: the orbit teleports across the plane. Structure appears only in aggregate: the visit histogram converges to the map's invariant measure, whose filaments and voids are the attractor. Because every term is a bounded sine or cosine, the orbit can never escape, no matter the coefficients.",
   },
   "clifford-dejong/clifford": {
     history:
       "Clifford Pickover, a prolific IBM researcher and popular-science author, framed his attractor as an exercise in computational aesthetics: search coefficient space, keep what looks alive. The map's mix of weighted and unweighted trig terms gives it its signature layered curls.",
     maths:
-      "x' = sin(a·y) + c·cos(a·x), y' = sin(b·x) + d·cos(b·y). The c and d weights also set the figure's extent — |x| ≤ 1+|c|, |y| ≤ 1+|d| — so the frame is known analytically for any coefficients.",
+      "x' = sin(a·y) + c·cos(a·x), y' = sin(b·x) + d·cos(b·y). The c and d weights also set the figure's extent (|x| ≤ 1+|c|, |y| ≤ 1+|d|) so the frame is known analytically for any coefficients.",
   },
   "clifford-dejong/dejong": {
     history:
-      "Peter de Jong's map circulated in the late 1980s and became a staple of early screensavers and fractal art tools. With all four terms pure trig, its orbit lives in a fixed 4×4 box that it fills with dense, knotted whorls — the most 'hand-drawn' looking of the family.",
+      "Peter de Jong's map circulated in the late 1980s and became a staple of early screensavers and fractal art tools. With all four terms pure trig, its orbit lives in a fixed 4×4 box that it fills with dense, knotted whorls, the most 'hand-drawn' looking of the family.",
     maths:
       "x' = sin(a·y) − cos(b·x), y' = sin(c·x) − cos(d·y). Each coordinate is a difference of two unit-amplitude waves, so the orbit is confined to [−2, 2]² for every coefficient choice; only the density inside the box changes.",
   },
@@ -150,7 +166,7 @@ const ABOUT: Readonly<Record<string, SimAbout>> = {
     history:
       "Johnny Svensson's variant swaps in scaling coefficients that multiply whole trig terms rather than just arguments, and its classic parameter sets carry a large |d|. The result stretches wide, drape-like figures with a strong left-right symmetry the other two maps lack.",
     maths:
-      "x' = d·sin(a·x) − sin(b·y), y' = c·cos(a·x) + cos(b·y). Both terms of x' depend on x and y separately — there is no cross-coupling inside a single term — which is what produces the map's characteristic mirror-fold structure.",
+      "x' = d·sin(a·x) − sin(b·y), y' = c·cos(a·x) + cos(b·y). Both terms of x' depend on x and y separately (there is no cross-coupling inside a single term) which is what produces the map's characteristic mirror-fold structure.",
   },
   "diffusion-limited-aggregation": {
     history:
@@ -202,6 +218,14 @@ const ABOUT: Readonly<Record<string, SimAbout>> = {
     maths:
       "Each cell holds a state in a cycle of n. A cell advances to state k+1 only when enough neighbours already hold k+1, so every state is eaten by its successor and nothing is ever stable. Random noise self-organises into rotating spirals whose cores are topological defects that cannot be removed locally.",
   },
+  "neural-cellular-automaton": {
+    history:
+      "Mordvintsev, Randazzo, Niklasson and Levin published Growing Neural Cellular Automata in Distill in 2020. Their model explores a question from Levin's lab: how do cells agree on a shape and rebuild it after damage? Here the shared rule was trained offline to grow a picture of a planarian.",
+    maths:
+      "Each cell senses sixteen channels through an identity filter, which reads its own values, and two Sobel filters, which measure changes across its neighbours. A small network shared by every cell turns those readings into an update, and a random selection of cells applies it each step. A cell keeps its state only if it or a neighbour shows enough opacity both before and after the step.",
+    interaction:
+      "Click or drag to wipe the cells under the pointer and watch the organism regrow them. A small hole or band closes within seconds, but a cut through half the body can grow back slightly wrong. The fire rate changes live, while changing the organism count restarts growth. The AW mark in the Organism menu grows the operator's initials and, after fewer training steps with small round wounds than the planarian, closes a small round hole but does not regrow a cut through half its height. Trained with cuts grows a planarian that practised with half-plane cuts as well as circles and recovered its shape more closely in the lower-half cut test.",
+  },
   lenia: {
     history:
       "Bert Wang-Chak Chan published Lenia in 2019 after making Life continuous in space, time and state. The payoff was not a smoother Life but a zoo of hundreds of self-organising creatures, many of them with a smooth, unmistakably biological glide, discovered by search rather than designed.",
@@ -209,6 +233,20 @@ const ABOUT: Readonly<Record<string, SimAbout>> = {
       "Convolve the field with a ring-shaped kernel, then feed the result into a Gaussian growth function centred at μ with width σ: near-perfect neighbourhood density grows, too much or too little shrinks. Because the update is continuous, the same rule supports creatures at any scale.",
     interaction:
       "Click and drag to add mass to the field. Most blobs you draw are simply the wrong density and dissolve, since the growth function only rewards a neighbourhood close to μ. Some condense into a creature and glide away, which is roughly how Lenia's zoo was found: not designed, but stumbled on.",
+  },
+  "network-merging": {
+    history:
+      "Frankle and colleagues studied when two training runs could be joined by a straight line of low error in Linear Mode Connectivity and the Lottery Ticket Hypothesis (ICML, 2020). Wortsman and colleagues averaged models fine-tuned from a common starting point in Model soups (ICML, 2022). A hidden layer can reorder its neurons and compensate in the next layer while drawing exactly the same picture. Mixing weights by position can therefore pair unrelated features. Ainsworth, Hayase and Srinivasa aligned the neurons before averaging in Git Re-Basin (arXiv 2209.04836, 2022).",
+    maths:
+      "The middle network takes (1 - alpha) * A + alpha * B for each weight and bias, then draws its own picture. The marker below it runs from A at zero to B at one. Each loss curve measures the blend's mean squared colour error against one original artwork, the butterfly or the planarian. Lower means a closer match.",
+  },
+  "self-sorting-cells": {
+    history:
+      "Zhang, Goldstein and Levin first posted their preprint Classical sorting algorithms as a model of morphogenesis in December 2023 (arXiv 2401.05375). They ask how a pattern takes shape when each cell acts as an agent and no central controller directs the moves. An earlier interactive demo, Sorting as Morphogenesis, is at waveplate.github.io.",
+    maths:
+      "A bubble cell checks one random neighbour and swaps an out-of-order pair (sortedness is the share of cells at least as large as their left neighbour, counting the first cell as ordered). An insertion cell swaps left past a larger neighbour once the stretch to its left is ordered, starting a new stretch after each broken cell. A selection cell tries target columns from the left until it can swap with a larger occupant, so even distant cells can become neighbours (aggregation is the share of neighbouring pairs with the same policy).",
+    interaction:
+      "Press or drag to break cells under the brush, which places one disc per pointer event, so a fast drag can leave gaps. Broken cells stop making moves, and the Broken cells can move setting decides whether other cells can push them. Changing the view or activation rate keeps the current run, while changing any other model parameter restarts it from the same seed and clears brush damage.",
   },
 };
 

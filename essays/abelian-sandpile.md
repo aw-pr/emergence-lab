@@ -25,12 +25,12 @@ doesn't depend on the order grains are added or toppled in.
 
 ## Why it's interesting
 
-The sandpile is the founding example of self-organised criticality — a system
+The sandpile is the founding example of self-organised criticality, a system
 that drives itself to a critical state without any external tuning, then
 sheds that stress in avalanches whose sizes follow a power law (many small
 slides, a few huge ones, no typical size). Bak, Tang and Wiesenfeld introduced
-it in 1987 as a toy model for why so many natural systems — earthquakes,
-forest fires, neuronal avalanches — show scale-free bursts of activity. The
+it in 1987 as a toy model for why so many natural systems (earthquakes,
+forest fires, neuronal avalanches) show scale-free bursts of activity. The
 stable end-state is also a genuine fractal, with visible self-similar
 terracing.
 
@@ -48,6 +48,6 @@ terracing.
 - Bak, P., Tang, C., Wiesenfeld, K., "Self-Organized Criticality: An
   Explanation of 1/f Noise" (1987).
 - Dhar, D., "Self-Organized Critical State of Sandpile Automaton Models"
-  (1990) — the abelian property.
+  (1990): the abelian property.
 - Wikipedia: "Abelian sandpile model" for the identity element and group
   structure.

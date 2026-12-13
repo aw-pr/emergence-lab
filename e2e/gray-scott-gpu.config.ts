@@ -2,11 +2,9 @@ import { defineConfig } from "@playwright/test";
 import base from "../playwright.config.ts";
 
 /**
- * Runs the Gray-Scott GPU spec, and the smoke routes that navigate with
- * page.goto, against a second dev server on 5181 so the shared 5173 server is
- * never touched. smoke.spec.ts hard-codes a 5173 registry URL for its in-page
- * kernel tests, so select smoke tests with -g, for example
- * -g "live route loads and runs: (gray-scott|kuramoto-oscillators)$".
+ * Runs the Gray-Scott GPU spec against a second dev server on 5181 so the
+ * shared 5173 server is never touched. The smoke suite runs through
+ * `npm run test:smoke`, not this config.
  *
  * In a worktree whose node_modules is a symlink to another checkout, start the
  * 5181 server yourself with a Vite cacheDir outside that node_modules first;
@@ -16,7 +14,7 @@ import base from "../playwright.config.ts";
 export default defineConfig({
   ...base,
   testDir: ".",
-  testMatch: /(gray-scott-gpu|smoke)\.spec\.ts/,
+  testMatch: /gray-scott-gpu\.spec\.ts/,
   workers: 1,
   timeout: 180_000,
   // A screen larger than the viewport keeps simView out of immersive mode, so

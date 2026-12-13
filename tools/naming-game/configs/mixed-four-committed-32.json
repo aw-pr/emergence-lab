@@ -1,0 +1,17 @@
+{
+  "id": "mixed-four-committed-32",
+  "title": "Four model families · 25% committed to M",
+  "models": [
+    { "name": "llama4:scout", "count": 6 },
+    { "name": "gpt-oss:20b", "count": 6 },
+    { "name": "gemma4:e4b", "count": 6 },
+    { "name": "qwen3:32b", "count": 6 }
+  ],
+  "committed": { "name": "M", "count": 8 },
+  "initialConvention": "Q",
+  "pool": ["Q", "M"],
+  "memoryLength": 5,
+  "seed": 176003,
+  "maxRounds": 24,
+  "holdRounds": 6
+}

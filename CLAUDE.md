@@ -3,7 +3,7 @@
 ## Phase: hone
 
 emergence-lab is in the **hone phase**: refinement, parameter tuning,
-performance, and UX polish on a working set of 20 simulations. See `MODELS.md`.
+performance, and UX polish on a working set of 24 simulations. See `MODELS.md`.
 
 There is **no per-model ownership** of areas of this repo. Whichever agent is
 working a task may edit any part of it: code (`src/**`), docs, architecture.
@@ -63,6 +63,10 @@ cell per device pixel with the pile fitted to the screen (card 165,
 tablet tier).
 
 On 2026-11-13 Boids opened with five flocks close in and aimed slightly off the centre (`946357cbc`); a flow sweep and two flocking prototypes found no rule that keeps many headings alive for minutes without losing the look the operator prefers, so the original rule stays. Card 167 made every sim open with the parameters panel minimised and a discreet hint until the tab is first clicked, reversing the 2026-11-08 default. Card 168 (`b7cc927fd`) added a GPU-resident Boids flock (`src/app/boidsGpu.ts`) and, after the operator's side-by-side look ("GPU is better"), card 169 (`0762daf8b`) made it the desktop default; the CPU kernel remains the fallback, the path for tablets, phones, obstacles and large visual radii, and is forced by `?simulationRenderer=cpu`.
+
+On 2026-11-24 the logistic-Mandelbrot mobile opening defaults changed (`3c7185f7f`, `07925cd72`, `59304225d`): tablets open at the Ultra grid with tail refinement 0 and edge glow 1, phones keep Performance and tail refinement 0.6 but open with edge glow 1, and desktop is unchanged. The operator chose these after an iPad Pro look. Machine-adaptive quality (measure frames at open, step the grid, remember per device) was proposed and declined; do not card it without a fresh ask.
+
+On 2026-11-26 the operator approved the Levin emergence arc for the week of 30 November, alongside the hone work: five new demos after Michael Levin's work (self-sorting cells, weights as tissue, network merging, a growing neural cellular automaton and a multi-model naming game), each published as a live lab page that a Substack post links to with a GIF preview. The plan, a proposed card list and the open decisions are in `docs/plans/2026-11-26-levin-emergence-week.md`; cards number from 170.
 
 ## Worktrees and branches
 
@@ -132,7 +136,7 @@ hooks. See `docs/PUBLISH-WORKFLOW.md` before pushing anywhere.
 
 ## Related
 
-- `docs/INTERFACE.md`: kernel contract (reviewed boundary, v1.3.0)
+- `docs/INTERFACE.md`: kernel contract (reviewed boundary, v1.4.0)
 - `MODELS.md`: model policy (no area ownership; autometta for multi-agent)
 - `state/handoffs/README.md`: structured handoff envelope (private working
   tree only; `state/` is not published)

@@ -18,13 +18,13 @@ has.
 
 A dead cell with exactly three live neighbours is born. A live cell survives
 if it has two or three live neighbours; otherwise it dies, from either
-loneliness or overcrowding. That's the entire rule — applied to every cell,
+loneliness or overcrowding. That's the entire rule, applied to every cell,
 simultaneously, forever.
 
 ## Why it's interesting
 
 John Conway devised Life in 1970 as the simplest rule set he could find that
-was still Turing complete — powerful enough, in principle, to compute
+was still Turing complete, powerful enough, in principle, to compute
 anything a computer can. Gliders, guns, and oscillators are not designed;
 they are discovered, emerging from a rule with no notion of "shape" at all.
 Life is probably the most famous demonstration in existence that trivial
@@ -36,7 +36,7 @@ computation and of life itself.
 
 - Seed from a glider or glider-gun pattern and watch it interact with random
   noise.
-- Compare a sparse random seed against a dense one — density strongly affects
+- Compare a sparse random seed against a dense one: density strongly affects
   whether the field dies out, stabilises, or churns indefinitely.
 - Slow playback down to trace a single oscillator's period.
 
@@ -46,4 +46,4 @@ computation and of life itself.
   Conway's New Solitaire Game 'Life'" (Scientific American, 1970).
 - Berlekamp, Conway, Guy, "Winning Ways for Your Mathematical Plays" (Life
   as a Turing-complete system).
-- LifeWiki (conwaylife.com) — the community catalogue of known patterns.
+- LifeWiki (conwaylife.com): the community catalogue of known patterns.

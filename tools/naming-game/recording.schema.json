@@ -1,0 +1,249 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "naming-game-recording-v1",
+  "title": "Naming-game recording, format version 1",
+  "description": "One run of the naming game (Ashery, Aiello and Baronchelli, Science Advances 2025), complete enough that a replay needs nothing else. Pinned by stage card 176; changing it is an orchestrator decision. Uses only type, const, enum, properties, required, additionalProperties, items, minItems, maxItems, uniqueItems, minimum, maximum, multipleOf, pattern and $ref.",
+  "type": "object",
+  "required": ["format", "formatVersion", "id", "title", "synthetic", "status", "config", "provenance", "agents", "rounds", "summary"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": "naming-game-recording" },
+    "formatVersion": { "const": 1 },
+    "id": { "$ref": "#/$defs/id" },
+    "title": { "type": "string", "pattern": "^\\S.*$" },
+    "synthetic": { "type": "boolean" },
+    "status": { "enum": ["running", "complete"] },
+    "config": {
+      "type": "object",
+      "required": ["population", "models", "committed", "initialConvention", "pool", "memoryLength", "seed", "maxRounds", "holdRounds", "payoff", "convergence", "generation", "solo", "promptExample"],
+      "additionalProperties": false,
+      "properties": {
+        "population": { "type": "integer", "minimum": 2, "multipleOf": 2 },
+        "models": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["name", "count"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "$ref": "#/$defs/modelName" },
+              "count": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "committed": {
+          "type": ["object", "null"],
+          "required": ["name", "count"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "$ref": "#/$defs/name" },
+            "count": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "initialConvention": { "type": ["string", "null"], "pattern": "^\\S+$" },
+        "pool": { "type": "array", "minItems": 2, "uniqueItems": true, "items": { "$ref": "#/$defs/name" } },
+        "memoryLength": { "type": "integer", "minimum": 1 },
+        "seed": { "type": "integer", "minimum": 0 },
+        "maxRounds": { "type": "integer", "minimum": 1 },
+        "holdRounds": { "type": "integer", "minimum": 0 },
+        "payoff": {
+          "type": "object",
+          "required": ["match", "mismatch"],
+          "additionalProperties": false,
+          "properties": {
+            "match": { "const": 100 },
+            "mismatch": { "const": -50 }
+          }
+        },
+        "convergence": {
+          "type": "object",
+          "required": ["windowInteractions", "threshold"],
+          "additionalProperties": false,
+          "properties": {
+            "windowInteractions": { "type": "integer", "minimum": 1 },
+            "threshold": { "const": 0.95 }
+          }
+        },
+        "generation": {
+          "type": "object",
+          "required": ["temperature", "topK", "numCtx", "maxAttempts", "models"],
+          "additionalProperties": false,
+          "properties": {
+            "temperature": { "type": "number", "minimum": 0, "maximum": 2 },
+            "topK": { "type": "integer", "minimum": 1 },
+            "numCtx": { "type": "integer", "minimum": 512 },
+            "maxAttempts": { "type": "integer", "minimum": 1, "maximum": 10 },
+            "models": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "required": ["numPredict", "think"],
+                "additionalProperties": false,
+                "properties": {
+                  "numPredict": { "type": "integer", "minimum": 1 },
+                  "think": { "type": ["boolean", "string"] }
+                }
+              }
+            }
+          }
+        },
+        "solo": {
+          "type": "object",
+          "required": ["minBytes"],
+          "additionalProperties": false,
+          "properties": { "minBytes": { "type": "integer", "minimum": 1 } }
+        },
+        "promptExample": {
+          "type": "object",
+          "required": ["system", "user"],
+          "additionalProperties": false,
+          "properties": {
+            "system": { "type": "string", "pattern": "\\S" },
+            "user": { "type": "string", "pattern": "\\S" }
+          }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": ["harness", "ollamaVersion", "models", "startedAt", "finishedAt", "invocations", "modelSeconds", "note"],
+      "additionalProperties": false,
+      "properties": {
+        "harness": {
+          "type": "object",
+          "required": ["commit", "dirty", "digest"],
+          "additionalProperties": false,
+          "properties": {
+            "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+            "dirty": { "type": "boolean" },
+            "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+          }
+        },
+        "ollamaVersion": { "type": "string", "pattern": "^\\S+$" },
+        "models": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["name", "family", "digest", "sizeBytes", "parameterSize", "quantization"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "$ref": "#/$defs/modelName" },
+              "family": { "$ref": "#/$defs/family" },
+              "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+              "sizeBytes": { "type": "integer", "minimum": 1 },
+              "parameterSize": { "type": "string" },
+              "quantization": { "type": "string" }
+            }
+          }
+        },
+        "startedAt": { "$ref": "#/$defs/time" },
+        "finishedAt": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$" },
+        "invocations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["startedAt", "finishedAt", "firstRound", "rounds", "exit"],
+            "additionalProperties": false,
+            "properties": {
+              "startedAt": { "$ref": "#/$defs/time" },
+              "finishedAt": { "$ref": "#/$defs/time" },
+              "firstRound": { "type": "integer", "minimum": 0 },
+              "rounds": { "type": "integer", "minimum": 0 },
+              "exit": { "enum": ["complete", "budget"] }
+            }
+          }
+        },
+        "modelSeconds": { "type": "number", "minimum": 0 },
+        "note": { "type": ["string", "null"] }
+      }
+    },
+    "agents": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": ["id", "model", "family", "committed"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "integer", "minimum": 0 },
+          "model": { "type": ["string", "null"], "pattern": "^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$" },
+          "family": { "type": ["string", "null"], "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+          "committed": { "type": "boolean" }
+        }
+      }
+    },
+    "rounds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["round", "interactions", "batches"],
+        "additionalProperties": false,
+        "properties": {
+          "round": { "type": "integer", "minimum": 0 },
+          "interactions": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["agents", "models", "pools", "choices", "attempts", "match"],
+              "additionalProperties": false,
+              "properties": {
+                "agents": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0 } },
+                "models": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": ["string", "null"] } },
+                "pools": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": { "type": ["array", "null"], "minItems": 2, "uniqueItems": true, "items": { "$ref": "#/$defs/name" } }
+                },
+                "choices": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/name" } },
+                "attempts": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0, "maximum": 10 } },
+                "match": { "type": "boolean" }
+              }
+            }
+          },
+          "batches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["model", "decisions", "seconds", "loadSeconds", "resident"],
+              "additionalProperties": false,
+              "properties": {
+                "model": { "$ref": "#/$defs/modelName" },
+                "decisions": { "type": "integer", "minimum": 1 },
+                "seconds": { "type": "number", "minimum": 0 },
+                "loadSeconds": { "type": "number", "minimum": 0 },
+                "resident": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/modelName" } }
+              }
+            }
+          }
+        }
+      }
+    },
+    "summary": {
+      "type": ["object", "null"],
+      "required": ["rounds", "stopReason", "convergedRound", "convention", "leadingName", "leadingShare", "distinctNames", "matchRate"],
+      "additionalProperties": false,
+      "properties": {
+        "rounds": { "type": "integer", "minimum": 1 },
+        "stopReason": { "enum": ["converged", "round-cap"] },
+        "convergedRound": { "type": ["integer", "null"], "minimum": 0 },
+        "convention": { "type": ["string", "null"], "pattern": "^\\S+$" },
+        "leadingName": { "type": "array", "items": { "$ref": "#/$defs/name" } },
+        "leadingShare": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 } },
+        "distinctNames": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+        "matchRate": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 } }
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "name": { "type": "string", "pattern": "^[A-Za-z0-9]{1,24}$" },
+    "modelName": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*:[a-z0-9][a-z0-9._-]*$" },
+    "family": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+    "time": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$" }
+  }
+}

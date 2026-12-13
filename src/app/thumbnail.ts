@@ -38,6 +38,8 @@ function thumbnailParamOverrides(slug: string, cells: number): SimParams {
  * the area and the flocks never form, so they run at app scale and the still
  * is downsampled into the card. */
 function thumbnailSimScale(slug: string): number {
+  if (slug === "self-sorting-cells") return 0.16;
+  if (slug === "neural-cellular-automaton") return 0.18;
   return slug === "boids" ? 2.5 : 1;
 }
 
@@ -168,7 +170,10 @@ async function renderThumbnail(
       throw new Error("thumbnail destination canvas has no 2D context");
     }
     ctx.clearRect(0, 0, width, height);
+    ctx.save();
+    if (simWidth < width || simHeight < height) ctx.imageSmoothingEnabled = false;
     ctx.drawImage(sharedCanvas!, 0, 0, width, height);
+    ctx.restore();
   } finally {
     kernel.destroy();
   }

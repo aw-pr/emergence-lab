@@ -11,6 +11,13 @@ type ParamDescriptor = {
   group?: string;
 };
 
+type MetricDescriptor = {
+  key: string;
+  label: string;
+  range?: readonly [number, number];
+  featured?: boolean;
+};
+
 type SimParams = Record<string, number | boolean | string>;
 
 const DEFAULT_TEMPERATURE = 2.269;
@@ -45,6 +52,10 @@ export class IsingModelKernel {
     { key: "sweepsPerStep", label: "Updates per frame", type: "number", default: DEFAULT_SWEEPS, min: 0.05, max: 4, step: 0.05, info: "How many spin-flip attempts run per cell, per frame. Higher values speed up domain evolution at the cost of more work per frame." },
     { key: "initialState", label: "Initial state", type: "enum", default: DEFAULT_INITIAL_STATE, options: ["random", "up", "down", "checkerboard"], info: "Starting spin layout: random noise, uniform up, uniform down, or an alternating checkerboard. Only takes effect on the next reset; the sim evolves away from it either way." },
   ] as const satisfies readonly ParamDescriptor[];
+  readonly metricSchema = [
+    { key: "magnetisation", label: "Magnetisation" },
+    { key: "energy", label: "Energy per spin" },
+  ] as const satisfies readonly MetricDescriptor[];
 
   private width = 0;
   private height = 0;
@@ -56,6 +67,10 @@ export class IsingModelKernel {
   private sweepsPerStep = DEFAULT_SWEEPS;
   private attemptRemainder = 0;
   private rngState = 1;
+  /** Sum of every spin. */
+  private spinSum = 0;
+  /** Sum of s_i * s_j over each cell's right and lower neighbour, wrapping. */
+  private pairSum = 0;
 
   init(width: number, height: number, params: SimParams): void {
     this.width = Math.max(0, Math.floor(width));
@@ -88,6 +103,7 @@ export class IsingModelKernel {
         this.spins[index] = spin;
       }
     }
+    this.sumSpinsAndPairs();
     this.writeState();
   }
 
@@ -110,6 +126,8 @@ export class IsingModelKernel {
       const deltaEnergy = 2 * spin * (this.coupling * (left + right + up + down) + this.externalField);
       if (deltaEnergy <= 0 || this.random() < Math.exp(-deltaEnergy / this.temperature)) {
         this.spins[index] = -spin;
+        this.spinSum -= 2 * spin;
+        this.pairSum -= 2 * spin * this.bondNeighbours(left + right, up + down);
       }
     }
     this.writeState();
@@ -131,10 +149,21 @@ export class IsingModelKernel {
       for (let px = minX; px <= maxX; px += 1) {
         const dx = px + 0.5 - x;
         const dy = py + 0.5 - y;
-        if (dx * dx + dy * dy <= r2) this.spins[py * this.width + px] = 1;
+        if (dx * dx + dy * dy <= r2) this.raiseSpin(px, py);
       }
     }
     this.writeState();
+  }
+
+  readMetrics(out: Float32Array): void {
+    const cells = this.spins.length;
+    if (cells === 0) {
+      out[0] = 0;
+      out[1] = 0;
+      return;
+    }
+    out[0] = this.spinSum / cells;
+    out[1] = (0 - (this.coupling * this.pairSum + this.externalField * this.spinSum)) / cells;
   }
 
   destroy(): void {
@@ -143,6 +172,46 @@ export class IsingModelKernel {
     this.spins = new Int8Array(0);
     this.state = new Float32Array(0);
     this.attemptRemainder = 0;
+    this.spinSum = 0;
+    this.pairSum = 0;
+  }
+
+  private sumSpinsAndPairs(): void {
+    let spinSum = 0;
+    let pairSum = 0;
+    for (let y = 0; y < this.height; y += 1) {
+      const row = y * this.width;
+      const below = ((y + 1) % this.height) * this.width;
+      for (let x = 0; x < this.width; x += 1) {
+        const spin = this.spins[row + x];
+        spinSum += spin;
+        pairSum += spin * (this.spins[row + ((x + 1) % this.width)] + this.spins[below + x]);
+      }
+    }
+    this.spinSum = spinSum;
+    this.pairSum = pairSum;
+  }
+
+  /**
+   * The neighbours whose bonds change sign when a cell flips. On an axis one
+   * cell long a cell is its own neighbour, and that bond never changes.
+   */
+  private bondNeighbours(horizontal: number, vertical: number): number {
+    return (this.width > 1 ? horizontal : 0) + (this.height > 1 ? vertical : 0);
+  }
+
+  private raiseSpin(x: number, y: number): void {
+    const index = y * this.width + x;
+    if (this.spins[index] > 0) return;
+    const horizontal =
+      this.spins[y * this.width + ((x + this.width - 1) % this.width)] +
+      this.spins[y * this.width + ((x + 1) % this.width)];
+    const vertical =
+      this.spins[((y + this.height - 1) % this.height) * this.width + x] +
+      this.spins[((y + 1) % this.height) * this.width + x];
+    this.spins[index] = 1;
+    this.spinSum += 2;
+    this.pairSum += 2 * this.bondNeighbours(horizontal, vertical);
   }
 
   private writeState(): void {

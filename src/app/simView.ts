@@ -1,3 +1,4 @@
+import { DEFAULT_FRACTAL_SHADING } from "./fractalShading.ts";
 import { presetButton, presetHref, presetNameDialog, resolveSavedPreset, savedPresetStore } from "./presetLibrary.ts";
 import type { PresetSnapshot, SavedPreset } from "./savedPresets.ts";
 import { trialPresets } from "./trialPresets.ts";
@@ -71,6 +72,7 @@ interface PointerCellMapper {
  * their whole schema below the View section.
  */
 const VIEW_PARAM_KEYS: Readonly<Record<string, readonly string[]>> = {
+  "self-sorting-cells": ["view"],
   "logistic-mandelbrot": [
     "geometryMode",
     "surfaceOpacity",
@@ -102,7 +104,9 @@ const VIEW_PARAM_KEYS: Readonly<Record<string, readonly string[]>> = {
 };
 
 import type { ParamDescriptor, SimKernel, SimParams } from "./types.ts";
-import { presetsFor } from "./presets.ts";
+import { createMetricsChart } from "./metricsChart.ts";
+import { sampledMetricSchema } from "./metricsHistory.ts";
+import { presetsFor, type ParamPreset } from "./presets.ts";
 import {
   channelMappingFor,
   defaultColourOptionsFor,
@@ -125,8 +129,15 @@ import {
   getRenderMode,
   shouldUseSmoothCanvasPresentation,
 } from "./renderModes.ts";
-import { isFractalViewSlug, zoomAroundPoint } from "./fractalView.ts";
-import { qualityProfileFor, tierParamOverridesFor } from "./qualityProfiles.ts";
+import { isFractalViewSlug } from "./fractalView.ts";
+import { attachFractalHook } from "./fractalHook.ts";
+import {
+  detectDeviceTier,
+  offersObstacleEditing,
+  qualityProfileFor,
+  tierCpuFallbackParamsFor,
+  tierParamOverridesFor,
+} from "./qualityProfiles.ts";
 
 const FORMULAS_BY_SLUG: Readonly<Record<string, readonly string[]>> = {
   "gray-scott": [
@@ -218,10 +229,14 @@ export async function renderSimView(
   }
 
   let loadedPreset: Awaited<ReturnType<typeof resolveSavedPreset>>;
+  let builtInPreset: ParamPreset | undefined;
   if (options.presetId !== undefined) {
     try {
       loadedPreset = await resolveSavedPreset(options.presetId);
-      if (!loadedPreset || loadedPreset.snapshot.slug !== slug || loadedPreset.snapshot.variant !== variant) {
+      if (!loadedPreset && variant === undefined) {
+        builtInPreset = presetsFor(slug).find((preset) => preset.id === options.presetId);
+      }
+      if (!builtInPreset && (!loadedPreset || loadedPreset.snapshot.slug !== slug || loadedPreset.snapshot.variant !== variant)) {
         throw new Error("This preset is missing or does not match this route. Choose another preset or save a new configuration.");
       }
     } catch (error) {
@@ -245,7 +260,6 @@ export async function renderSimView(
     }
   }
   if (options.signal?.aborted) return { dispose() {} };
-  const snapshot = loadedPreset?.snapshot;
 
   // A variant selects a named configuration within the same kernel (e.g. which
   // strange attractor). Falls back to the base entry when absent or unknown.
@@ -442,29 +456,56 @@ export async function renderSimView(
 
   if (options.signal?.aborted) { immersiveAbort.abort(); kernel.destroy(); return { dispose() {} }; }
 
+  const tier = detectDeviceTier();
+  const obstacleEditing = offersObstacleEditing(slug, tier);
+  const boidsObstaclesDisabled = slug === "boids" && !obstacleEditing;
+  const editableSchema = boidsObstaclesDisabled
+    ? kernel.paramSchema.filter(({ key }) => key !== "obstacleLayout" && key !== "obstacleAmount")
+    : kernel.paramSchema;
+  const schemaDefaults = defaultParamsFromSchema(kernel.paramSchema);
+  // Preset snapshots bypass the editable schema, and panel resets rebuild
+  // params from it. Supply the obstacle-free values at both renderer entry points.
+  const constrainParamsForTier = (next: SimParams): SimParams => boidsObstaclesDisabled
+    ? { ...next, obstacleLayout: "none", obstacleAmount: schemaDefaults.obstacleAmount }
+    : next;
+  const qualityProfile = qualityProfileFor(slug, renderMode, tier);
+  const factoryColourOptions = defaultColourOptionsFor(slug, kernel.channelCount);
+  const factoryDisplayOptions = defaultDisplayOptionsFor(slug);
+  const speedProfile = speedProfileFor(slug);
+  const autoCycleSupported =
+    typeof (kernel as { isComplete?: unknown }).isComplete === "function";
+  const snapshot: PresetSnapshot | undefined = builtInPreset ? {
+    slug,
+    params: { ...schemaDefaults, ...builtInPreset.params },
+    colourOptions: factoryColourOptions,
+    displayOptions: factoryDisplayOptions,
+    resolution: qualityProfile.defaultPreset,
+    stepsPerFrame: speedProfile.initial,
+    autoCycle: autoCycleSupported,
+  } : loadedPreset?.snapshot;
   const factoryParams: SimParams = {
-    ...defaultParamsFromSchema(kernel.paramSchema),
+    ...schemaDefaults,
     ...defaultParamOverridesFor(slug),
-    ...tierParamOverridesFor(slug),
+    ...tierParamOverridesFor(slug, tier),
     ...(variantDef?.params ?? {}),
   };
   const restored: SimParams = snapshot ? { ...snapshot.params } : restorePersistedParams(
     slug,
-    kernel.paramSchema,
+    editableSchema,
     factoryParams,
   );
   // Variants share one persistence key (the slug), so the variant's selector
   // param must win over any restored value—otherwise picking Rössler could
   // reopen as a previously-saved Lorenz.
-  const params: SimParams = variantDef && !snapshot
+  const params = constrainParamsForTier(variantDef && !snapshot
     ? { ...restored, ...variantDef.params }
-    : restored;
+    : restored);
   // Prebaked clouds are machine-local, so the option list is only known once
   // the manifest resolves; a persisted selection naming a bake this machine
   // does not have falls back to the live build.
-  const controlsSchema = paramSchemaForControls(
+  let controlsSchema = paramSchemaForControls(
     slug,
-    kernel.paramSchema,
+    editableSchema,
     await bakesFor(slug),
   );
   if (options.signal?.aborted) { immersiveAbort.abort(); kernel.destroy(); return { dispose() {} }; }
@@ -475,10 +516,6 @@ export async function renderSimView(
   ) {
     params.modelSource = LIVE_MODEL_SOURCE;
   }
-  const factoryColourOptions: ColourMapOptions = defaultColourOptionsFor(
-    slug,
-    kernel.channelCount,
-  );
   // Presets saved before the avalanche glow existed carry no field for it.
   let colourOptions: ColourMapOptions = snapshot ? {
     ...snapshot.colourOptions,
@@ -487,23 +524,21 @@ export async function renderSimView(
     slug,
     factoryColourOptions,
   );
-  const factoryDisplayOptions: DisplayOptions = defaultDisplayOptionsFor(slug);
+  const escapeFractal = slug === "mandelbrot" || slug === "julia-set" || slug === "burning-ship";
+  const storedShading = escapeFractal && !snapshot ? loadRenderOptions(slug)?.fractalShading : undefined;
+  const fractalShading = escapeFractal ? storedShading ?? DEFAULT_FRACTAL_SHADING : undefined;
   let displayOptions: DisplayOptions = snapshot ? { ...snapshot.displayOptions } : restoreDisplayOptions(
     slug,
     factoryDisplayOptions,
   );
-  const speedProfile = speedProfileFor(slug);
   let stepsPerFrame = snapshot?.stepsPerFrame ?? speedProfile.initial;
   const fractal = isFractalSlug(slug);
-  const qualityProfile = qualityProfileFor(slug, renderMode);
   let defaultResolution = qualityProfile.defaultPreset;
-  const chosenResolution = snapshot?.resolution ?? loadResolution(slug);
+  const chosenResolution = builtInPreset ? undefined : snapshot?.resolution ?? loadResolution(slug);
   let resolution = snapshot?.resolution ?? resolveResolution(slug, defaultResolution);
 
   // Sims whose kernel reports run completion (currently DLA) can auto-cycle
   // into a fresh randomised run when they finish. On by default when supported.
-  const autoCycleSupported =
-    typeof (kernel as { isComplete?: unknown }).isComplete === "function";
   const defaultAutoCycle = true;
   const initialAutoCycle = snapshot ? snapshot.autoCycle : autoCycleSupported
     ? resolveAutoCycle(slug, defaultAutoCycle)
@@ -518,8 +553,18 @@ export async function renderSimView(
       explicitSeed === undefined ? next : { ...next, seed: explicitSeed });
   }
 
+  // The orbit cloud builds synchronously inside the Renderer constructor, so
+  // paint the build spinner first; its CSS spin then keeps turning on the
+  // compositor while the main thread is busy.
+  if (renderMode === "orbit3d") {
+    layout.canvas.dataset.orbit3dBuild = "building";
+    await nextPaint();
+    if (options.signal?.aborted) { immersiveAbort.abort(); kernel.destroy(); return { dispose() {} }; }
+  }
+
   const renderer = new Renderer({
     canvas: layout.canvas,
+    fractalShading,
     kernel,
     params,
     stepsPerFrame,
@@ -531,6 +576,11 @@ export async function renderSimView(
     qualityProfile,
   });
 
+  const viewSchema = slug === "mandelbrot"
+    ? kernel.paramSchema.map(p => p.key === "zoom" ? { ...p, max: renderer.mandelbrotZoomMax } : p)
+    : kernel.paramSchema;
+  if (slug === "mandelbrot") controlsSchema = viewSchema;
+
   // A default that assumes GPU-resident stepping is withdrawn once the backend
   // turns out to step this sim on the CPU; a saved choice is kept as made.
   const cpuFallbackPreset = qualityProfile.cpuFallbackPreset;
@@ -540,9 +590,17 @@ export async function renderSimView(
       resolution = cpuFallbackPreset;
       renderer.setResolution(resolution);
     }
+    const fallbackParams = tierCpuFallbackParamsFor(slug, tier);
+    Object.assign(factoryParams, fallbackParams);
+    const fallbackKeys = Object.keys(fallbackParams);
+    if (!snapshot && fallbackKeys.length > 0) {
+      const cpuParams = restorePersistedParams(slug, editableSchema, factoryParams);
+      for (const key of fallbackKeys) params[key] = cpuParams[key];
+      renderer.reset(params);
+    }
   }
 
-  const obstacleEditor = slug === "boids"
+  const obstacleEditor = obstacleEditing
     ? kernel as SimKernel & BoidsObstacleEditor
     : undefined;
   let initialObstacleMessage = "";
@@ -623,13 +681,14 @@ export async function renderSimView(
     layout.stage.insertBefore(obstacleTools.root, layout.legend);
   }
 
+  let cancelFractalMotion: (() => void) | undefined;
   const controls = new ControlsPanel({
     slug,
     presetSession: !!snapshot,
     container: layout.sidebar,
     simName: kernel.name,
     paramSchema: snapshot ? controlsSchema.map((descriptor) => {
-      const portable = kernel.paramSchema.find((p) => p.key === descriptor.key);
+      const portable = viewSchema.find((p) => p.key === descriptor.key);
       return descriptor.type === "number" && portable
         ? { ...descriptor, min: portable.min, max: portable.max }
         : descriptor;
@@ -641,6 +700,7 @@ export async function renderSimView(
     defaultStepsPerFrame: speedProfile.initial,
     stepsControl: speedProfile.control,
     initialColourOptions: colourOptions,
+    fractalShading,
     defaultColourOptions: factoryColourOptions,
     initialDisplayOptions: displayOptions,
     defaultDisplayOptions: factoryDisplayOptions,
@@ -670,14 +730,16 @@ export async function renderSimView(
         controls.setPlayState(renderer.isRunning());
       },
       onReset: () => {
+        cancelFractalMotion?.();
         if (slug === "logistic-mandelbrot") renderer.resetOrbit3dCamera();
-        renderer.reset(controls.getParams());
+        renderer.reset(constrainParamsForTier(controls.getParams()));
       },
       onToggleFullscreen: toggleImmersive,
       onStepsPerFrameChange: (value) => {
         stepsPerFrame = value;
         renderer.setStepsPerFrame(value);
       },
+      onFractalShadingChange: (next) => renderer.setFractalShading(next),
       onColourChange: (next) => {
         colourOptions = next;
         renderer.setColourOptions(next);
@@ -688,8 +750,9 @@ export async function renderSimView(
         renderer.setDisplayOptions(displayOptions);
       },
       onParamChange: (next) => {
+        cancelFractalMotion?.();
         explicitSeed = next.seed;
-        renderer.updateParams(next);
+        renderer.updateParams(constrainParamsForTier(next));
       },
       onResolutionChange: (preset) => {
         renderer.setResolution(preset);
@@ -718,7 +781,7 @@ export async function renderSimView(
     error.hidden = true;
     const live = presetButton("Return to live model", () => {
       controls.syncParamsFromExternal({ modelSource: LIVE_MODEL_SOURCE });
-      renderer.updateParams(controls.getParams());
+      renderer.updateParams(constrainParamsForTier(controls.getParams()));
       error.hidden = true;
       live.hidden = true;
       status.textContent = "Live model selected. You can now save its configuration.";
@@ -812,6 +875,7 @@ export async function renderSimView(
     void refreshList().catch(showError);
 
     if (loadedPreset) showStatus(`${loadedPreset.source === "trial" ? "Trial" : "Personal preset"}: ${loadedPreset.name}. Changes stay in this session until you save${loadedPreset.source === "personal" ? " or update" : " a copy"}.`);
+    else if (builtInPreset) showStatus(`Built-in preset: ${builtInPreset.label}. Changes stay in this session until you save a copy.`);
     const save = presetButton("Save preset", () => {
       const current = capture();
       error.hidden = true;
@@ -868,7 +932,16 @@ export async function renderSimView(
 
   renderLegend(layout.legend, kernel, colourOptions);
 
+  let detachMetricsChart: (() => void) | undefined;
+  const metricSchema = sampledMetricSchema(kernel);
+  if (metricSchema) {
+    const chart = createMetricsChart(metricSchema);
+    detachMetricsChart = placeAboveLegend(chart.root, layout.stage, layout.legend);
+    renderer.setMetricsSink(chart);
+  }
+
   let detachFractalInteractions: (() => void) | undefined;
+  let detachFractalHook: (() => void) | undefined;
   let detachFractalPaletteKeys: (() => void) | undefined;
   let detachFractalViewKeys: (() => void) | undefined;
   let detachOrbit3dInteractions: (() => void) | undefined;
@@ -967,7 +1040,7 @@ export async function renderSimView(
       );
     }
   }
-  if (fractal) {
+  if (isFractalViewSlug(slug)) {
     layout.canvas.classList.add("sim-view__canvas--fractal");
     const updateZoomHud = (next: SimParams): void => {
       if (!layout.fractalHud) return;
@@ -987,14 +1060,27 @@ export async function renderSimView(
       controls.syncParamsFromExternal(next);
       updateZoomHud(next);
     };
-    detachFractalInteractions = attachFractalCanvasInteractions({
+    const interactions = attachFractalCanvasInteractions({
       slug,
       canvas: layout.canvas,
-      paramSchema: kernel.paramSchema,
-      getParams: () => controls.getParams(),
+      paramSchema: viewSchema,
+      getParams: () => renderer.currentParams(),
       previewParams: previewFractalParams,
       commitParams: commitFractalParams,
+      canDive: zoom => renderer.usesDirectRendering({ ...renderer.currentParams(), zoom }),
+      onDiveChange(running) {
+        renderer.setFractalDiveActive(running);
+        layout.fractalHud?.keepZooming?.setAttribute("aria-pressed", String(running));
+        layout.fractalHud?.zoomLabel.setAttribute("aria-live", running ? "off" : "polite");
+      },
     });
+    detachFractalInteractions = interactions.dispose;
+    cancelFractalMotion = interactions.cancel;
+    if (escapeFractal) {
+      detachFractalHook = attachFractalHook(
+        layout.canvas, slug, viewSchema, renderer, interactions.isPending, commitFractalParams,
+      );
+    }
     detachFractalPaletteKeys = attachFractalPaletteCycleKeyboard({
       slug,
       paramSchema: kernel.paramSchema,
@@ -1002,47 +1088,36 @@ export async function renderSimView(
       setParams: commitFractalParams,
     });
 
-    if (layout.fractalHud && isFractalViewSlug(slug)) {
-      const zoomDescriptor = kernel.paramSchema.find((p) => p.key === "zoom");
-      const minZoom = zoomDescriptor?.type === "number" ? zoomDescriptor.min ?? 0.25 : 0.25;
-      const maxZoom = zoomDescriptor?.type === "number" ? zoomDescriptor.max ?? 1e8 : 1e8;
-      const zoomBy = (factor: number): void => {
-        const current = controls.getParams();
-        const zoom = typeof current.zoom === "number" ? current.zoom : 1;
-        const centerX = typeof current.centerX === "number" ? current.centerX : 0;
-        const centerY = typeof current.centerY === "number" ? current.centerY : 0;
-        const target = Math.min(maxZoom, Math.max(minZoom, zoom * factor));
-        const next = zoomAroundPoint(
-          slug,
-          { centerX, centerY, zoom },
-          layout.canvas.width,
-          layout.canvas.height,
-          {
-            x: (layout.canvas.width - 1) / 2,
-            y: (layout.canvas.height - 1) / 2,
-          },
-          target,
-        );
-        commitFractalParams({ ...current, ...next });
-      };
-      const home = (): void => {
-        commitFractalParams({
-          ...controls.getParams(),
-          centerX: factoryParams.centerX,
-          centerY: factoryParams.centerY,
-          zoom: factoryParams.zoom,
-        });
-      };
+    if (layout.fractalHud) {
+      const zoomBy = interactions.zoomBy;
+      const home = () => interactions.home(factoryParams);
 
       layout.fractalHud.zoomIn.addEventListener("click", () => zoomBy(2));
       layout.fractalHud.zoomOut.addEventListener("click", () => zoomBy(0.5));
       layout.fractalHud.home.addEventListener("click", home);
 
       const keyAbort = new AbortController();
+      const toggle = layout.fractalHud.keepZooming;
+      if (toggle) {
+        toggle.addEventListener("click", interactions.toggleDive);
+        document.addEventListener("visibilitychange", () => {
+          if (document.hidden) interactions.stopDive();
+        }, { signal: keyAbort.signal });
+      }
       window.addEventListener(
         "keydown",
         (event) => {
-          if (isEditableKeyboardEvent(event) || event.metaKey || event.ctrlKey || event.altKey) return;
+          if (event.key === "Escape") interactions.stopDive();
+          if (event.metaKey || event.ctrlKey || event.altKey) return;
+          const source = event.composedPath()[0];
+          const editable = isEditableKeyboardEvent(event);
+          if (toggle && event.key.toLowerCase() === "z") {
+            if (event.repeat || (editable && !(source instanceof HTMLButtonElement))) return;
+            event.preventDefault();
+            interactions.toggleDive();
+            return;
+          }
+          if (editable && source !== toggle) return;
           if (event.key === "+" || event.key === "=") {
             event.preventDefault();
             zoomBy(2);
@@ -1100,10 +1175,12 @@ export async function renderSimView(
       layout.aboutPanel?.close();
       exitTopLayer(layout.body);
       detachFractalInteractions?.();
+      detachFractalHook?.();
       detachFractalPaletteKeys?.();
       detachFractalViewKeys?.();
       detachOrbit3dInteractions?.();
       detachPointerImpulse?.();
+      detachMetricsChart?.();
       renderer.destroy();
       controls.dispose();
     },
@@ -1363,6 +1440,7 @@ interface FractalHud {
   zoomIn: HTMLButtonElement;
   zoomOut: HTMLButtonElement;
   home: HTMLButtonElement;
+  keepZooming?: HTMLButtonElement;
 }
 
 interface OrbitMarkerReadout {
@@ -1424,6 +1502,12 @@ interface SimHeader {
   family?: string;
   subtitle?: string;
   about?: SimAbout;
+}
+
+function nextPaint(): Promise<void> {
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
 }
 
 function buildLayout(
@@ -1521,7 +1605,15 @@ function buildLayout(
   canvas.className = "sim-view__canvas";
   stage.appendChild(canvas);
 
-  const fractalHud = isFractalSlug(slug) ? buildFractalHud() : undefined;
+  // Shown by styles.css while the canvas reports data-orbit3d-build="building",
+  // so it must stay a later sibling of the canvas.
+  const buildSpinner = document.createElement("div");
+  buildSpinner.className = "sim-view__build-spinner";
+  buildSpinner.setAttribute("role", "status");
+  buildSpinner.setAttribute("aria-label", "Building the point cloud");
+  stage.appendChild(buildSpinner);
+
+  const fractalHud = isFractalSlug(slug) ? buildFractalHud(slug !== "markus-lyapunov") : undefined;
   if (fractalHud) stage.appendChild(fractalHud.root);
 
   const legend = document.createElement("div");
@@ -1808,7 +1900,7 @@ function focusWasLostFrom(panel: HTMLElement): boolean {
   return document.activeElement === null || document.activeElement === document.body;
 }
 
-function buildFractalHud(): FractalHud {
+function buildFractalHud(allowDive: boolean): FractalHud {
   const root = document.createElement("div");
   root.className = "fractal-hud";
 
@@ -1833,9 +1925,16 @@ function buildFractalHud(): FractalHud {
   const zoomOut = makeButton("−", "Zoom out");
   const home = makeButton("⌂", "Reset fractal view");
   const zoomIn = makeButton("+", "Zoom in");
+  const keepZooming = allowDive ? makeButton("Keep zooming", "Keep zooming") : undefined;
+  if (keepZooming) {
+    keepZooming.classList.add("fractal-hud__dive");
+    keepZooming.title = "Keep zooming (Z)";
+    keepZooming.setAttribute("aria-pressed", "false");
+    keepZooming.setAttribute("aria-keyshortcuts", "Z");
+  }
   root.appendChild(controls);
 
-  return { root, zoomLabel, zoomIn, zoomOut, home };
+  return { root, zoomLabel, zoomIn, zoomOut, home, keepZooming };
 }
 
 /** The narrative the About panel shows: where the model came from, and what
@@ -2053,6 +2152,53 @@ function renderLegend(
 
     container.appendChild(swatch);
   }
+}
+
+const METRICS_CHART_GAP = 8;
+const METRICS_CHART_FALLBACK_BOTTOM = 16;
+const METRICS_CHART_SIDE_MARGIN = 16;
+const METRICS_CHART_MIN_STAGE_WIDTH = 200;
+/** Below this much room under the stage centre the stacked panel would squeeze its plot. */
+const METRICS_CHART_STACKED_ROOM = 160;
+/** The narrowest panel that still holds the toggle beside a full-width plot. */
+const METRICS_CHART_COMPACT_MIN_WIDTH = 330;
+
+/**
+ * Mounts the chart in the stage directly above the legend. The legend's
+ * height grows with its rows and its wrapping, so the offset is measured, and
+ * measured again whenever the legend or the stage changes size. Returns the
+ * detach function.
+ */
+function placeAboveLegend(
+  chart: HTMLElement,
+  stage: HTMLElement,
+  legend: HTMLElement,
+): () => void {
+  const place = (): void => {
+    chart.hidden = stage.clientWidth < METRICS_CHART_MIN_STAGE_WIDTH;
+    let bottom = METRICS_CHART_FALLBACK_BOTTOM;
+    if (legend.offsetHeight > 0) {
+      bottom = stage.clientHeight - legend.offsetTop + METRICS_CHART_GAP;
+      chart.style.setProperty("--metrics-chart-bottom", `${bottom}px`);
+    } else {
+      chart.style.removeProperty("--metrics-chart-bottom");
+    }
+    // On a short stage (a phone with the parameters open) the readings give
+    // way and the toggle moves beside the plot, so the curve keeps its height.
+    const room = stage.clientHeight / 2 - bottom;
+    const widest = stage.clientWidth - chart.offsetLeft - METRICS_CHART_SIDE_MARGIN;
+    chart.toggleAttribute(
+      "data-compact",
+      room < METRICS_CHART_STACKED_ROOM && widest >= METRICS_CHART_COMPACT_MIN_WIDTH,
+    );
+  };
+  legend.after(chart);
+  place();
+  if (typeof ResizeObserver === "undefined") return () => {};
+  const observer = new ResizeObserver(place);
+  observer.observe(stage);
+  observer.observe(legend);
+  return () => observer.disconnect();
 }
 
 function renderUnknownSim(container: HTMLElement, slug: string): void {

@@ -229,3 +229,27 @@ test("destroy releases state and leaves step/readState safe", () => {
   });
   assert.equal(kernel.readState().length, 0);
 });
+
+test("escape data uses the painted row and treats escape at the limit as interior", () => {
+  const kernel = new MandelbrotKernel();
+  for (const topDown of [false, true]) {
+    kernel.topDown = topDown;
+    const view = { centerX: 0.28, centerY: 0, zoom: 1, maxIterations: 16, autoIterations: false };
+    kernel.init(1, 1, view);
+    assert.equal(kernel.escapeFrame().iterations[0], -1);
+    assert.equal(kernel.readState()[0], 0);
+    kernel.init(1, 1, { ...view, maxIterations: 17 });
+    assert.equal(kernel.escapeFrame().iterations[0], 16);
+    assert.ok(kernel.readState()[0] > 0);
+
+    kernel.init(9, 5, { ...view, centerY: 0.7 });
+    const { iterations, point } = kernel.escapeFrame();
+    assert.ok(point(0, 0).im > point(0, 4).im);
+    for (let y = 0; y < 5; y++) {
+      for (let x = 0; x < 9; x++) {
+        const row = topDown ? y : 4 - y;
+        assert.equal(kernel.readState()[row * 9 + x] === 0, iterations[y * 9 + x] === -1);
+      }
+    }
+  }
+});

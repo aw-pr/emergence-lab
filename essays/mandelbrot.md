@@ -9,7 +9,7 @@ subtitle: Iterating z² + c maps which points stay bounded forever.
 
 ## What it is
 
-Quadratic cardioid shoreline — deep zoom stacks escape-time into saturated
+Quadratic cardioid shoreline: deep zoom stacks escape-time into saturated
 rings, the zoom-and-palette rhythm of dedicated fractal explorers. Every
 point on the complex plane is tested by the same tiny formula, and the
 result of that test decides whether the point is coloured in or out.
@@ -28,7 +28,7 @@ where all the visual detail lives.
 Benoit Mandelbrot popularised this set in 1980 while investigating Gaston
 Julia's earlier work on iterated complex functions, and it became the most
 recognisable fractal image in existence. Zooming into its boundary reveals
-endlessly repeating, never-quite-identical copies of the whole shape — an
+endlessly repeating, never-quite-identical copies of the whole shape, an
 infinitely detailed coastline from an equation four symbols long. It sits at
 the intersection of complex dynamics, computer graphics, and popular
 mathematics, and did more than perhaps any other single image to bring the

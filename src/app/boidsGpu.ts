@@ -75,7 +75,6 @@ export interface BoidsGpuDiagnosticCanvas extends HTMLCanvasElement {
 export interface BoidsGpuConditions {
   /** `?simulationRenderer=cpu` is absent. */
   requested: boolean;
-  desktop: boolean;
   floatTargets: boolean;
   obstacleLayout: unknown;
   hasObstacles: boolean;
@@ -85,17 +84,14 @@ export interface BoidsGpuConditions {
 }
 
 /**
- * Whether the flock may step on the GPU. Everything else steps on the CPU
- * kernel: tablets and phones (they keep up), obstacle layouts and dropped
- * boulders (obstacle steering stays on the CPU), radii whose neighbour pass
- * would cost more than a frame, and flocks small enough that the kernel steers
- * them by brute force rather than through its bins.
+ * Whether the flock may step on the GPU. The CPU kernel handles obstacle
+ * layouts and dropped boulders, radii whose neighbour pass would cost more
+ * than a frame, and flocks small enough for brute-force steering.
  */
 export function boidsGpuEligible(conditions: BoidsGpuConditions): boolean {
   const layout = conditions.obstacleLayout;
   return (
     conditions.requested &&
-    conditions.desktop &&
     conditions.floatTargets &&
     (layout === undefined || layout === "none") &&
     !conditions.hasObstacles &&

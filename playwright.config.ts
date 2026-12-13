@@ -15,6 +15,8 @@ import { defineConfig } from "@playwright/test";
  */
 export default defineConfig({
   testDir: "./e2e",
+  // The smoke suite runs only through `npm run test:smoke` (e2e/smoke.config.ts).
+  testIgnore: /(^|\/)smoke\.spec\.ts$/,
   // Sweeps are CPU-bound and deterministic regardless of wall-clock timing, so a
   // single worker keeps the machine responsive and the logs readable.
   workers: 1,

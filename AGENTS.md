@@ -3,7 +3,7 @@
 ## Phase: hone
 
 emergence-lab is in the **hone phase**: refinement, parameter tuning,
-performance, and UX polish on a working set of 20 simulations. See `MODELS.md`.
+performance, and UX polish on a working set of 24 simulations. See `MODELS.md`.
 
 ## Working model
 
@@ -70,7 +70,7 @@ agent session unless explicitly asked.
 
 ## Related
 
-- `docs/INTERFACE.md`: kernel contract (reviewed boundary, v1.3.0)
+- `docs/INTERFACE.md`: kernel contract (reviewed boundary, v1.4.0)
 - `MODELS.md`: model policy (no area ownership; autometta for multi-agent)
 - `HANDOFF.md`: current status and next-run brief
 - `docs/PUBLISH-WORKFLOW.md`: publish-safety workflow and guard hooks

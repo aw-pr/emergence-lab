@@ -1,14 +1,22 @@
+import type { FractalShading } from "./fractalShading.ts";
+import { binaryDecimal } from "./highPrecision.ts";
+import type { EscapeFrame } from "./fractalDeep.ts";
+import type { MandelbrotKernel } from "../sims/mandelbrot/kernel.ts";
+import { MAX_FRACTAL_ZOOM } from "../sims/fractal/detail.ts";
 import { CanvasRendererBackend } from "./canvasRenderer.ts";
 import { DEFAULT_COLOUR_OPTIONS, type ColourMapOptions } from "./colormap.ts";
 import {
   containRect,
   type DisplayOptions,
+  type FractalFrameKind,
+  type FractalPass,
   type Orbit3DMarkerSnapshot,
   type RenderMode,
   type RendererBackend,
 } from "./rendererBackend.ts";
 import { createWebGLRendererBackend } from "./webglRenderer.ts";
 import type { SimKernel, SimParams } from "./types.ts";
+import { historyOnReinit, sampledMetricSchema } from "./metricsHistory.ts";
 import type { QualityProfile } from "./qualityProfiles.ts";
 
 export type { ResolutionPreset } from "./resolutionPreset.ts";
@@ -23,6 +31,7 @@ export interface RendererOptions {
   stepsPerFrame?: number;
   /** Current sim parameters (used on init and reset). */
   params: SimParams;
+  fractalShading?: FractalShading;
   colourOptions?: ColourMapOptions;
   displayOptions?: DisplayOptions;
   renderMode?: RenderMode;
@@ -51,6 +60,13 @@ const ORBIT_AUTO_ROTATE_CATCHUP_RADIANS_PER_SECOND = 0.7;
 const ORBIT_AUTO_ROTATE_RESUME_SECONDS = 4;
 
 export type { DisplayOptions } from "./rendererBackend.ts";
+
+/** Receives the kernel's metric readings and the moments their history ends. */
+export interface MetricsSink {
+  /** One reading per metric, in metricSchema order. The array is reused. */
+  sample(values: Float32Array): void;
+  clear(): void;
+}
 
 export interface Orbit3DMarkerClientSnapshot {
   re: number;
@@ -87,6 +103,7 @@ export class Renderer {
   private displayWidth = 0;
   private displayHeight = 0;
   private resolution: ResolutionPreset;
+  private fractalShading?: FractalShading;
   private colourOptions: ColourMapOptions;
   private displayOptions: DisplayOptions;
   private renderMode: RenderMode;
@@ -121,12 +138,26 @@ export class Renderer {
 
   private resizeObserver: ResizeObserver | null = null;
   private resizeFrame = 0;
+  private shadingPaintFrame = 0;
+  private fractalQuality?: FractalFrameKind;
+  // The motion loop presents each dive frame. The playback loop still advances the palette clock.
+  private diveSampleZoom: number | null = null;
+  private readonly frameLog: { kind: FractalFrameKind; zoom: number }[] = [];
+  private readonly reprojectsFractal: boolean;
+  private readonly fractalRenders = { full: 0, preview: 0 };
+
+  /** Present only for a kernel whose metrics are charted. */
+  private readonly metricsOut: Float32Array | null;
+  private metricsSink: MetricsSink | null = null;
+  /** The full parameter set of the last kernel.init, the seed included. */
+  private lastInitParams: SimParams | null = null;
 
   constructor(options: RendererOptions) {
     this.canvas = options.canvas;
     this.kernel = options.kernel;
     this.params = { ...options.params };
     this.stepsPerFrame = Math.max(0, options.stepsPerFrame ?? 1);
+    this.fractalShading = options.fractalShading;
     this.colourOptions = options.colourOptions ?? DEFAULT_COLOUR_OPTIONS;
     this.displayOptions = options.displayOptions ?? {
       dotSize: 1,
@@ -137,12 +168,20 @@ export class Renderer {
     this.resolution = options.resolution ?? DEFAULT_RESOLUTION;
     this.autoCycle = options.autoCycle ?? false;
     this.qualityProfile = options.qualityProfile;
+    const metricSchema = sampledMetricSchema(this.kernel);
+    this.metricsOut = metricSchema ? new Float32Array(metricSchema.length) : null;
     this.orbitAutoRotateEnabled =
       this.renderMode === "orbit3d" &&
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     this.backend =
       createWebGLRendererBackend(this.canvas) ?? new CanvasRendererBackend(this.canvas);
+    if (this.kernel.name === "Mandelbrot") {
+      (this.kernel as MandelbrotKernel).topDown = this.backend.kind === "canvas2d";
+      this.params = this.viewParams(this.params);
+    }
+    this.reprojectsFractal = this.renderMode === "fractal" &&
+      this.backend.supportsFractalReprojection?.(this.kernel) === true;
     this.canvas.dataset.renderer = this.backend.kind;
     console.info(
       `emergence-lab renderer: ${this.backend.kind}`,
@@ -181,8 +220,30 @@ export class Renderer {
     this.onOrbitMarkerChange = listener;
   }
 
+  /**
+   * Set or clear the receiver of metric readings. A reading is taken once per
+   * frame, after that frame's steps, and only when the CPU kernel itself
+   * stepped: a frame stepped by a GPU engine, a paused frame and a redraw
+   * take none, so a GPU-resident sim's chart stays empty while its engine
+   * steps.
+   */
+  setMetricsSink(sink: MetricsSink | null): void {
+    this.metricsSink = sink;
+  }
+
   setStepsPerFrame(value: number): void {
     this.stepsPerFrame = Math.max(0, value);
+  }
+
+  setFractalShading(options: FractalShading): void {
+    this.fractalShading = options;
+    this.draw();
+    // Animation callbacks run before paint. Give this draw a presentation
+    // opportunity before resolving a same-task fractalView.idle() request.
+    cancelAnimationFrame(this.shadingPaintFrame);
+    this.shadingPaintFrame = requestAnimationFrame(() => {
+      this.shadingPaintFrame = requestAnimationFrame(() => { this.shadingPaintFrame = 0; });
+    });
   }
 
   setColourOptions(options: ColourMapOptions): void {
@@ -207,9 +268,52 @@ export class Renderer {
     return { ...this.params };
   }
 
+  get mandelbrotZoomMax(): number {
+    if (!this.backend.supportsDeepMandelbrot) return MAX_FRACTAL_ZOOM;
+    return this.kernel.paramSchema.find(p => p.key === "zoom")?.max ?? MAX_FRACTAL_ZOOM;
+  }
+
+  private viewParams(params: SimParams): SimParams {
+    if (this.kernel.name !== "Mandelbrot") return { ...params };
+    return { ...params, zoom: Math.max(0.25, Math.min(this.mandelbrotZoomMax, numericParam(params, "zoom", 1))) };
+  }
+
+  mandelbrotEscape(): EscapeFrame {
+    const gpu = this.backend.escapeFrame?.();
+    if (gpu) return gpu;
+    const cpu = (this.kernel as MandelbrotKernel).escapeFrame();
+    return { ...cpu, point: (x, y) => {
+      const c = cpu.point(x, y);
+      return { re: binaryDecimal(c.re), im: binaryDecimal(c.im) };
+    } };
+  }
+
+  fractalRenderCounts(): { full: number; preview: number } {
+    return { ...this.fractalRenders };
+  }
+
+  fractalFrameLog() {
+    return this.frameLog.map(entry => ({ ...entry }));
+  }
+
+  private logFractalFrame(kind: FractalFrameKind): void {
+    if (kind !== "refine") {
+      this.fractalQuality = kind;
+      this.canvas.dataset.renderQuality = kind;
+    }
+    this.frameLog.push({ kind, zoom: numericParam(this.params, "zoom", 1) });
+    if (this.frameLog.length > 1024) this.frameLog.shift();
+  }
+
+  isFractalFrameSettled(): boolean {
+    return this.fractalQuality === "full" && this.resizeFrame === 0 && this.shadingPaintFrame === 0 &&
+      (this.backend.fractalSettled?.() ?? true);
+  }
+
   play(): void {
     if (this.running) return;
     this.running = true;
+    cancelAnimationFrame(this.rafHandle);
     this.lastTimestamp = performance.now();
     this.rafHandle = requestAnimationFrame(this.tick);
   }
@@ -218,12 +322,19 @@ export class Renderer {
     if (!this.running) return;
     this.running = false;
     cancelAnimationFrame(this.rafHandle);
+    this.schedulePausedRefinement();
+  }
+
+  private schedulePausedRefinement(): void {
+    if (this.running || !this.backend.needsFractalRefinement?.()) return;
+    cancelAnimationFrame(this.rafHandle);
+    this.rafHandle = requestAnimationFrame(this.tick);
   }
 
   /** Re-initialise the kernel at the current grid size with the given params. */
   reset(nextParams?: SimParams): void {
     if (nextParams) {
-      this.params = { ...nextParams };
+      this.params = this.viewParams(nextParams);
     }
     this.seed = nextSeed();
     this.prepareOrbit3dAnimations();
@@ -236,7 +347,8 @@ export class Renderer {
   /** Update params in-place and re-init (the kernel only consumes params on init). */
   updateParams(nextParams: SimParams): void {
     const previous = this.params;
-    this.params = { ...nextParams };
+    this.params = this.viewParams(nextParams);
+    if (this.redrawFractalPalette(previous)) return;
     if (this.renderMode === "orbit3d") {
       const cascadeStarted =
         booleanParam(this.params, "cascadeReveal", false) &&
@@ -271,23 +383,55 @@ export class Renderer {
         return;
       }
     }
-    this.reinitGrid();
+    this.reinitGrid(1, "full", true);
   }
 
   /** Reduced-cost fractal render used while a wheel or pinch gesture is active. */
   previewParams(nextParams: SimParams, scale = 0.35): void {
-    this.params = { ...nextParams };
+    this.params = this.viewParams(nextParams);
     if (this.renderMode !== "fractal") {
-      this.reinitGrid();
+      this.reinitGrid(1, "full", true);
       return;
     }
-    this.reinitGrid(Math.max(0.2, Math.min(0.6, scale)), "preview");
+    if (this.reprojectsFractal) {
+      const zoom = numericParam(this.params, "zoom", 1);
+      // A sustained dive outgrows a single saved escape field. Sample again
+      // every eighth of a doubling so the projected detail stays sharp.
+      if (this.diveSampleZoom !== null && zoom >= this.diveSampleZoom * 2 ** (1 / 8)) {
+        this.drawFrame("sample");
+        this.diveSampleZoom = zoom;
+        this.fractalRenders.full++;
+        this.logFractalFrame("full");
+        return;
+      }
+      this.drawFrame("move");
+      this.logFractalFrame("reprojected");
+      return;
+    }
+    this.reinitGrid(Math.max(0.2, Math.min(0.6, scale)), "preview", true);
+  }
+
+  setFractalDiveActive(active: boolean): void {
+    this.diveSampleZoom = active ? 0 : null;
+  }
+
+  private redrawFractalPalette(previous: SimParams): boolean {
+    if (!this.reprojectsFractal || this.fractalQuality !== "full") return false;
+    const next = this.params;
+    if (previous.cycleSpeed === next.cycleSpeed && previous.palettePhase === next.palettePhase) return false;
+    for (const key of new Set([...Object.keys(previous), ...Object.keys(next)])) {
+      if (key !== "cycleSpeed" && key !== "palettePhase" && previous[key] !== next[key]) return false;
+    }
+    this.draw();
+    return true;
   }
 
   /** Restore the full display-pixel fractal grid after interaction settles. */
   commitParams(nextParams: SimParams): void {
-    this.params = { ...nextParams };
-    this.reinitGrid(1, "full");
+    const previous = this.params;
+    this.params = this.viewParams(nextParams);
+    if (this.redrawFractalPalette(previous)) return;
+    this.reinitGrid(1, "full", true);
   }
 
   /**
@@ -484,14 +628,27 @@ export class Renderer {
     };
   }
 
-  /** Pointer brush radius: ~3% of the shorter grid axis, clamped to [4, 64] cells. */
   private impulseRadiusCells(): number {
+    const cellSize = this.configuredCellSize();
+    if (cellSize !== undefined) return Math.max(1, Math.round(52 / cellSize));
+
     const shorter = Math.min(this.gridWidth, this.gridHeight);
     return Math.max(4, Math.min(64, Math.round(shorter * 0.03)));
   }
 
+  private configuredCellSize(): number | undefined {
+    const cellSize = this.params.cellSize;
+    if (typeof cellSize === "number" && Number.isFinite(cellSize) && cellSize >= 1 &&
+        this.kernel.paramSchema.some(param => param.key === "cellSize")) {
+      return cellSize;
+    }
+    return undefined;
+  }
+
   destroy(): void {
     this.pause();
+    cancelAnimationFrame(this.rafHandle);
+    cancelAnimationFrame(this.shadingPaintFrame);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.backend.destroy();
@@ -499,7 +656,13 @@ export class Renderer {
   }
 
   private tick = (timestamp: number): void => {
-    if (!this.running) return;
+    if (!this.running) {
+      if (this.diveSampleZoom === null && this.backend.needsFractalRefinement?.()) {
+        this.drawFrame("refine");
+        this.schedulePausedRefinement();
+      }
+      return;
+    }
 
     const dt = Math.max(0, (timestamp - this.lastTimestamp) / 1000);
     this.lastTimestamp = timestamp;
@@ -511,15 +674,16 @@ export class Renderer {
     this.stepAccumulator -= stepCount;
 
     const particleDt = dt * this.stepsPerFrame;
-    const directStepHandled =
+    const directStepHandled = this.reprojectsFractal || (
       this.renderMode === "particle"
         ? particleDt > 0 &&
           this.usesDirectRendering() &&
           (this.backend.advanceDirect?.(1, this.params, particleDt) ?? false)
         : stepCount > 0 &&
           this.usesDirectRendering() &&
-          (this.backend.advanceDirect?.(stepCount, this.params) ?? false);
+          (this.backend.advanceDirect?.(stepCount, this.params) ?? false));
 
+    let cpuKernelStepped = false;
     if (directStepHandled) {
       // State remains GPU-resident; draw() presents the backend's active texture.
     } else if (this.renderMode === "particle") {
@@ -530,18 +694,23 @@ export class Renderer {
       // smooth. The kernel clamps the time-step, so a long frame can't blow up.
       if (this.stepsPerFrame > 0 && dt > 0) {
         this.kernel.step(dt * this.stepsPerFrame);
+        cpuKernelStepped = true;
       }
     } else {
       for (let i = 0; i < stepCount; i += 1) {
         this.kernel.step(dt);
       }
+      cpuKernelStepped = stepCount > 0;
     }
+    if (cpuKernelStepped) this.sampleMetrics();
     if (stepCount > 0) {
       this.iterationCount += stepCount;
       this.onIterationChange?.(this.iterationCount);
     }
     this.advanceAutoCycle(dt);
-    this.draw();
+    if (this.diveSampleZoom === null) {
+      this.draw(dt);
+    }
     this.recordFps(dt);
 
     this.rafHandle = requestAnimationFrame(this.tick);
@@ -567,6 +736,14 @@ export class Renderer {
     if (this.kernel.isComplete?.()) {
       this.cycleHold = CYCLE_HOLD_SECONDS;
     }
+  }
+
+  /** The CPU kernel's state is stale while a GPU engine steps, so callers
+   * sample only on a frame in which the kernel itself stepped. */
+  private sampleMetrics(): void {
+    if (!this.metricsOut || !this.metricsSink) return;
+    this.kernel.readMetrics?.(this.metricsOut);
+    this.metricsSink.sample(this.metricsOut);
   }
 
   private prepareOrbit3dAnimations(): void {
@@ -709,7 +886,21 @@ export class Renderer {
     this.onParamsChange?.({ ...this.params });
   }
 
-  private draw(): void {
+  private countFractalPreview = (): void => { this.fractalRenders.preview++; };
+  private recordFractalRefinement = (): void => { this.logFractalFrame("refine"); };
+
+  private sampleCpuFill = (width: number, height: number): Float32Array => {
+    // The presentation shader owns the palette clock on a cached field.
+    this.kernel.init(width, height, { ...this.params, palettePhase: 0, cycleSpeed: 0 });
+    return this.kernel.readState();
+  };
+
+  private draw(frameSeconds?: number): void {
+    const refine = frameSeconds !== undefined && this.backend.needsFractalRefinement?.();
+    this.drawFrame(refine ? "refine" : "redraw", frameSeconds);
+  }
+
+  private drawFrame(fractalPass: FractalPass, frameSeconds?: number): void {
     const state = this.kernel.readState();
     const channelCount = this.kernel.channelCount;
     const width = this.gridWidth;
@@ -717,13 +908,20 @@ export class Renderer {
     if (width === 0 || height === 0) return;
 
     const expectedLength = width * height * channelCount;
-    if (!this.usesDirectRendering() && state.length !== expectedLength) {
+    if (!this.reprojectsFractal && !this.usesDirectRendering() && state.length !== expectedLength) {
       // Kernel size and renderer size are out of sync. Skip frame; resize handler
       // will re-init shortly.
       return;
     }
 
     this.backend.draw({
+      fractalShading: this.fractalShading,
+      fractalNavigation: this.reprojectsFractal ? {
+        pass: fractalPass,
+        sampleCpuFill: this.sampleCpuFill,
+        countPreview: this.countFractalPreview,
+        recordRefinement: this.recordFractalRefinement,
+      } : undefined,
       state,
       kernel: this.kernel,
       colourOptions: this.colourOptions,
@@ -731,6 +929,7 @@ export class Renderer {
       mode: this.renderMode,
       params: this.params,
       elapsedTime: this.elapsedTime,
+      ...(frameSeconds === undefined ? {} : { frameSeconds }),
       speedScale: this.stepsPerFrame,
     });
   }
@@ -752,7 +951,10 @@ export class Renderer {
     if (typeof ResizeObserver === "undefined") return;
     this.resizeObserver = new ResizeObserver(() => {
       cancelAnimationFrame(this.resizeFrame);
-      this.resizeFrame = requestAnimationFrame(() => this.handleResize());
+      this.resizeFrame = requestAnimationFrame(() => {
+        this.resizeFrame = 0;
+        this.handleResize();
+      });
     });
     this.resizeObserver.observe(this.canvas);
   }
@@ -788,10 +990,38 @@ export class Renderer {
     this.backend.resizeDisplay(width, height);
   }
 
-  /** (Re)allocate the compute grid and re-seed the kernel. Resets iterations. */
-  private reinitGrid(fractalScale = 1, quality: "preview" | "full" = "full"): void {
-    const { width, height } = this.computeGridSize(fractalScale);
+  /**
+   * (Re)allocate the compute grid and re-initialise the kernel. The run, that
+   * is the iteration count and the metrics history, ends here unless this is
+   * a parameter change in which every changed parameter is live
+   * (INTERFACE.md decision 9). Load, Reset, a resolution change, a resize
+   * re-init and auto-cycle never pass `paramChange`, so they always end it.
+   */
+  private reinitGrid(
+    fractalScale = 1,
+    quality: "preview" | "full" = "full",
+    paramChange = false,
+  ): void {
+    const initParams: SimParams = { ...this.params, seed: this.seed };
+    const previous = paramChange ? this.lastInitParams : null;
+    const paramSchema = this.kernel.paramSchema;
+    // A live-only change keeps the grid it has: a size re-derived from the
+    // canvas (shortened, say, by an open phone drawer) would force a reset.
+    const keepGrid =
+      previous !== null &&
+      (this.renderMode !== "fractal" || this.fractalQuality === quality) &&
+      this.gridWidth > 0 &&
+      this.gridHeight > 0 &&
+      historyOnReinit(paramSchema, previous, initParams, false) === "keep";
+    const { width, height } = keepGrid
+      ? { width: this.gridWidth, height: this.gridHeight }
+      : this.computeGridSize(fractalScale);
     if (width === 0 || height === 0) return;
+
+    const gridChanged = width !== this.gridWidth || height !== this.gridHeight;
+    const keepRun =
+      previous !== null &&
+      historyOnReinit(paramSchema, previous, initParams, gridChanged) === "keep";
 
     this.gridWidth = width;
     this.gridHeight = height;
@@ -803,17 +1033,26 @@ export class Renderer {
       height,
       this.kernel,
       this.renderMode,
-      { ...this.params, seed: this.seed },
+      { ...initParams },
     );
     const direct = this.usesDirectRendering();
-    this.kernel.init(direct ? 1 : width, direct ? 1 : height, {
-      ...this.params,
-      seed: this.seed,
-    });
+    const kernelParams = this.reprojectsFractal ? { ...initParams, palettePhase: 0, cycleSpeed: 0 } : { ...initParams };
+    if (!(direct && this.kernel.name === "Mandelbrot")) {
+      this.kernel.init(direct ? 1 : width, direct ? 1 : height, kernelParams);
+    }
+    this.lastInitParams = initParams;
     this.cycleHold = -1;
-    this.iterationCount = 0;
+    if (!keepRun) {
+      this.iterationCount = 0;
+      this.metricsSink?.clear();
+    }
     this.onIterationChange?.(this.iterationCount);
-    this.draw();
+    this.drawFrame("sample");
+    if (this.renderMode === "fractal") {
+      this.fractalRenders[quality]++;
+      this.logFractalFrame(quality);
+      this.schedulePausedRefinement();
+    }
   }
 
   private computeDisplaySize(): { width: number; height: number } {
@@ -870,7 +1109,8 @@ export class Renderer {
     const cssH = rect.height || 512;
     const cap = RESOLUTION_TARGETS[this.resolution];
 
-    const computeScale = this.qualityProfile?.computeScale ?? 1;
+    const cellSize = this.configuredCellSize();
+    const computeScale = cellSize === undefined ? (this.qualityProfile?.computeScale ?? 1) : 1 / cellSize;
     let w = Math.max(1, cssW * computeScale);
     let h = Math.max(1, cssH * computeScale);
 
@@ -939,12 +1179,12 @@ export class Renderer {
   }
 
   /** True while the backend steps this simulation itself, with no CPU kernel step. */
-  usesDirectRendering(): boolean {
+  usesDirectRendering(params = this.params): boolean {
     return (
       this.backend.supportsDirectRendering?.(
         this.renderMode,
         this.kernel,
-        this.params,
+        params,
       ) ?? false
     );
   }

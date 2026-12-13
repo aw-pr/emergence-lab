@@ -8,22 +8,27 @@ import {
 import {
   containRect,
   type DisplayOptions,
+  type FractalNavigationFrame,
   type RenderMode,
   type RendererBackend,
   type RendererBackendFrame,
   type Orbit3DMarkerSnapshot,
 } from "./rendererBackend.ts";
-import type { SimKernel } from "./types.ts";
+import { trailFadeFor } from "./trailFade.ts";
+import { DeepMandelbrot, DIRECT_ZOOM_LIMIT, deepPoint, mandelbrotIterationLimit, PACK_ESCAPE_GLSL, type EscapeFrame } from "./fractalDeep.ts";
+import { FractalSampleLayers, jitterDeepCentre, sampleOffset } from "./fractalRefine.ts";
+import { binaryDecimal, centreDecimal, decimal, fixed } from "./highPrecision.ts";
+import { complexAtPoint } from "./fractalView.ts";
+import type { SimKernel, SimParams } from "./types.ts";
 import {
   createGpuGrayScott,
-  type GpuGrayScottSimulation,
   type GrayScottDiagnosticCanvas,
 } from "./grayScottGpu.ts";
 import {
   createGpuSandpile,
-  type GpuSandpileSimulation,
   type SandpileDiagnosticCanvas,
 } from "./sandpileGpu.ts";
+import { createGpuNca, type NcaDiagnosticCanvas } from "./ncaGpu.ts";
 import {
   boidsGpuEligible,
   createGpuBoids,
@@ -31,7 +36,7 @@ import {
   type BoidsGpuDiagnosticCanvas,
   type GpuBoidsSimulation,
 } from "./boidsGpu.ts";
-import { detectDeviceTier } from "./qualityProfiles.ts";
+import { detectDeviceTier, fractalSamplesPerPixel } from "./qualityProfiles.ts";
 import {
   createProgram,
   createQuadVao,
@@ -611,27 +616,26 @@ void main() {
 }
 `;
 
-const FRACTAL_FRAGMENT_SHADER = `#version 300 es
-precision highp float;
-precision highp int;
-
-uniform int u_kind;
-uniform vec2 u_resolution;
-uniform vec2 u_center;
-uniform float u_zoom;
-uniform int u_maxIterations;
-uniform vec2 u_juliaC;
+const FRACTAL_COLOUR_GLSL = `
 uniform sampler2D u_palette;
 uniform float u_modelPhase;
 uniform float u_palettePhase;
 uniform bool u_paletteReverse;
 uniform bool u_paletteCyclic;
-uniform bool u_escapeMaskOutput;
 
-in vec2 v_uv;
-out vec4 outColor;
+vec3 fractalColour(float value) {
+  if (value > 0.001) value = fract(value + u_modelPhase);
+  if (u_paletteReverse) value = 1.0 - value;
+  float shifted = value;
+  if (u_palettePhase != 0.0) {
+    if (u_paletteCyclic) shifted = fract(value + u_palettePhase);
+    else if (value > 0.001 && value < 0.999) shifted = fract(value + u_palettePhase);
+  }
+  return texture(u_palette, vec2(clamp(shifted, 0.0, 1.0), 0.5)).rgb;
+}
+`;
 
-const int MAX_ITERATIONS = 4096;
+const fractalEscapeGlsl = (recordCount: boolean) => `const int MAX_ITERATIONS = 4096;
 
 bool mandelbrotMainBody(vec2 c) {
   float x = c.x - 0.25;
@@ -642,7 +646,7 @@ bool mandelbrotMainBody(vec2 c) {
 }
 
 vec2 complexCoordinate() {
-  vec2 pixel = v_uv * u_resolution - vec2(0.5);
+  vec2 pixel = v_uv * u_resolution - vec2(0.5)${recordCount ? " + u_offset" : ""};
   vec2 centrePixel = (u_resolution - vec2(1.0)) * 0.5;
   if (u_kind == 0) {
     float scale = 3.0 / (min(u_resolution.x, u_resolution.y) * u_zoom);
@@ -661,12 +665,12 @@ vec2 complexCoordinate() {
   return u_center + (pixel / divisor - vec2(0.5)) * vec2(viewWidth, viewHeight);
 }
 
-vec2 escapeValue(vec2 point) {
+vec2 escapeValue(vec2 point${recordCount ? ", out int escapedAt" : ""}) {
   if (u_kind == 0 && mandelbrotMainBody(point)) return vec2(0.0);
 
   vec2 z = u_kind == 1 ? point : vec2(0.0);
   float magnitudeSquared = dot(z, z);
-  int escapedAt = -1;
+  ${recordCount ? "" : "int "}escapedAt = -1;
   for (int iteration = 0; iteration < MAX_ITERATIONS; iteration += 1) {
     if (iteration >= u_maxIterations) break;
     if (u_kind != 2 && magnitudeSquared > 4.0) {
@@ -691,20 +695,278 @@ vec2 escapeValue(vec2 point) {
   float magnitude = sqrt(max(magnitudeSquared, 4.000001));
   float smoothValue = float(escapedAt) + 1.0 - log2(max(log2(magnitude), 0.000001));
   return vec2(clamp(smoothValue / float(max(u_maxIterations, 1)), 0.0, 1.0), 1.0);
+}`;
+
+const FRACTAL_FIELD_SHADER = `#version 300 es
+precision highp float;
+precision highp int;
+uniform int u_kind;
+uniform vec2 u_offset;
+uniform vec4 u_covered;
+uniform vec2 u_resolution;
+uniform vec2 u_center;
+uniform float u_zoom;
+uniform vec2 u_juliaC;
+uniform int u_maxIterations;
+in vec2 v_uv;
+layout(location=0) out vec4 field;
+layout(location=1) out highp uvec2 sampledPoint;
+${fractalEscapeGlsl(true)}
+${PACK_ESCAPE_GLSL}
+void main() {
+  if (all(greaterThan(v_uv, u_covered.xy)) && all(lessThan(v_uv, u_covered.zw))) discard;
+  vec2 p = complexCoordinate();
+  int n;
+  vec2 result = escapeValue(p, n);
+  field = packEscape(result.x, result.y == 0.0 ? 0 : n);
+  sampledPoint = floatBitsToUint(p);
+}
+`;
+
+const FRACTAL_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+precision highp int;
+
+uniform int u_kind;
+uniform vec2 u_resolution;
+uniform vec2 u_center;
+uniform float u_zoom;
+uniform int u_maxIterations;
+uniform vec2 u_juliaC;
+${FRACTAL_COLOUR_GLSL}
+uniform bool u_escapeMaskOutput;
+uniform bool u_writeField;
+uniform vec4 u_covered;
+
+in vec2 v_uv;
+out vec4 outColor;
+
+${fractalEscapeGlsl(false)}
+
+void main() {
+  if (u_writeField) {
+    // Leave two fill texels around the overlap for filtering at the join.
+    if (all(greaterThan(v_uv, u_covered.xy)) && all(lessThan(v_uv, u_covered.zw))) discard;
+    float value = floor(escapeValue(complexCoordinate()).x * 65535.0 + 0.5);
+    outColor = vec4(floor(value / 256.0), mod(value, 256.0), 0.0, 255.0) / 255.0;
+    return;
+  }
+  vec2 escape = escapeValue(complexCoordinate());
+  outColor = vec4(fractalColour(escape.x), u_escapeMaskOutput ? escape.y : 1.0);
+}
+`;
+
+// Each relief texel covers a 2x2 footprint of the sampled field. Keep the
+// mean exterior height and its coverage separate so the set is never a cliff.
+const FRACTAL_HEIGHT_SHADER = `#version 300 es
+precision highp float;
+precision highp int;
+uniform highp sampler2D u_field;
+uniform highp sampler2DArray u_layers;
+uniform int u_count;
+uniform float u_iterations;
+out vec4 result;
+
+void main() {
+  ivec2 origin = 2 * ivec2(gl_FragCoord.xy);
+  ivec2 last = textureSize(u_field, 0) - 1;
+  float height = 0.0, coverage = 0.0, odd = 0.0;
+  for (int y = 0; y < 2; ++y) {
+    for (int x = 0; x < 2; ++x) {
+      ivec2 p = min(origin + ivec2(x,y), last);
+      // Refined layers contain only the smooth value; the centred field
+      // retains the escape iteration for this pixel.
+      vec4 centre = texelFetch(u_field, p, 0);
+      float parity = mod(round(centre.a * 255.0), 2.0);
+      for (int i = 0; i < u_count; ++i) {
+        vec2 rg = u_count == 1 ? centre.rg : texelFetch(u_layers, ivec3(p,i), 0).rg;
+        float value = dot(rg, vec2(256,1)) / 257.0;
+        if (value > 0.0) {
+          height += log(1.0 + value * u_iterations);
+          odd += parity;
+          coverage += 1.0;
+        }
+      }
+    }
+  }
+  float encoded = round(65535.0 * height / (max(coverage, 1.0) * log(1.0 + u_iterations)));
+  result = vec4(floor(encoded / 256.0) / 255.0, mod(encoded, 256.0) / 255.0,
+                coverage / (4.0 * float(u_count)), odd / max(coverage, 1.0));
+}
+`;
+
+// Differentiate a coverage-normalised Gaussian. Subtracting the weighted
+// mean cancels the derivative of the mask, including at a fully black edge.
+const FRACTAL_SLOPE_SHADER = `#version 300 es
+precision highp float;
+precision highp int;
+uniform highp sampler2D u_height;
+uniform float u_iterations;
+out vec4 result;
+
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy), last = textureSize(u_height, 0) - 1;
+  const float variance = 1.65;
+  float weight = 0.0, height = 0.0;
+  vec2 offset = vec2(0.0), moment = vec2(0.0), oddOffset = vec2(0.0);
+  float odd = 0.0, oddSquared = 0.0, oddHeight = 0.0;
+  for (int y = -4; y <= 4; ++y) {
+    for (int x = -4; x <= 4; ++x) {
+      vec2 d = vec2(x,y);
+      vec4 sampleHeight = texelFetch(u_height, clamp(p + ivec2(x,y), ivec2(0), last), 0);
+      float w = exp(-dot(d,d) / (2.0 * variance)) * sampleHeight.b;
+      float h = dot(sampleHeight.rg, vec2(256,1)) / 257.0;
+      weight += w;
+      height += w * h;
+      offset += w * d;
+      moment += w * h * d;
+      float phase = sampleHeight.a;
+      odd += w * phase;
+      oddSquared += w * phase * phase;
+      oddHeight += w * phase * h;
+      oddOffset += w * phase * d;
+    }
+  }
+  weight = max(weight, 0.001);
+  float meanHeight = height / weight, meanOdd = odd / weight;
+  vec2 gradient = (moment - offset * meanHeight) / (weight * variance);
+  vec2 phaseGradient = (oddOffset - offset * meanOdd) / (weight * variance);
+  // At bailout radius two even the smooth count has a small discontinuity
+  // when the escape iteration changes. Fit its local odd/even offset after
+  // removing the linear trend, so a shallow plain keeps its actual slope.
+  float phaseVariance = oddSquared / weight - meanOdd * meanOdd - variance * dot(phaseGradient, phaseGradient);
+  float phaseHeight = oddHeight / weight - meanOdd * meanHeight - variance * dot(phaseGradient, gradient);
+  float logLimit = log(1.0 + u_iterations);
+  float maxJump = 1.0 / (logLimit * exp(meanHeight * logLimit));
+  float jump = clamp(phaseHeight / max(phaseVariance, 0.001), -maxJump, maxJump);
+  vec2 slope = (gradient - jump * phaseGradient) * (0.5 * logLimit);
+  vec2 encoded = round(32768.0 + 32767.0 * clamp(slope, -1.0, 1.0));
+  result = vec4(floor(encoded.x / 256.0), mod(encoded.x, 256.0),
+                floor(encoded.y / 256.0), mod(encoded.y, 256.0)) / 255.0;
+}
+`;
+
+const FRACTAL_PRESENT_SHADER = `#version 300 es
+precision highp float;
+precision highp int;
+
+${FRACTAL_COLOUR_GLSL}
+uniform highp sampler2D u_field;
+uniform highp sampler2D u_fill;
+uniform highp sampler2DArray u_layers;
+uniform int u_sampleCount;
+uniform vec4 u_transform;
+uniform float u_iterationRatio;
+uniform bool u_hasFill;
+uniform bool u_nativeGrid;
+uniform bool u_lit;
+uniform vec3 u_light;
+uniform vec3 u_material; // relief, gloss, texture
+uniform highp sampler2D u_slope;
+uniform highp sampler2D u_fillSlope;
+uniform vec4 u_grainDomain; // plane span and centre, in grain cells
+in vec2 v_uv;
+out vec4 outColor;
+
+vec3 escapeColour(vec2 rg, float iterationRatio) {
+  float value = dot(rg, vec2(256.0, 1.0)) / 257.0 * iterationRatio;
+  return fractalColour(value > 1.0 ? 0.0 : value);
+}
+
+float grain;
+
+float grainHash(vec2 cell) {
+  uvec2 p = uvec2(mod(cell, 1024.0));
+  uint h = (p.x * 1597334677u) ^ (p.y * 3812015801u);
+  h = (h ^ (h >> 16u)) * 2246822519u;
+  return float(h ^ (h >> 13u)) / 4294967296.0;
+}
+
+float surfaceGrain() {
+  vec2 p = (v_uv - 0.5) * u_grainDomain.xy + u_grainDomain.zw;
+  vec2 cell = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float noise = mix(mix(grainHash(cell), grainHash(cell + vec2(1,0)), f.x),
+                    mix(grainHash(cell + vec2(0,1)), grainHash(cell + 1.0), f.x), f.y);
+  // A zoom out may temporarily minify the old grain until a new field settles.
+  vec2 footprint = fwidth(p);
+  return mix(noise, 0.5, smoothstep(0.25, 0.5, max(footprint.x, footprint.y)));
+}
+
+vec3 litColour(highp sampler2D field, highp sampler2D slopes, ivec2 pixel, float ratio, int count) {
+  float coverage = 0.0;
+  vec3 albedo = vec3(0.0);
+  for (int i = 0; i < count; ++i) {
+    vec2 rg = count == 1 ? texelFetch(field, pixel, 0).rg : texelFetch(u_layers, ivec3(pixel, i), 0).rg;
+    float value = dot(rg, vec2(256.0, 1.0)) * (ratio / 257.0);
+    if (value > 0.0 && value <= 1.0) {
+      albedo += fractalColour(value);
+      coverage += 1.0;
+    }
+  }
+  vec3 inside = fractalColour(0.0);
+  if (coverage == 0.0) return inside;
+  albedo /= coverage;
+  vec2 uv = (vec2(pixel) + 0.5) / (2.0 * vec2(textureSize(slopes, 0)));
+  vec4 packedSlope = texture(slopes, uv);
+  vec2 encoded = vec2(dot(packedSlope.rg, vec2(256,1)), dot(packedSlope.ba, vec2(256,1)));
+  vec2 slope = (encoded * 255.0 - 32768.0) / 32767.0;
+  vec3 normal = normalize(vec3(-10.0 * u_material.x * slope, 1.0));
+  float diffuse = max(0.0, dot(normal, u_light));
+  vec3 halfway = normalize(u_light + vec3(0,0,1));
+  float specular = pow(max(0.0, dot(normal, halfway)), 24.0) * u_material.y;
+  // The ice and inferno ramps start near black. Tint the diffuse light with
+  // the local palette hue while retaining a white contribution on dark stops.
+  float value = max(albedo.r, max(albedo.g, albedo.b));
+  vec3 tint = (albedo + 0.012) / (value + 0.012);
+  vec3 body = albedo * (0.72 + 0.42 * diffuse)
+            + (0.07 + 0.18 * tint + 0.32 * sqrt(albedo)) * diffuse;
+  body *= 1.0 - 0.30 * u_material.z * grain;
+  float peak = max(body.r, max(body.g, body.b));
+  body /= 1.0 + max(0.0, peak - 0.88);
+  vec3 enamel = body + (1.0 - body) * 0.74 * specular;
+  return mix(inside, enamel, coverage / float(count));
+}
+
+vec3 sampleColour(highp sampler2D field, highp sampler2D slopes, ivec2 pixel, float ratio, int count) {
+  pixel = clamp(pixel, ivec2(0), textureSize(field, 0) - 1);
+  if (u_lit) return litColour(field, slopes, pixel, ratio, count);
+  if (count == 1) return escapeColour(texelFetch(field, pixel, 0).rg, ratio);
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < count; ++i) {
+    sum += escapeColour(texelFetch(u_layers, ivec3(pixel, i), 0).rg, ratio);
+  }
+  return sum / float(count);
+}
+
+// Interpolate colours, so magnifying an exterior/interior boundary cannot
+// introduce palette colours that were never present in the source frame.
+vec3 filteredColour(highp sampler2D field, highp sampler2D slopes, vec2 uv, float ratio, int count) {
+  vec2 pixel = uv * vec2(textureSize(field, 0)) - 0.5;
+  ivec2 p = ivec2(floor(pixel));
+  vec2 f = fract(pixel);
+  return mix(mix(sampleColour(field, slopes, p, ratio, count), sampleColour(field, slopes, p + ivec2(1,0), ratio, count), f.x),
+             mix(sampleColour(field, slopes, p + ivec2(0,1), ratio, count), sampleColour(field, slopes, p + 1, ratio, count), f.x), f.y);
 }
 
 void main() {
-  vec2 escape = escapeValue(complexCoordinate());
-  float value = escape.x;
-  if (value > 0.001) value = fract(value + u_modelPhase);
-  if (u_paletteReverse) value = 1.0 - value;
-  float shifted = value;
-  if (u_palettePhase != 0.0) {
-    if (u_paletteCyclic) shifted = fract(value + u_palettePhase);
-    else if (value > 0.001 && value < 0.999) shifted = fract(value + u_palettePhase);
+  if (u_lit) grain = surfaceGrain();
+  vec2 uv = (v_uv - 0.5) * u_transform.xy + 0.5 + u_transform.zw;
+  if (u_nativeGrid) {
+    outColor = vec4(sampleColour(u_field, u_slope, ivec2(v_uv * vec2(textureSize(u_field, 0))), 1.0, u_sampleCount), 1.0);
+    return;
   }
-  vec3 colour = texture(u_palette, vec2(clamp(shifted, 0.0, 1.0), 0.5)).rgb;
-  outColor = vec4(colour, u_escapeMaskOutput ? escape.y : 1.0);
+  if (!u_hasFill) {
+    outColor = vec4(filteredColour(u_field, u_slope, uv, u_iterationRatio, u_sampleCount), 1.0);
+    return;
+  }
+  vec2 edge = min(uv, 1.0 - uv) / fwidth(uv);
+  float weight = smoothstep(0.0, 2.0, min(edge.x, edge.y));
+  vec3 colour = vec3(0.0);
+  if (weight < 1.0) colour = filteredColour(u_fill, u_fillSlope, v_uv, 1.0, 1);
+  if (weight > 0.0) colour = mix(colour, filteredColour(u_field, u_slope, uv, u_iterationRatio, u_sampleCount), weight);
+  outColor = vec4(colour, 1.0);
 }
 `;
 
@@ -930,7 +1192,29 @@ interface PostUniformLocations {
   bg: WebGLUniformLocation;
 }
 
+interface FractalField {
+  slopes?: FractalField;
+  slopeSamples?: number;
+  points?: WebGLTexture;
+  texture: WebGLTexture;
+  fbo: WebGLFramebuffer;
+  width: number;
+  height: number;
+}
+
+interface FractalProjection {
+  exactX?: bigint;
+  exactY?: bigint;
+  centerX: number;
+  centerY: number;
+  spanX: number;
+  spanY: number;
+  iterations: number;
+}
+
 interface FractalUniformLocations {
+  writeField: WebGLUniformLocation;
+  covered: WebGLUniformLocation;
   kind: WebGLUniformLocation;
   resolution: WebGLUniformLocation;
   center: WebGLUniformLocation;
@@ -944,7 +1228,19 @@ interface FractalUniformLocations {
   escapeMaskOutput: WebGLUniformLocation;
 }
 
-class GpuKuramotoSimulation {
+interface GpuFieldEngine {
+  readonly ready: boolean;
+  readonly failed: boolean;
+  initialise(width: number, height: number, params: SimParams): boolean;
+  advance(steps: number, params: SimParams): boolean;
+  applyImpulse(x: number, y: number, radius: number, strength: number): boolean;
+  bindForPresentation(): boolean;
+  releaseState(): void;
+  destroy(): void;
+}
+
+class GpuKuramotoSimulation implements GpuFieldEngine {
+  readonly failed = false;
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
   private readonly vao: WebGLVertexArrayObject;
@@ -1029,7 +1325,7 @@ class GpuKuramotoSimulation {
     width: number,
     height: number,
     params: Record<string, number | boolean | string>,
-  ): void {
+  ): boolean {
     this.releaseState();
     this.width = Math.max(1, Math.floor(width));
     this.height = Math.max(1, Math.floor(height));
@@ -1060,6 +1356,7 @@ class GpuKuramotoSimulation {
     this.activeIndex = 0;
     this.iteration = 0;
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
+    return true;
   }
 
   advance(
@@ -1292,6 +1589,92 @@ class GpuKuramotoSimulation {
   }
 }
 
+interface RegisteredFieldEngine {
+  engine: GpuFieldEngine | null;
+  matchesState(kernel: SimKernel): boolean;
+  claims(mode: RenderMode, kernel: SimKernel): boolean;
+  attachDiagnostics(): void;
+  release(): void;
+}
+
+function fieldEngine<T extends GpuFieldEngine>(definition: {
+  create(gl: WebGL2RenderingContext, quadBuffer: WebGLBuffer): T | null;
+  mode: RenderMode;
+  matchesState(kernel: SimKernel): boolean;
+  canStep?(kernel: SimKernel): boolean;
+  attach?(canvas: HTMLCanvasElement, engine: T): void;
+  detach?(canvas: HTMLCanvasElement): void;
+}) {
+  return (gl: WebGL2RenderingContext, quadBuffer: WebGLBuffer, floatTargets: boolean): RegisteredFieldEngine => {
+    const engine = floatTargets ? definition.create(gl, quadBuffer) : null;
+    const canvas = gl.canvas as HTMLCanvasElement;
+    return {
+      engine,
+      matchesState: definition.matchesState,
+      claims: (mode, kernel) =>
+        engine !== null && !engine.failed && mode === definition.mode &&
+        definition.matchesState(kernel) && (definition.canStep?.(kernel) ?? true),
+      attachDiagnostics() {
+        if (engine) definition.attach?.(canvas, engine);
+      },
+      release() {
+        engine?.releaseState();
+        definition.detach?.(canvas);
+      },
+    };
+  };
+}
+
+const GPU_FIELD_ENGINES = [
+  fieldEngine({
+    create: (gl, quadBuffer) => new GpuKuramotoSimulation(gl, quadBuffer),
+    mode: "field",
+    matchesState: isKuramotoState,
+  }),
+  fieldEngine({
+    create: (gl, quadBuffer) => createGpuGrayScott(gl, quadBuffer),
+    mode: "field",
+    matchesState: isGrayScottState,
+    attach(canvas: GrayScottDiagnosticCanvas, engine) {
+      canvas.grayScottReadState = (x, y, width, height) => engine.readState(x, y, width, height);
+      canvas.grayScottPassCount = () => engine.passCount;
+    },
+    detach(canvas: GrayScottDiagnosticCanvas) {
+      delete canvas.grayScottReadState;
+      delete canvas.grayScottPassCount;
+    },
+  }),
+  fieldEngine({
+    create: (gl, quadBuffer) => createGpuSandpile(gl, quadBuffer),
+    mode: "grid",
+    matchesState: isSandpileState,
+    canStep: hasSandpileSteppingParams,
+    attach(canvas: SandpileDiagnosticCanvas, engine) {
+      canvas.sandpileReadGrains = () => engine.readGrains();
+      canvas.sandpileReadState = () => engine.readState();
+      canvas.sandpileRoundCount = () => engine.roundCount;
+    },
+    detach(canvas: SandpileDiagnosticCanvas) {
+      delete canvas.sandpileReadGrains;
+      delete canvas.sandpileReadState;
+      delete canvas.sandpileRoundCount;
+    },
+  }),
+  fieldEngine({
+    create: (gl, quadBuffer) => createGpuNca(gl, quadBuffer),
+    mode: "grid",
+    matchesState: isNcaState,
+    attach(canvas: NcaDiagnosticCanvas, engine) {
+      canvas.ncaReadState = () => engine.readState();
+      canvas.ncaUpdateCount = () => engine.updateCount;
+    },
+    detach(canvas: NcaDiagnosticCanvas) {
+      delete canvas.ncaReadState;
+      delete canvas.ncaUpdateCount;
+    },
+  }),
+];
+
 /**
  * Backing store for the orbit3d ground plane: the Mandelbrot set rendered once
  * per palette via the shared fractal program, spanning the sampled c-domain.
@@ -1358,12 +1741,42 @@ export class WebGLRendererBackend implements RendererBackend {
   private readonly gl: WebGL2RenderingContext;
   private readonly program: WebGLProgram;
   private readonly fractalProgram: WebGLProgram;
-  private readonly kuramoto: GpuKuramotoSimulation | null;
-  private readonly grayScott: GpuGrayScottSimulation | null;
-  private readonly sandpile: GpuSandpileSimulation | null;
+  private fractalPresenter: {
+    program: WebGLProgram;
+    vao: WebGLVertexArrayObject;
+    transform: WebGLUniformLocation;
+    iterationRatio: WebGLUniformLocation;
+    hasFill: WebGLUniformLocation;
+    nativeGrid: WebGLUniformLocation;
+    lit: WebGLUniformLocation;
+    light: WebGLUniformLocation;
+    material: WebGLUniformLocation;
+    grainDomain: WebGLUniformLocation;
+    sampleCount: WebGLUniformLocation;
+    phase: WebGLUniformLocation;
+    modelPhase: WebGLUniformLocation;
+    reverse: WebGLUniformLocation;
+    cyclic: WebGLUniformLocation;
+  } | null = null;
+  readonly supportsDeepMandelbrot: boolean;
+  private deepMandelbrot: DeepMandelbrot | null = null;
+  private directField: ReturnType<WebGLRendererBackend["createDirectFieldProgram"]> | null = null;
+  private sampledDeepPoint: EscapeFrame["point"] | null = null;
+  private deepFence: WebGLSync | null = null;
+  private savedField: FractalField | null = null;
+  private sampleLayers: FractalSampleLayers | null = null;
+  private reliefHeight: FractalField | null = null;
+  private reliefPrograms: ReturnType<WebGLRendererBackend["createReliefPrograms"]> | null = null;
+  private sampleKey = "";
+  private sampleCount = 0;
+  private sampleTarget = 0;
+  private savedProjection: FractalProjection | null = null;
+  private fillField: FractalField | null = null;
+  private useFill = false;
+  private readonly fieldEngines: RegisteredFieldEngine[];
   private readonly forceCpuSimulation = simulationRendererOverrideFromUrl() === "cpu";
   /**
-   * Boids steps on the GPU on the desktop tier with float render targets,
+   * Boids can step on the GPU on every tier with float render targets,
    * unless `?simulationRenderer=cpu` is present or the backend was built with
    * `boidsOnCpu`.
    */
@@ -1454,16 +1867,10 @@ export class WebGLRendererBackend implements RendererBackend {
       gl.STATIC_DRAW,
     );
     const floatTargets = gl.getExtension("EXT_color_buffer_float");
-    this.kuramoto = floatTargets
-      ? new GpuKuramotoSimulation(gl, this.quadBuffer)
-      : null;
-    this.grayScott = floatTargets ? createGpuGrayScott(gl, this.quadBuffer) : null;
-    this.sandpile = floatTargets ? createGpuSandpile(gl, this.quadBuffer) : null;
+    this.supportsDeepMandelbrot = !!floatTargets;
+    this.fieldEngines = GPU_FIELD_ENGINES.map(build => build(gl, this.quadBuffer, !!floatTargets));
     this.boids =
-      floatTargets &&
-      !this.forceCpuSimulation &&
-      !options.boidsOnCpu &&
-      detectDeviceTier() === "desktop"
+      floatTargets && !this.forceCpuSimulation && !options.boidsOnCpu
         ? createGpuBoids(gl, this.quadBuffer)
         : null;
     this.orbit3d = floatTargets ? createOrbit3DPointCloud(gl) : null;
@@ -1532,17 +1939,20 @@ export class WebGLRendererBackend implements RendererBackend {
     this.displayHeight = Math.max(1, Math.floor(displayHeight));
   }
 
+  supportsFractalReprojection(kernel: SimKernel): boolean {
+    return fractalKind(kernel) >= 0;
+  }
+
   supportsDirectRendering(
     mode: RenderMode,
     kernel: SimKernel,
     params: Record<string, number | boolean | string>,
   ): boolean {
     if (this.supportsOrbit3d(mode, kernel)) return true;
-    if (this.supportsGpuKuramoto(mode, kernel)) return true;
-    if (this.supportsGpuGrayScott(mode, kernel)) return true;
-    if (this.supportsGpuSandpile(mode, kernel)) return true;
+    if (this.claimingFieldEngine(mode, kernel)) return true;
     if (this.boidsStepping(mode, kernel)) return true;
     if (mode !== "fractal" || fractalKind(kernel) < 0) return false;
+    if (this.supportsDeepMandelbrot && fractalKind(kernel) === 0) return true;
     // WebGL2 highp fragment arithmetic is normally 32-bit. Beyond this point
     // adjacent complex coordinates collapse together, so retain the CPU
     // double-precision kernel for very deep views.
@@ -1563,40 +1973,23 @@ export class WebGLRendererBackend implements RendererBackend {
     // The kernel is re-initialised next; the flock is taken over again from
     // its fresh seed when it is first drawn.
     this.releaseBoids();
-    if (this.supportsOrbit3d(mode, kernel)) {
-      this.kuramoto?.releaseState();
-      this.releaseGrayScott();
-      this.releaseSandpile();
+    const orbit3d = this.supportsOrbit3d(mode, kernel);
+    if (!orbit3d) this.orbit3d?.cancelBuild();
+    const claimant = orbit3d ? undefined : this.claimingFieldEngine(mode, kernel);
+    for (const field of this.fieldEngines) {
+      if (field !== claimant) field.release();
+    }
+    if (orbit3d) {
       this.updateOrbit3dParams(params);
       return;
     }
-    this.orbit3d?.cancelBuild();
-    if (this.supportsGpuKuramoto(mode, kernel)) {
-      this.releaseGrayScott();
-      this.releaseSandpile();
-      this.kuramoto?.initialise(this.gridWidth, this.gridHeight, params);
-      return;
+    if (claimant) {
+      if (claimant.engine?.initialise(this.gridWidth, this.gridHeight, params)) {
+        claimant.attachDiagnostics();
+        return;
+      }
+      claimant.release();
     }
-    this.kuramoto?.releaseState();
-    // A failed initialise marks the simulation failed, so the gate below and
-    // the renderer's next supportsDirectRendering() both fall back to the CPU.
-    if (
-      this.supportsGpuGrayScott(mode, kernel) &&
-      this.grayScott?.initialise(this.gridWidth, this.gridHeight, params)
-    ) {
-      this.releaseSandpile();
-      this.attachGrayScottDiagnostics();
-      return;
-    }
-    this.releaseGrayScott();
-    if (
-      this.supportsGpuSandpile(mode, kernel) &&
-      this.sandpile?.initialise(this.gridWidth, this.gridHeight, params)
-    ) {
-      this.attachSandpileDiagnostics();
-      return;
-    }
-    this.releaseSandpile();
     if (this.supportsDirectRendering(mode, kernel, params)) return;
     this.configureTexture(kernel.channelCount);
   }
@@ -1612,9 +2005,7 @@ export class WebGLRendererBackend implements RendererBackend {
       if (this.boidsHeld) return true;
       return this.boids.step(dt ?? 0);
     }
-    if (this.grayScott?.ready) return this.grayScott.advance(steps);
-    if (this.sandpile?.ready) return this.sandpile.advance(steps);
-    return this.kuramoto?.advance(steps, params) ?? false;
+    return this.readyFieldEngine()?.advance(steps, params) ?? false;
   }
 
   applyDirectImpulse(
@@ -1623,13 +2014,7 @@ export class WebGLRendererBackend implements RendererBackend {
     radius: number,
     strength: number,
   ): boolean {
-    if (this.grayScott?.ready) {
-      return this.grayScott.applyImpulse(x, y, radius, strength);
-    }
-    if (this.sandpile?.ready) {
-      return this.sandpile.applyImpulse(x, y, radius, strength);
-    }
-    return this.kuramoto?.applyImpulse(x, y, radius, strength) ?? false;
+    return this.readyFieldEngine()?.applyImpulse(x, y, radius, strength) ?? false;
   }
 
   orbit3dMarker(): Orbit3DMarkerSnapshot | null {
@@ -1730,20 +2115,17 @@ export class WebGLRendererBackend implements RendererBackend {
 
   draw(frame: RendererBackendFrame): void {
     const { state, kernel, colourOptions, displayOptions, mode } = frame;
+    if (frame.fractalNavigation || this.isDeepMandelbrot(frame)) {
+      this.drawNavigableFractal(frame, frame.fractalNavigation);
+      return;
+    }
     if (this.supportsOrbit3d(mode, kernel)) {
       this.drawOrbit3d(frame);
       return;
     }
-    if (this.supportsGpuKuramoto(mode, kernel)) {
-      if (this.kuramoto) this.drawGpuField(this.kuramoto, frame);
-      return;
-    }
-    if (this.supportsGpuGrayScott(mode, kernel)) {
-      if (this.grayScott) this.drawGpuField(this.grayScott, frame);
-      return;
-    }
-    if (this.supportsGpuSandpile(mode, kernel)) {
-      if (this.sandpile) this.drawGpuField(this.sandpile, frame);
+    const field = this.claimingFieldEngine(mode, kernel);
+    if (field?.engine) {
+      this.drawGpuField(field.engine, frame);
       return;
     }
     if (this.boids) this.syncBoids(kernel, mode, frame.params);
@@ -1820,7 +2202,7 @@ export class WebGLRendererBackend implements RendererBackend {
         numericParam(frame.params, "boundaryDetail", 0) > 0
           ? "degraded"
           : "off";
-    } else if (isKuramotoState(kernel) || isGrayScottState(kernel) || isSandpileState(kernel)) {
+    } else if (this.fieldEngines.some(field => field.matchesState(kernel))) {
       canvas.dataset.simulationRenderer = "cpu-kernel";
       delete canvas.dataset.orbit3dSampler;
     } else {
@@ -1842,7 +2224,7 @@ export class WebGLRendererBackend implements RendererBackend {
       frame.speedScale,
       state,
     );
-    this.drawMappedState(kernel, mode, displayOptions);
+    this.drawMappedState(kernel, mode, displayOptions, frame.frameSeconds);
   }
 
   setOrbit3dCameraPose(pose: string): void {
@@ -2327,7 +2709,7 @@ export class WebGLRendererBackend implements RendererBackend {
   }
 
   private drawGpuField(
-    simulation: { bindForPresentation(): boolean },
+    simulation: GpuFieldEngine,
     frame: RendererBackendFrame,
   ): void {
     if (!simulation.bindForPresentation()) return;
@@ -2347,13 +2729,14 @@ export class WebGLRendererBackend implements RendererBackend {
       frame.speedScale,
       frame.state,
     );
-    this.drawMappedState(frame.kernel, frame.mode, frame.displayOptions);
+    this.drawMappedState(frame.kernel, frame.mode, frame.displayOptions, frame.frameSeconds);
   }
 
   private drawMappedState(
     kernel: SimKernel,
     mode: RenderMode,
     displayOptions: DisplayOptions,
+    frameSeconds: number | undefined,
   ): void {
     const gl = this.gl;
     const rect = containRect(
@@ -2363,7 +2746,7 @@ export class WebGLRendererBackend implements RendererBackend {
       this.gridHeight,
     );
 
-    const trailFade = trailFadeFor(mode, displayOptions);
+    const trailFade = trailFadeFor(mode, displayOptions, frameSeconds);
     const bloom = bloomIntensityFor(displayOptions);
 
     if (trailFade <= 0 && bloom <= 0) {
@@ -2390,70 +2773,13 @@ export class WebGLRendererBackend implements RendererBackend {
     this.present(rect, sceneTexture, bloom);
   }
 
-  private supportsGpuKuramoto(
-    mode: RenderMode,
-    kernel: SimKernel,
-  ): boolean {
-    return (
-      this.kuramoto !== null &&
-      !this.forceCpuSimulation &&
-      mode === "field" &&
-      isKuramotoState(kernel)
-    );
+  private claimingFieldEngine(mode: RenderMode, kernel: SimKernel): RegisteredFieldEngine | undefined {
+    if (this.forceCpuSimulation) return undefined;
+    return this.fieldEngines.find(field => field.claims(mode, kernel));
   }
 
-  private supportsGpuGrayScott(mode: RenderMode, kernel: SimKernel): boolean {
-    return (
-      this.grayScott !== null &&
-      !this.grayScott.failed &&
-      !this.forceCpuSimulation &&
-      mode === "field" &&
-      isGrayScottState(kernel)
-    );
-  }
-
-  private attachGrayScottDiagnostics(): void {
-    const grayScott = this.grayScott;
-    if (!grayScott) return;
-    const canvas = this.gl.canvas as GrayScottDiagnosticCanvas;
-    canvas.grayScottReadState = (x, y, width, height) =>
-      grayScott.readState(x, y, width, height);
-    canvas.grayScottPassCount = () => grayScott.passCount;
-  }
-
-  private releaseGrayScott(): void {
-    this.grayScott?.releaseState();
-    const canvas = this.gl.canvas as GrayScottDiagnosticCanvas;
-    delete canvas.grayScottReadState;
-    delete canvas.grayScottPassCount;
-  }
-
-  private supportsGpuSandpile(mode: RenderMode, kernel: SimKernel): boolean {
-    return (
-      this.sandpile !== null &&
-      !this.sandpile.failed &&
-      !this.forceCpuSimulation &&
-      mode === "grid" &&
-      isSandpileState(kernel) &&
-      hasSandpileSteppingParams(kernel)
-    );
-  }
-
-  private attachSandpileDiagnostics(): void {
-    const sandpile = this.sandpile;
-    if (!sandpile) return;
-    const canvas = this.gl.canvas as SandpileDiagnosticCanvas;
-    canvas.sandpileReadGrains = () => sandpile.readGrains();
-    canvas.sandpileReadState = () => sandpile.readState();
-    canvas.sandpileRoundCount = () => sandpile.roundCount;
-  }
-
-  private releaseSandpile(): void {
-    this.sandpile?.releaseState();
-    const canvas = this.gl.canvas as SandpileDiagnosticCanvas;
-    delete canvas.sandpileReadGrains;
-    delete canvas.sandpileReadState;
-    delete canvas.sandpileRoundCount;
+  private readyFieldEngine(): GpuFieldEngine | undefined {
+    return this.fieldEngines.find(field => field.engine?.ready)?.engine ?? undefined;
   }
 
   private boidsStepping(mode: RenderMode, kernel: SimKernel): boolean {
@@ -2484,7 +2810,6 @@ export class WebGLRendererBackend implements RendererBackend {
     const steering = kernel.steeringConfig();
     const eligible = boidsGpuEligible({
       requested: true,
-      desktop: true,
       floatTargets: true,
       obstacleLayout: params.obstacleLayout,
       hasObstacles: kernel.hasObstacles(),
@@ -2568,7 +2893,7 @@ export class WebGLRendererBackend implements RendererBackend {
       frame.state,
       boids.meanDirection,
     );
-    this.drawMappedState(frame.kernel, frame.mode, frame.displayOptions);
+    this.drawMappedState(frame.kernel, frame.mode, frame.displayOptions, frame.frameSeconds);
   }
 
   private supportsOrbit3d(mode: RenderMode, kernel: SimKernel): boolean {
@@ -2580,7 +2905,398 @@ export class WebGLRendererBackend implements RendererBackend {
     );
   }
 
-  private drawGpuFractal(frame: RendererBackendFrame): void {
+  private isDeepMandelbrot({ mode, kernel, params }: RendererBackendFrame): boolean {
+    return mode === "fractal" && this.supportsDeepMandelbrot && fractalKind(kernel) === 0 &&
+      numericParam(params, "zoom", 1) > DIRECT_ZOOM_LIMIT;
+  }
+
+  private drawNavigableFractal(frame: RendererBackendFrame, navigation?: FractalNavigationFrame): void {
+    const pass = navigation?.pass ?? "sample";
+    const rect = containRect(this.displayWidth, this.displayHeight, this.gridWidth, this.gridHeight);
+    const gpu = this.supportsDirectRendering("fractal", frame.kernel, frame.params);
+    const mandelbrot = fractalKind(frame.kernel) === 0;
+    const deep = this.isDeepMandelbrot(frame);
+    const { width, height } = rect;
+    const projection = this.fractalProjection(frame, width, height);
+    const canvas = this.gl.canvas as HTMLCanvasElement;
+    if (gpu) {
+      canvas.dataset.fractalRenderer = deep ? "gpu-perturbation" : "gpu-fragment";
+      canvas.dataset.fractalSupersample = "1.00";
+    } else {
+      delete canvas.dataset.fractalRenderer;
+      delete canvas.dataset.fractalSupersample;
+    }
+
+    let sampled = false;
+    if (pass === "sample" || !this.savedField || !this.savedProjection) {
+      this.sampleTarget = gpu ? fractalSamplesPerPixel[detectDeviceTier()] : 0;
+      const key = [frame.kernel.name, width, height, projection.exactX ?? projection.centerX,
+        projection.exactY ?? projection.centerY, frame.params.zoom, projection.iterations,
+        frame.params.cRe, frame.params.cIm, this.sampleTarget].join("|");
+      if (!this.savedField || key !== this.sampleKey) {
+        this.savedField = this.fractalField(this.savedField, width, height, mandelbrot && gpu && !deep);
+        this.sampleFractalField(frame, this.savedField, width, height, { values: gpu ? undefined : frame.state });
+        this.sampledDeepPoint = deep ? deepPoint(frame.params, width, height) : null;
+        this.savedField.slopeSamples = 0;
+        this.sampleKey = key;
+        this.sampleCount = 1;
+        sampled = true;
+      }
+      this.savedProjection = projection;
+      this.useFill = false;
+    }
+    if (pass === "refine" && this.needsFractalRefinement() && this.fractalFenceReady()) {
+      this.refineFractal(frame, width, height);
+      sampled = true;
+      navigation?.recordRefinement();
+    }
+    const saved = this.savedProjection;
+    const sx = projection.spanX / saved.spanX;
+    const sy = projection.spanY / saved.spanY;
+    const dx = (projection.exactX !== undefined && saved.exactX !== undefined
+      ? Number(decimal(projection.exactX - saved.exactX)) : projection.centerX - saved.centerX) / saved.spanX;
+    const dy = (projection.exactY !== undefined && saved.exactY !== undefined
+      ? Number(decimal(projection.exactY - saved.exactY)) : projection.centerY - saved.centerY) / saved.spanY;
+    if (navigation?.pass === "move") {
+      this.sampleTarget = 0;
+      const left = 0.5 - (0.5 + dx) / sx;
+      const right = 0.5 + (0.5 - dx) / sx;
+      const bottom = 0.5 - (0.5 + dy) / sy;
+      const top = 0.5 + (0.5 - dy) / sy;
+      this.useFill = left > 0 || right < 1 || bottom > 0 || top < 1;
+      if (this.useFill) {
+        // GPU edges get one escape sample per display pixel. At depths that
+        // need the double-precision kernel, bound the interactive fill cost.
+        const fillScale = gpu ? 1 : Math.min(0.35, Math.sqrt(16384 / (rect.width * rect.height)));
+        const fw = Math.max(1, Math.round(rect.width * fillScale));
+        const fh = Math.max(1, Math.round(rect.height * fillScale));
+        this.fillField = this.fractalField(this.fillField, fw, fh);
+        const cpu = gpu ? undefined : navigation.sampleCpuFill(fw, fh);
+        // Include the hidden neighbours needed for the slope filter when the
+        // edge is lit, including when shading is switched mid-gesture.
+        const padding = gpu ? 12 : 3;
+        this.sampleFractalField(frame, this.fillField, width, height, {
+          values: cpu, covered: [left + padding / fw, bottom + padding / fh, right - padding / fw, top - padding / fh],
+        });
+        this.fillField.slopeSamples = 0;
+        if (fw < width || fh < height) navigation.countPreview();
+      }
+    }
+
+    const aligned = sx === 1 && sy === 1 && dx === 0 && dy === 0;
+    const bloom = bloomIntensityFor(frame.displayOptions);
+    const directToCanvas = bloom === 0;
+    if (!directToCanvas) this.ensureSceneTarget(width, height);
+    const presenter = this.getFractalPresenter();
+    const gl = this.gl;
+    const shading = frame.fractalShading;
+    const lit = gpu && shading?.shading === "lit";
+    if (lit) {
+      const slopes = this.fractalSlopes(this.savedField, saved.iterations, this.sampleCount);
+      const fillSlopes = this.useFill && this.fillField
+        ? this.fractalSlopes(this.fillField, projection.iterations, 1) : slopes;
+      gl.activeTexture(gl.TEXTURE6);
+      gl.bindTexture(gl.TEXTURE_2D, slopes);
+      gl.activeTexture(gl.TEXTURE7);
+      gl.bindTexture(gl.TEXTURE_2D, fillSlopes);
+    }
+    this.updateFractalPalette(frame.colourOptions);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, directToCanvas ? null : this.sceneFbo);
+    if (directToCanvas) gl.viewport(rect.x, rect.y, rect.width, rect.height);
+    else gl.viewport(0, 0, width, height);
+    gl.useProgram(presenter.program);
+    gl.bindVertexArray(presenter.vao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.savedField.texture);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.useFill && this.fillField ? this.fillField.texture : this.savedField.texture);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.fractalPaletteTexture);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.sampleLayers?.texture ?? null);
+    gl.uniform1i(presenter.lit, lit ? 1 : 0);
+    if (lit) {
+      const angle = shading.lightAngle * Math.PI / 180;
+      gl.uniform3f(presenter.light, Math.cos(angle) * Math.SQRT1_2, Math.sin(angle) * Math.SQRT1_2, Math.SQRT1_2);
+      gl.uniform3f(presenter.material, shading.relief, shading.gloss, shading.texture);
+
+      // Fix the lattice scale to the sampled view throughout a gesture. Reduce
+      // the exact centre modulo the repeat period before narrowing it to float.
+      const pixelSize = Math.max(Math.abs(saved.spanX) / width, Math.abs(saved.spanY) / height);
+      const cell = 2 ** Math.ceil(Math.log2(4 * (pixelSize || 1)));
+      const period = fixed(binaryDecimal(cell * 1024));
+      const phase = (coordinate: bigint) => Number(decimal(coordinate % period)) / cell;
+      gl.uniform4f(presenter.grainDomain, projection.spanX / cell, projection.spanY / cell,
+        phase(projection.exactX ?? fixed(projection.centerX)), phase(projection.exactY ?? fixed(projection.centerY)));
+    }
+    gl.uniform1i(presenter.sampleCount, this.sampleCount);
+    gl.uniform4f(presenter.transform, sx, sy, dx, dy);
+    gl.uniform1i(presenter.hasFill, this.useFill ? 1 : 0);
+    gl.uniform1i(presenter.nativeGrid, aligned ? 1 : 0);
+    gl.uniform1f(presenter.iterationRatio, saved.iterations / projection.iterations);
+    gl.uniform1f(presenter.phase, palettePhase(frame.params, frame.elapsedTime, frame.colourOptions, frame.speedScale));
+    gl.uniform1f(presenter.modelPhase, numericParam(frame.params, "palettePhase", 0));
+    gl.uniform1i(presenter.reverse, frame.colourOptions.paletteCycleReverse ? 1 : 0);
+    gl.uniform1i(presenter.cyclic, isCyclic(frame.colourOptions.preset) ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (!directToCanvas && this.sceneTexture) this.present(rect, this.sceneTexture, bloom);
+    if (this.sampleTarget > 0) {
+      if (canvas.dataset.fractalSamples !== String(this.sampleCount)) canvas.dataset.fractalSamples = String(this.sampleCount);
+    } else {
+      delete canvas.dataset.fractalSamples;
+    }
+    if (sampled) {
+      gl.deleteSync(this.deepFence);
+      this.deepFence = deep ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+      if (this.deepFence) gl.flush();
+    }
+  }
+
+  private fractalProjection(frame: RendererBackendFrame, width: number, height: number): FractalProjection {
+    const kind = fractalKind(frame.kernel);
+    const slug = (["mandelbrot", "julia-set", "burning-ship"] as const)[kind];
+    const zoom = numericParam(frame.params, "zoom", 1);
+    const corner = complexAtPoint(slug, { zoom, centerX: 0, centerY: 0 },
+      width, height, { x: width - 0.5, y: height - 0.5 });
+    return {
+      exactX: kind === 0 ? fixed(centreDecimal(frame.params, "centerX")) : undefined,
+      exactY: kind === 0 ? fixed(centreDecimal(frame.params, "centerY")) : undefined,
+      centerX: numericParam(frame.params, "centerX", kind === 0 ? -0.5 : 0),
+      centerY: numericParam(frame.params, "centerY", 0),
+      spanX: corner.x * 2,
+      spanY: corner.y * 2,
+      iterations: (kind === 0 ? mandelbrotIterationLimit : fractalIterationLimit)(numericParam(frame.params, "maxIterations", kind === 0 ? 128 : 180),
+        zoom, frame.params.autoIterations !== false),
+    };
+  }
+
+  private sampleFractalField(
+    frame: RendererBackendFrame, field: FractalField | FractalSampleLayers, width: number, height: number,
+    { values, offset, covered = [1, 1, 0, 0] }: {
+      values?: Float32Array; offset?: readonly [number, number]; covered?: [number, number, number, number];
+    },
+  ): void {
+    const gl = this.gl;
+    if (values) {
+      const bytes = new Uint8Array(values.length * 4);
+      for (let i = 0; i < values.length; i++) {
+        const value = Math.round(values[i] * 65535);
+        bytes[4 * i] = value >>> 8;
+        bytes[4 * i + 1] = value & 255;
+      }
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, field.texture);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, field.width, field.height, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+      return;
+    }
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, field.fbo);
+    gl.viewport(0, 0, field.width, field.height);
+    const params = frame.params;
+    const kind = fractalKind(frame.kernel);
+    const zoom = numericParam(params, "zoom", 1);
+    const limit = (kind === 0 ? mandelbrotIterationLimit : fractalIterationLimit)(
+      numericParam(params, "maxIterations", kind === 0 ? 128 : 180), zoom, params.autoIterations !== false);
+    if (this.isDeepMandelbrot(frame)) {
+      const shifted = offset ? jitterDeepCentre(params, width, height, offset) : params;
+      this.deepMandelbrot ??= new DeepMandelbrot(gl, VERTEX_SHADER, this.quadBuffer);
+      this.deepMandelbrot.draw(shifted, field.width, field.height, limit, covered);
+      return;
+    }
+    const u = this.directField ??= this.createDirectFieldProgram();
+    gl.useProgram(u.program);
+    gl.bindVertexArray(u.vao);
+    gl.uniform1i(u.kind, kind);
+    gl.uniform2f(u.resolution, width, height);
+    gl.uniform2f(u.center, numericParam(params, "centerX", kind === 0 ? -0.5 : 0), numericParam(params, "centerY", 0));
+    gl.uniform2f(u.offset, offset?.[0] ?? 0, offset?.[1] ?? 0);
+    gl.uniform4f(u.covered, ...covered);
+    gl.uniform2f(u.juliaC, numericParam(params, "cRe", -0.74543), numericParam(params, "cIm", 0.11301));
+    gl.uniform1f(u.zoom, zoom);
+    gl.uniform1i(u.limit, limit);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  private refineFractal(frame: RendererBackendFrame, width: number, height: number): void {
+    if (this.sampleLayers?.width !== width || this.sampleLayers.height !== height ||
+        this.sampleLayers.depth !== this.sampleTarget) {
+      this.sampleLayers?.destroy();
+      this.sampleLayers = new FractalSampleLayers(this.gl, width, height, this.sampleTarget);
+    }
+    // Replace the centred preview with the first two strata together. The
+    // original field remains the exact grid exposed by escape().
+    const first = this.sampleCount === 1 ? 0 : this.sampleCount;
+    for (let i = first; i <= this.sampleCount; ++i) {
+      this.sampleLayers.select(i);
+      this.sampleFractalField(frame, this.sampleLayers, width, height, { offset: sampleOffset(i) });
+    }
+    this.sampleCount++;
+  }
+
+  private createDirectFieldProgram() {
+    const gl = this.gl;
+    const program = createProgram(gl, VERTEX_SHADER, FRACTAL_FIELD_SHADER);
+    const uniform = (name: string) => mustCreate(gl.getUniformLocation(program, name), name);
+    return {
+      program, vao: this.createQuadVao(program), resolution: uniform("u_resolution"),
+      zoom: uniform("u_zoom"), center: uniform("u_center"), limit: uniform("u_maxIterations"),
+      kind: uniform("u_kind"), juliaC: uniform("u_juliaC"), offset: uniform("u_offset"), covered: uniform("u_covered"),
+    };
+  }
+
+  fractalSettled(): boolean {
+    return !this.needsFractalRefinement() && this.fractalFenceReady();
+  }
+
+  needsFractalRefinement(): boolean {
+    return this.sampleCount < this.sampleTarget;
+  }
+
+  private fractalFenceReady(): boolean {
+    if (!this.deepFence) return true;
+    const gl = this.gl;
+    if (gl.clientWaitSync(this.deepFence, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
+    gl.deleteSync(this.deepFence);
+    this.deepFence = null;
+    return true;
+  }
+
+  escapeFrame(): EscapeFrame | null {
+    const field = this.savedField;
+    if (!field || !this.savedProjection || (!field.points && !this.sampledDeepPoint)) return null;
+    const gl = this.gl;
+    const { width, height } = field;
+    const cells = width * height;
+    const previous = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, field.fbo);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    const pixels = new Uint8Array(cells * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    const iterations = new Int16Array(cells);
+    const index = (x: number, y: number) => (height - 1 - y) * width + x;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0, i = 4 * index(0, y); x < width; x++, i += 4) {
+        iterations[y * width + x] = (pixels[i + 2] * 256 + pixels[i + 3]) || -1;
+      }
+    }
+    let point = this.sampledDeepPoint;
+    if (field.points) {
+      // Capture the actual direct shader results, including ANGLE interpolation
+      // and fused arithmetic. Reconstructing those in JS loses occasional ulps.
+      gl.readBuffer(gl.COLOR_ATTACHMENT1);
+      const rg = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_FORMAT) === gl.RG_INTEGER;
+      const stride = rg ? 2 : 4;
+      const bits = new Uint32Array(cells * stride);
+      gl.readPixels(0, 0, width, height, rg ? gl.RG_INTEGER : gl.RGBA_INTEGER, gl.UNSIGNED_INT, bits);
+      const coords = new Float32Array(bits.buffer);
+      point = (x, y) => {
+        const i = stride * index(x, y);
+        return { re: binaryDecimal(coords[i]), im: binaryDecimal(coords[i + 1]) };
+      };
+      gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    }
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previous);
+    return { width, height, maxIterations: this.savedProjection.iterations, iterations, point: point! };
+  }
+
+  private fractalField(field: FractalField | null, width: number, height: number, recordPoints = false): FractalField {
+    if (field && field.width === width && field.height === height && !!field.points === recordPoints) return field;
+    this.releaseFractalField(field);
+    const [texture, fbo] = this.createRenderTarget(width, height);
+    if (!recordPoints) return { texture, fbo, width, height };
+    const gl = this.gl;
+    const points = mustCreate(gl.createTexture(), "sampled Mandelbrot coordinates");
+    gl.bindTexture(gl.TEXTURE_2D, points);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG32UI, width, height);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, points, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    return { texture, fbo, width, height, points };
+  }
+
+  private releaseFractalField(field: FractalField | null): void {
+    if (!field) return;
+    this.releaseFractalField(field.slopes ?? null);
+    if (field.points) this.gl.deleteTexture(field.points);
+    this.gl.deleteTexture(field.texture);
+    this.gl.deleteFramebuffer(field.fbo);
+  }
+
+  private createReliefPrograms() {
+    const gl = this.gl;
+    const height = createProgram(gl, VERTEX_SHADER, FRACTAL_HEIGHT_SHADER);
+    gl.useProgram(height);
+    gl.uniform1i(gl.getUniformLocation(height, "u_field"), 0);
+    gl.uniform1i(gl.getUniformLocation(height, "u_layers"), 5);
+    const slope = createProgram(gl, VERTEX_SHADER, FRACTAL_SLOPE_SHADER);
+    gl.useProgram(slope);
+    gl.uniform1i(gl.getUniformLocation(slope, "u_height"), 0);
+    return {
+      height, heightVao: this.createQuadVao(height), count: gl.getUniformLocation(height, "u_count"),
+      heightIterations: gl.getUniformLocation(height, "u_iterations"),
+      slope, slopeVao: this.createQuadVao(slope), slopeIterations: gl.getUniformLocation(slope, "u_iterations"),
+    };
+  }
+
+  private fractalSlopes(field: FractalField, iterations: number, count: number): WebGLTexture {
+    if (field.slopes && field.slopeSamples === count) return field.slopes.texture;
+    const gl = this.gl;
+    const programs = this.reliefPrograms ??= this.createReliefPrograms();
+    const width = Math.ceil(field.width / 2);
+    const height = Math.ceil(field.height / 2);
+    this.reliefHeight = this.fractalField(this.reliefHeight, width, height);
+    field.slopes = this.fractalField(field.slopes ?? null, width, height);
+
+    gl.viewport(0, 0, width, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.reliefHeight.fbo);
+    gl.useProgram(programs.height);
+    gl.bindVertexArray(programs.heightVao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, field.texture);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.sampleLayers?.texture ?? null);
+    gl.uniform1i(programs.count, count);
+    gl.uniform1f(programs.heightIterations, iterations);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, field.slopes.fbo);
+    gl.useProgram(programs.slope);
+    gl.bindVertexArray(programs.slopeVao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.reliefHeight.texture);
+    gl.uniform1f(programs.slopeIterations, iterations);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    field.slopeSamples = count;
+    return field.slopes.texture;
+  }
+
+  private getFractalPresenter() {
+    if (this.fractalPresenter) return this.fractalPresenter;
+    const gl = this.gl;
+    const program = createProgram(gl, VERTEX_SHADER, FRACTAL_PRESENT_SHADER);
+    const uniform = (name: string) => mustCreate(gl.getUniformLocation(program, name), name);
+    gl.useProgram(program);
+    gl.uniform1i(uniform("u_field"), 0);
+    gl.uniform1i(uniform("u_fill"), 2);
+    gl.uniform1i(uniform("u_slope"), 6);
+    gl.uniform1i(uniform("u_fillSlope"), 7);
+    gl.uniform1i(uniform("u_layers"), 5);
+    gl.uniform1i(uniform("u_palette"), 3);
+    this.fractalPresenter = {
+      program, vao: this.createQuadVao(program),
+      transform: uniform("u_transform"), iterationRatio: uniform("u_iterationRatio"),
+      nativeGrid: uniform("u_nativeGrid"), hasFill: uniform("u_hasFill"),
+      lit: uniform("u_lit"), light: uniform("u_light"), material: uniform("u_material"),
+      grainDomain: uniform("u_grainDomain"),
+      sampleCount: uniform("u_sampleCount"),
+      phase: uniform("u_palettePhase"), modelPhase: uniform("u_modelPhase"),
+      reverse: uniform("u_paletteReverse"), cyclic: uniform("u_paletteCyclic"),
+    };
+    return this.fractalPresenter;
+  }
+
+  private fractalDimensions() {
     const rect = containRect(
       this.displayWidth,
       this.displayHeight,
@@ -2606,6 +3322,11 @@ export class WebGLRendererBackend implements RendererBackend {
           );
     const renderWidth = Math.max(1, Math.round(rect.width * scale));
     const renderHeight = Math.max(1, Math.round(rect.height * scale));
+    return { rect, scale, renderWidth, renderHeight };
+  }
+
+  private drawGpuFractal(frame: RendererBackendFrame): void {
+    const { rect, scale, renderWidth, renderHeight } = this.fractalDimensions();
     this.ensureSceneTarget(renderWidth, renderHeight);
     if (!this.sceneTexture || !this.sceneFbo) return;
 
@@ -3018,11 +3739,10 @@ export class WebGLRendererBackend implements RendererBackend {
     this.releaseTrailTargets();
     this.releaseSceneTarget();
     this.releaseBloomTargets();
-    this.kuramoto?.destroy();
-    this.releaseGrayScott();
-    this.grayScott?.destroy();
-    this.releaseSandpile();
-    this.sandpile?.destroy();
+    for (const field of this.fieldEngines) {
+      field.release();
+      field.engine?.destroy();
+    }
     this.releaseBoids();
     this.boids?.destroy();
     this.orbit3d?.destroy();
@@ -3032,6 +3752,27 @@ export class WebGLRendererBackend implements RendererBackend {
     this.releaseOrbit3dAttractionField();
     (gl.canvas as Orbit3DDiagnosticCanvas).orbit3dAttractionField = null;
     gl.deleteTexture(this.texture);
+    gl.deleteSync(this.deepFence);
+    this.deepMandelbrot?.destroy();
+    if (this.directField) {
+      gl.deleteVertexArray(this.directField.vao);
+      gl.deleteProgram(this.directField.program);
+    }
+    if (this.reliefPrograms) {
+      gl.deleteProgram(this.reliefPrograms.height);
+      gl.deleteVertexArray(this.reliefPrograms.heightVao);
+      gl.deleteProgram(this.reliefPrograms.slope);
+      gl.deleteVertexArray(this.reliefPrograms.slopeVao);
+    }
+    this.releaseFractalField(this.reliefHeight);
+    this.releaseFractalField(this.savedField);
+    this.sampleLayers?.destroy();
+    delete (gl.canvas as HTMLCanvasElement).dataset.fractalSamples;
+    this.releaseFractalField(this.fillField);
+    if (this.fractalPresenter) {
+      gl.deleteProgram(this.fractalPresenter.program);
+      gl.deleteVertexArray(this.fractalPresenter.vao);
+    }
     gl.deleteTexture(this.fractalPaletteTexture);
     gl.deleteVertexArray(this.vao);
     gl.deleteVertexArray(this.fractalVao);
@@ -3169,6 +3910,8 @@ export class WebGLRendererBackend implements RendererBackend {
         `${name} uniform`,
       );
     return {
+      writeField: uniform("u_writeField"),
+      covered: uniform("u_covered"),
       kind: uniform("u_kind"),
       resolution: uniform("u_resolution"),
       center: uniform("u_center"),
@@ -3436,14 +4179,6 @@ function shouldSmoothSample(mode: RenderMode): boolean {
   );
 }
 
-/** Effective trail fade factor; trails apply to particle mode only. */
-function trailFadeFor(mode: RenderMode, displayOptions: DisplayOptions): number {
-  if (mode !== "particle") return 0;
-  const fade = displayOptions.trailFade;
-  if (typeof fade !== "number" || !Number.isFinite(fade) || fade <= 0) return 0;
-  return Math.min(0.985, fade);
-}
-
 /** Effective bloom intensity, clamped to [0, 1]. 0 disables the post-pass. */
 function bloomIntensityFor(displayOptions: DisplayOptions): number {
   const bloom = displayOptions.bloom;
@@ -3497,6 +4232,10 @@ function isGrayScottState(kernel: SimKernel): boolean {
     kernel.channelLabels[0] === "U" &&
     kernel.channelLabels[1] === "V"
   );
+}
+
+function isNcaState(kernel: SimKernel): boolean {
+  return kernel.name === "Neural Cellular Automaton" && kernel.channelCount === 4;
 }
 
 function isSandpileState(kernel: SimKernel): boolean {
@@ -3611,7 +4350,7 @@ function orbit3dSamplerOverrideFromUrl(): "cpu" | null {
  * their CPU kernel (field simulations report
  * `data-simulation-renderer="cpu-kernel"`), for A/B timing and for evidence
  * runs that read the kernel's own state. Boids steps on the GPU by default on
- * the desktop tier, so `?simulationRenderer=gpu` is the same as no parameter.
+ * every tier when eligible, so `?simulationRenderer=gpu` is the same as no parameter.
  * Read once when the backend is built; any other value is ignored.
  */
 function simulationRendererOverrideFromUrl(): "cpu" | "gpu" | null {

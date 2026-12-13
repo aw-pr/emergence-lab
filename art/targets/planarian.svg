@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Planarian glyph</title>
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5eead4"/>
+      <stop offset="0.55" stop-color="#22b8cf"/>
+      <stop offset="1" stop-color="#0066cc"/>
+    </linearGradient>
+  </defs>
+  <!-- body: a flatworm seen from above, head up, tail curling to the right -->
+  <path fill="url(#body)" stroke="#0b3a66" stroke-width="1.5" stroke-linejoin="round"
+        d="M32 5
+           C36 5 39 8 41 11
+           L49 15
+           C50 17 48 20 45 20
+           L42 20
+           C44 27 44 33 42 40
+           C40 47 43 52 47 55
+           C49 57 47 60 44 60
+           C36 60 28 55 25 46
+           C22 38 21 28 22 20
+           L19 20
+           C16 20 14 17 15 15
+           L23 11
+           C25 8 28 5 32 5 Z"/>
+  <!-- gut line -->
+  <path fill="none" stroke="#0b3a66" stroke-opacity="0.35" stroke-width="1.5" stroke-linecap="round"
+        d="M32 24 C33 32 32 40 34 48"/>
+  <!-- pharynx spot -->
+  <ellipse cx="33" cy="38" rx="3" ry="4.5" fill="#ff6b35"/>
+  <!-- eyes: white cups with pupils turned inward -->
+  <circle cx="27.5" cy="14.5" r="3.6" fill="#ffffff" stroke="#0b3a66" stroke-width="1"/>
+  <circle cx="36.5" cy="14.5" r="3.6" fill="#ffffff" stroke="#0b3a66" stroke-width="1"/>
+  <circle cx="28.9" cy="15.2" r="1.6" fill="#0b1b2b"/>
+  <circle cx="35.1" cy="15.2" r="1.6" fill="#0b1b2b"/>
+</svg>
