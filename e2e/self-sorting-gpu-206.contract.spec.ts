@@ -18,15 +18,15 @@ run("c1 desktop opt-in, resolution, changing frames and insertion preset", async
   const frame = await canvas.screenshot();
   await expect.poll(async () => (await canvas.screenshot()).equals(frame)).toBe(false);
   await page.goto("about:blank");
-  const plain = await open(page, "");
-  await expect(plain).toHaveAttribute("data-render-size", /^480x28\d$/);
+  const cpu = await open(page, "?simulationRenderer=cpu");
+  await expect(cpu).toHaveAttribute("data-render-size", /^480x28\d$/);
   await page.goto("about:blank");
   const insertion = await open(page, "?simulationRenderer=gpu", "?preset=insertion-sort");
   await expect(insertion).toHaveAttribute("data-simulation-renderer", gpu);
   await expect(insertion).toHaveAttribute("data-render-size", /^11\dx6\d$/);
 });
 
-for (const profile of ["plain", "cpu", "tablet", "phone", "noFloat"]) {
+for (const profile of ["touchDesktop", "cpu", "tablet", "phone", "noFloat"]) {
   run("c2 CPU fallback " + profile, async ({ browser }) => {
     const mobile = profile === "tablet" || profile === "phone";
     const width = profile === "tablet" ? 1366 : 393;
@@ -36,13 +36,16 @@ for (const profile of ["plain", "cpu", "tablet", "phone", "noFloat"]) {
       hasTouch: true, isMobile: true, deviceScaleFactor: 2,
     } : { viewport: { width: 1440, height: 900 }, screen: { width: 1920, height: 1200 } });
     try {
+      if (profile === "touchDesktop") await page.addInitScript(() => {
+        Object.defineProperty(navigator, "maxTouchPoints", { get: () => 1 });
+      });
       if (profile === "noFloat") await page.addInitScript(() => {
         const get = WebGL2RenderingContext.prototype.getExtension;
         WebGL2RenderingContext.prototype.getExtension = function (ext: string) {
           return ext === "EXT_color_buffer_float" ? null : get.call(this, ext);
         } as typeof get;
       });
-      const canvas = await open(page, profile === "plain" ? "" : "?simulationRenderer=" + (profile === "cpu" ? "cpu" : "gpu"));
+      const canvas = await open(page, profile === "touchDesktop" ? "" : "?simulationRenderer=" + (profile === "cpu" ? "cpu" : "gpu"));
       const counter = page.locator(".controls__iteration");
       await expect.poll(async () => Number((await counter.textContent())?.replace(/\D/g, ""))).toBeGreaterThan(1);
       expect(await canvas.getAttribute("data-simulation-renderer")).not.toBe(gpu);

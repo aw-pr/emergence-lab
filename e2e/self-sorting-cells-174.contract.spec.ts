@@ -85,7 +85,7 @@ const iterations = (page: Page) =>
 
 async function open(page: Page) {
   await page.goto("about:blank");
-  await page.goto(`/#/${SLUG}`);
+  await page.goto(`/?simulationRenderer=cpu#/${SLUG}`);
   const canvas = page.locator(".sim-view__canvas");
   await expect(canvas).toBeVisible();
   await expect(page.locator(".sim-view")).not.toHaveClass(/sim-view--immersive/);

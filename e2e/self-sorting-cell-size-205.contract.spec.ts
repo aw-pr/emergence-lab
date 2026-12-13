@@ -8,7 +8,7 @@ const BALANCED_CELLS = 640 * 640;
 
 async function open(page: Page, hash: string) {
   await page.goto("about:blank");
-  await page.goto(`/${hash}`);
+  await page.goto(`/?simulationRenderer=cpu${hash}`);
   const canvas = page.locator(".sim-view__canvas");
   await expect(canvas).toBeVisible();
   await expect(page.locator(".sim-view")).not.toHaveClass(/sim-view--immersive/);

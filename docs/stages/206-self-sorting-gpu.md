@@ -78,9 +78,11 @@ Preserve SimKernel and the reviewed interface, dynamic kernel loading, existing 
 
 ## Contract test
 
+- **Re-pin (207, 2026-12-13):** The return to the CPU opening now selects CPU explicitly. A touch-capable desktop covers the plain CPU fallback. The normal desktop opening moves to the GPU and is asserted in 207.
+
 - **Test file:** e2e/self-sorting-gpu-206.contract.spec.ts
 - **Oracle command:** `SORTING_206=1 npx playwright test -c e2e/self-sorting-gpu-206.config.ts`
-- **Assertions digest:** sha256:0ca814c5c678f96176cb85d9990b2942c4e6a9fc7720d4a0abdd801a781c5683
+- **Assertions digest:** sha256:d797558c395d9fc5c22163d61a574560a81c58747453b2027f2887930fe0be2a
 - **Oracle proof:** 7f12545b3 plus these files on Chromium Metal, 5 passed, 5 failed. c1 lacks the GPU marker and four engine cases report missing GPU module. A temporary CPU adapter passed all four reading cases. This proves the reader only. The verifier checks production residency and metric semantics independently.
 
 ## Regression

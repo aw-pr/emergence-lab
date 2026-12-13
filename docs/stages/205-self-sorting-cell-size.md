@@ -104,9 +104,11 @@ The verifier will check each of these. Failure of any one is a failure of the st
 
 ## Contract test
 
+- **Re-pin (207, 2026-12-13):** The original CPU grid and visual assertions run with explicit CPU selection.
+
 - **Test file:** e2e/self-sorting-cell-size-205.contract.spec.ts
 - **Oracle command:** `SORTING_205=1 npx playwright test -c e2e/self-sorting-cell-size-205.config.ts` (all 5 skip without the flag)
-- **Assertions digest:** sha256:3248da5afa984cdaeb8ea16d9d6005ed118a966e6a5f716490fd5b6c786ab0fa
+- **Assertions digest:** sha256:0b131126b99f31eb204b776a939066a8c3e93d4a6b626560347cc8c7c0bc6800
 - **Oracle proof:** on the base `2087416eb` plus this card's files, with the flag, c1 to c3 fail as criterion 2 states and c4 and c5 pass. Positive side: a throwaway reference, never committed, in a copy of the tree beside the orchestrator's lane, changed the five claimed paths as the Deliverables say. On that copy this oracle passed 5 of 5 three times (brush discs 8172 and 8008 pixels at Cell size 3 and 13; grids: default 480 by 285, insertion and repeated values 111 by 66, Cell size 6 gives 240 by 143, Cell size 1 gives 830 by 493 under the Balanced cap), card 171's re-pinned oracle passed 13 of 13, card 174's re-pinned oracle passed 5 of 5 twice, and `npm run verify` exited 0 (673 tests, 519 pass, 0 fail, 154 skipped).
 - **Re-pinned regressions (operator approval of this exact scope, 2026-12-07):**
   - `src/sims/self-sorting-cells/kernel.contract.test.cjs` keeps its marker for card 171. One row was added to `SCHEMA`: `["cellSize", "number", 3, 1, 16, 1, _, "Cells"]`, after `values`. Nothing else moved. Its new digest, sha256:c67b87853d744ff803ca619aace38fea206c817bb070b8ca110df09a5da19070, is recorded on card 171 with a dated note.
