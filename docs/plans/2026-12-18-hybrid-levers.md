@@ -97,3 +97,24 @@ page with the camera moving, in a look worktree with `public/baked` linked so
 the desktop opening uses the prebaked 17.4M-point cloud. The look and its
 verdict are recorded in `HANDOFF.md`. A card whose numbers pass while its look
 pack shows the defect it targets is a FAIL.
+
+## Existing pins
+
+Run on 2026-12-18 against the base `dbaa46baa` and the all-levers reference
+(the spike with light, `mu` edge and coverage cull on by default).
+
+| Pin | Kind | Base | All levers |
+|---|---|---|---|
+| `INSIDE_OUT_CYCLING=1 npx playwright test e2e/inside-out-cycling.contract.spec.ts` (card 98) | frozen | 4 passed | 4 passed |
+| `npm test` (includes `src/sims/logistic-mandelbrot/kernel.test.cjs`; no `orbitSurface*` node test exists) | gate | pass | 523 passed, 0 failed |
+| `e2e/boundary-budget.spec.ts` "the hybrid cloud follows the same point and draw caps" | historical, served baseline | passed | passed |
+| `e2e/packed-cells.spec.ts:388` "frame mean luminance matches the served baseline in cloud and hybrid geometry" | historical, served baseline | passed | **fails**: hybrid Inside-out mean luminance 30% above the baseline (bound 5%) |
+| `e2e/refine-levels.spec.ts:381` "the shipped build is identical to the served baseline in cloud and hybrid" | historical, served baseline | fails before the levers: expects sampler `gpu-sampled`, reads `cpu-sampled` (pre-existing, unrelated) | **fails**: same 30% (bound 1%) |
+| `e2e/inside-out-cycling.spec.ts`, the six hybrid and sheet cases (spread 292 and 373, phase 406, direction 795, hierarchy 1218 and its real-axis-hybrid evidence) | historical | 6 passed | 6 passed |
+| `e2e/tail-default.spec.ts` | historical | does not open hybrid | not run |
+
+The two failing historical cases assert that hybrid's frame brightness equals
+an unchanged served baseline; the light lever changes it on purpose. They are
+not frozen contracts and not in `npm run verify`; no card re-pins them
+without the operator's yes. The historical suites ran with the current tree on
+localhost:5173 and the base on localhost:5174 (`--grep hybrid`).
