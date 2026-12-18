@@ -93,8 +93,9 @@ three levers (the arm the operator approved). Crops are original pixels;
 ## Operator look (every card)
 
 After each card lands, before the next is queued, the operator looks at a live
-page with the camera moving, in a look worktree with `public/baked` linked so
-the desktop opening uses the prebaked 17.4M-point cloud. The look and its
+page with the camera moving, in a look worktree with `public/baked` linked (the
+machine-local bakes stay selectable as on the operator's own checkout; the
+default opening builds its 17.4M-point cloud live either way). The look and its
 verdict are recorded in `HANDOFF.md`. A card whose numbers pass while its look
 pack shows the defect it targets is a FAIL.
 

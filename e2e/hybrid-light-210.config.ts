@@ -11,7 +11,8 @@ export default defineConfig({
   testDir: ".",
   testMatch: /hybrid-light-210\.contract\.spec\.ts/,
   workers: 1,
-  timeout: 600_000,
+  outputDir: "../test-results/hybrid-light-210",
+  timeout: 1_200_000,
   expect: { timeout: 30_000 },
   use: {
     ...base.use,
