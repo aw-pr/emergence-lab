@@ -1,0 +1,126 @@
+# Stage card 210-hybrid-light: Hybrid sheets glow like the limit of the dense cloud
+
+## Metadata
+
+- **Authored:** 2026-12-18
+- **Orchestrator:** Claude Opus 5.5 <claude-opus-5-5@local>
+- **Worker:** Claude Fable 5.2 <claude-fable-5-2@local>
+- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
+- **Worker effort:** high
+- **Verifier effort:** high
+- **Base branch:** dev
+- **Run branch:** autometta/210-hybrid-light
+- **Dispatch:** serial
+- **Requires GUI:** true
+- **Verifier panel:** false
+- **Recovery attempts:** 10
+- **Recovery attempt:** 1
+- **Fix rounds:** 2
+- **Amendment authority:** park
+- **Capabilities:** browser-evidence
+- **Pairing rationale:** Fable works this because it is open-ended renderer and shader work in `orbit3d.ts`, a 5,000-line file, and the same model built the lever in the spike in one session; the card hands it that spike to port, not to rediscover. Sol 6.1, the other family, judges independently from the browser: it runs the frozen suite and the regressions and reads the look pack against the reference images. Same family as 211's worker by design (serial cards on one file), different family from every verifier.
+- **Open decisions:** none
+- **Decided (operator):** on the 2026-12-18 contact sheet, of the combined levers: "oh the combined looks good ill take yor recomendation looks promising". The recommendation taken: three serial cards (light, edge, cull), hybrid stays opt-in, cloud unchanged, an operator look after each card.
+
+## Surfacing concern
+
+Hybrid mode (`geometryMode: "hybrid"`) lights its sheets as a solid, depth-tested grey film. At the opening the sheets read at about 0.5 to 0.6 of the cloud's luminance and lose its hue (OKLab chroma at about 0.45 of cloud); zoomed in they turn grey-blue where cloud is purple (hue 29 to 36 degrees off at 6x, 11x and 14.6x). The 2026-12-18 spike (`spike/hybrid-edge-levers`, commit `45c05ee76`, flag `?hybridLight=continuum`) lit the sheet as the limit of the cloud: additive, two-sided, Inside-out colour per fragment, brightness from the cloud's points per pixel. With that lever on alone the patches match cloud within 7% at the opening and keep its hue within 2 degrees when zoomed. It is the first of three cards because each operator look is cumulative and the first look must not be a regression. Evidence, poses and rectangles: `docs/plans/2026-12-18-hybrid-levers.md`.
+
+## Objective
+
+In hybrid mode, with no flag, the sheets glow with the cloud's colour and brightness at the opening and stay lit in the cloud's hue when zoomed to the camera clamp, while cloud mode is unchanged pixel for pixel.
+
+## Visual goal
+
+The operator's words on the spike: "oh the combined looks good ill take yor recomendation looks promising". For this card the target is the light lever alone: compare `docs/plans/assets/2026-12-18-hybrid-levers/cusp6x-seams-light.jpg` with `cusp6x-seams-hybrid-today.jpg` and `cusp6x-seams-cloud.jpg`, and `opening-half-light.jpg` with `opening-half-hybrid-today.jpg` and `opening-half-cloud.jpg`. Sheets read as a lilac glow in the cloud's palette, not a grey film. At 11x (`cusp11x-light.jpg`) the sheets do not go nearly black. Still expected after this card, and not this card's job: the sawtooth seams (211) and the missing teardrop fringe (212).
+
+## Inputs (read these in your own context)
+
+- `docs/plans/2026-12-18-hybrid-levers.md` and the images it lists.
+- `git show 45c05ee76` (the light lever on the spike branch `spike/hybrid-edge-levers`); `git show spike/hybrid-edge-levers:src/app/hybridLevers.ts` for the tuning defaults it reads (`gain` 1, `zoomGamma` 0.5, `clamp` 1.2, `grazing` 0.08).
+- `src/app/orbit3d.ts` (surface pass, `drawSurface` and its shader, `surfaceOpacity`), `src/app/orbitSurface.ts`.
+- `e2e/hybrid-light-210.contract.spec.ts` and `e2e/hybrid-light-210.config.ts`.
+
+Do not read anything else unless you need to; keep your context lean.
+
+## Intended path claims
+
+1. `src/app/orbit3d.ts` for the sheet lighting pass and its uniforms.
+2. `src/app/orbitSurface.ts` only if the mesh must carry per-vertex data the light needs (the spike added attributes there).
+
+## Deliverables
+
+1. Port the light lever from `45c05ee76` so it is what hybrid mode does: sheets drawn additively, two-sided, Inside-out (and every other colour mode's) palette per fragment, brightness from the cloud's point density per pixel, dimmed with zoom as in the spike (square root of the area law, exponent 0.5). No URL flag, no new user-facing parameter, no `SimKernel` or kernel schema change. The existing `?surfaceDiagnostic=flat` diagnostic keeps working; any tuning hook the worker keeps for diagnosis must not be needed to get the new behaviour.
+2. Cloud mode untouched: same shaders, same uniforms, same frames.
+
+## Constraints
+
+- No point is lost while the camera moves; the backing store stays at the device pixel ratio (operator standing constraint for this sim).
+- No change to the cloud path, the point budgets, the prebaked-cloud path, the mesh topology (211's job) or which points hybrid culls (212's job).
+- Do not edit any frozen test, including the two named in Regression; a re-pin needs the operator's yes.
+- iPad cost matters: the tablet-viewport frame-time bound below is binding.
+- No release, no push, no publish.
+
+## Checks
+
+- red: HYBRID_210=1 npx playwright test -c e2e/hybrid-light-210.config.ts
+- green: npm run verify
+
+## Acceptance criteria
+
+The verifier will check each of these. Failure of any one is a failure of the stage.
+
+1. **Frozen suite.** Worker and verifier each run `HYBRID_210=1 npx playwright test -c e2e/hybrid-light-210.config.ts` on the candidate: 6 passed, 0 skipped. Cases: (a) cloud frames at the five poses are byte-identical to the base (sha256 of the decoded canvas RGBA); (b) at the opening, on the period-1 and period-2 patches, hybrid luminance is 0.85 to 1.15 of cloud, OKLab hue within 10 degrees, chroma 0.75 to 1.5 of cloud; (c) at 6x, 11x and 14.6x, on four patches, luminance 0.8 to 2.6 of cloud (floor and ceiling), hue within 10 degrees, chroma at least 0.75 of cloud; (d) no-op guard: at the opening, 6x, 11x and 14.6x at least 50% of the 16 px blocks in the judged patches differ from the base hybrid by more than 6 levels in some channel; (e) while the camera spins and zooms, every sampled frame keeps the rest values of `data-orbit3d-points`, `-visible-points`, `-hybrid-cloud-points` and `-triangles`, and the canvas backing store equals its CSS size times the device pixel ratio, at desktop and at the tablet viewport; (f) median frame time with the camera spinning at the tablet viewport (1366 by 1024, DPR 2, touch) at the opening, 6x and 11x is at most max(1.25 x base, base + 3 ms) against the base medians 4.1, 4.5 and 4.3 ms; desktop medians at most 16.7 ms; desktop build to complete at most max(1.5 x 14.9 s, 14.9 s + 5 s). Baseline: on dbaa46baa, 3 passed and 3 failed: (b) p1 luminance 0.60 (also hue 21 degrees, chroma 0.43), (c) 6x hue 36 degrees and chroma 0.44, (d) 0% of blocks changed; (a), (e), (f) pass. On the reference (spike with light on, see Contract test) 6 passed: opening ratios 0.93 and 0.94, zoomed ratios 1.62 to 2.29, hue within 2 degrees, guard 88% to 100%.
+2. **Regression.** Verifier runs `npm run verify` (exit 0) and the commands in Regression below with their stated expectations.
+3. **Scope.** Verifier reads `git diff --name-only <dispatch base> HEAD` and `git status --porcelain --untracked-files=all`: only paths in Intended path claims change, apart from the dispatch's own `state/` evidence. The diff adds no URL flag the new lighting depends on, no parameter in `src/sims/logistic-mandelbrot/kernel.ts`, and no change to `docs/INTERFACE.md`. Other observations go in `additional_findings` as follow-ups.
+4. **Look pack.** The frozen run leaves the frames it judged at `test-results/hybrid-210-frames/{cloud,hybrid}/<pose>.png` (poses `opening`, `cusp6x`, `cusp11x`, `fork14x`, `bulb6x`). The verifier opens the five hybrid frames next to the cloud frames and the reference images named in Visual goal and answers, one sentence each: is the grey film gone at the opening and at 6x; do the sheets at 11x and 14.6x stay lit in the cloud's hue, not grey and not nearly black. If the look pack shows grey film or nearly black sheets at any of those poses, the stage FAILS even when every number passes. This list is the whole of the visual judgement; anything else the verifier notices goes in `additional_findings`.
+5. **Operator look (after landing, before 211 is queued).** The orchestrator serves the landed `dev` from a look worktree with `public/baked` linked, the operator looks at hybrid on a live page with the camera moving at the five poses, and the verdict is recorded in `HANDOFF.md`. 211 is not queued until it is.
+
+Named non-goals, each put to the operator at the look:
+- The real-axis slice glow becomes a wide pale band across the sheet at the fork and bulb poses (`fork14x-half-light.jpg`, `bulb6x-half-light.jpg`), where cloud has a thin faint line. Question: is the band acceptable for now, or a follow-up card?
+- The zoom exponent 0.5 is a taste choice; zoomed sheets read brighter than cloud (1.6x to 2.3x on the patches). The 2.6 ceiling only stops a runaway. Question: are the zoomed sheets too bright?
+- Steep sheets of small bulbs at the cusp end read as faint vertical bars; they are real sheets.
+
+## Regression
+
+From the repo root after `npm run verify`, the verifier runs:
+
+1. `HYBRID_210=1 npx playwright test -c e2e/hybrid-light-210.config.ts` (criterion 1).
+2. `INSIDE_OUT_CYCLING=1 npx playwright test e2e/inside-out-cycling.contract.spec.ts` (card 98's frozen pin, which opens hybrid): expected 4 passed.
+3. `node --test src/sims/logistic-mandelbrot/kernel.test.cjs`: expected exit 0.
+
+The historical non-frozen suites that compare hybrid against a served baseline (`e2e/packed-cells.spec.ts`, `e2e/refine-levels.spec.ts`, `e2e/boundary-budget.spec.ts`, `e2e/inside-out-cycling.spec.ts`) are out of the acceptance gate; their expected outcome under the levers is recorded in `docs/plans/2026-12-18-hybrid-levers.md` under "Existing pins".
+
+## Contract test
+
+- **Test file:** e2e/hybrid-light-210.contract.spec.ts
+- **Assertions digest:** sha256:02ce8251506788aa3c3be821c966dbce2a166d389885183c1f54b8d34783f802
+- **Oracle command:** `HYBRID_210=1 npx playwright test -c e2e/hybrid-light-210.config.ts`
+- **Oracle proof:** see Readiness review.
+
+## Out of scope
+
+The edge lever (phase-ordered branches, dilated mesh, true-boundary cut: card 211), the coverage cull (212), the pale band and the zoom exponent (named non-goals above), the default geometry mode, presets, the CPU fallback, publishing.
+
+## Budget
+
+- **Worker wall-clock:** 90 minutes
+- **Verifier wall-clock:** 60 minutes
+- **Spend basis:** 5M per attempt including cached reads, about 3M worker (a 5,000-line file and a 226-line spike diff to port) and 2M verifier (a 6-minute browser suite twice plus the look pack). 15M default loop allowance over two fix rounds. Preparation recorded separately.
+
+## Dispatch envelope
+
+Write `state/envelopes/210-hybrid-light.json` last with stage_id, status, worker_identity, deliverables and notes. Include each command, exit status and pass/skip counts, the case JSON lines the suite prints (`"case":...`), and the path of the look pack. No missing evidence may pass.
+
+## Family-specific notes
+
+Headless Chromium needs `--use-angle=metal --enable-gpu` (the config adds them, with vsync and the frame-rate limit off for the timing case). Run the suite in the foreground; it starts its own dev server on 127.0.0.1:5310 and takes about 6 minutes. Stop only servers your seat started.
+
+## Readiness review
+
+- **Base red (dbaa46baa, 2026-12-18, lane worktree, Chromium Metal headless, dev server reused on 127.0.0.1:5331 via `HYBRID_LEVERS_PORT`):** `HYBRID_210=1 npx playwright test -c e2e/hybrid-light-210.config.ts` exit 1, 3 failed, 3 passed, 0 skipped, 4.7 min. Failing assertions: opening "p1 luminance ratio" 0.60 (p2 0.51; hue 21 and 7 degrees; chroma 0.43 and 0.49); zoom "cusp6x p1 hue gap" 35.7 degrees (11x 29.2, fork 33.2 and 33.0; chroma 0.44 to 0.93); guard "opening changed block share" 0 at all four poses. Passing on base by design: cloud unchanged, motion (17 distinct camera readings over 90 frames, counts constant, backing store 2880 by 1800 and 2732 by 2048), cost (tablet 4.3, 4.7, 4.4 ms; desktop 8.9, 8.4, 8.0 ms; build 14.9 s).
+- **Reference green:** `../emergence-lab-carding/ref-hybrid-210`, an export of `spike/hybrid-edge-levers` at `35dbe6c88` with only the light lever's default flipped on in `src/app/hybridLevers.ts`. Same command: exit 0, 6 passed. Opening ratios 0.93 and 0.94 (hue 1.7 and 0.2 degrees, chroma 1.14 and 0.96); zoomed ratios 1.62, 2.29, 1.76, 1.95 (hue at most 1.5 degrees, chroma 1.52 to 1.92); guard 88% to 100%; tablet 4.4, 4.7, 4.9 ms; desktop 8.8, 8.3, 7.8 ms; build 14.8 s. Its frames are byte-identical to the spike's `?hybridLight=continuum` frames the operator saw.
+- **Later cards:** the all-levers reference (`ref-hybrid-212`) also passes this suite, 6 of 6 (opening 0.98 and 0.98, zoomed 1.68 to 2.31, tablet 4.5, 5.5, 5.4 ms, desktop 13.8, 11.8, 9.9 ms, build 9.2 s), so 210's suite stays a valid regression gate for 211 and 212.
+- **Determinism:** two loads of the same tree give byte-identical frames at all five poses in both modes; the cloud hashes are the base's and the spike's.
+- **Seat probe:** not run in the Sol seat; Requires GUI is set and the suite uses the same Chromium Metal launch as cards 206 and 207. `autometta card-test` cannot replay npm checks here (its clone has no dependencies); the checks were replayed by hand in the lane worktree with linked `node_modules`.
+- **Cold read:** not done by the author (left to the orchestrator, other family).
