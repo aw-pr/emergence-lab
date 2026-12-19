@@ -68,6 +68,27 @@ export interface OrbitSurfaceBuildOptions {
   refinedCells?: readonly OrbitSurfaceRefinedCell[];
   /** Closed component boundaries in the same grid coordinates as the mesh. */
   boundaryCurves?: readonly OrbitSurfaceBoundaryPolyline[];
+  /** Emit no partial triangle against a non-sheet corner. */
+  skipChaosTrim?: boolean;
+  /**
+   * Locate a period seam on a mesh edge exactly. Returns the seam position
+   * and the height the sheet of `period` takes there at `rank`, or null to
+   * drop the polygon.
+   */
+  seam?: (
+    first: { x: number; y: number; period: number },
+    second: { x: number; y: number; period: number },
+    period: number,
+    rank: number,
+  ) => { x: number; y: number; height: number } | null;
+  /**
+   * Ranks follow the sample order (the cycle's own phase, kept consistent
+   * across a component by the caller) instead of sorted height, so two
+   * branches that cross in projection cross as smooth sheets.
+   */
+  keepSampleOrder?: boolean;
+  /** False when three same-period cells belong to different sheets. */
+  joinable?: (a: number, b: number, c: number) => boolean;
 }
 
 export interface OrbitSurfaceBoundaryPolyline {
@@ -709,7 +730,9 @@ export function buildOrbitSurface(
       sorted[rank] = rank;
     }
     if (!usable) continue;
-    sorted.sort((left, right) => cells.samples[sampleOffset + left] - cells.samples[sampleOffset + right]);
+    if (!options.keepSampleOrder) {
+      sorted.sort((left, right) => cells.samples[sampleOffset + left] - cells.samples[sampleOffset + right]);
+    }
 
     const x = cell % width;
     const y = (cell - x) / width;
@@ -833,6 +856,7 @@ export function buildOrbitSurface(
   function appendBaseTriangle(a: number, b: number, c: number): void {
     const period = validPeriods[a];
     if (period > 0 && validPeriods[b] === period && validPeriods[c] === period) {
+      if (options.joinable && !options.joinable(a, b, c)) return;
       const aOffset = offsets[a];
       const bOffset = offsets[b];
       const cOffset = offsets[c];
@@ -858,6 +882,12 @@ export function buildOrbitSurface(
   ): void {
     if (indices.length >= ORBIT_SURFACE_TRIANGLE_LIMIT * 3) return;
     if (a.period > 0 && a.period === b.period && a.period === c.period) {
+      if (
+        options.joinable &&
+        !options.joinable(nearestCell(a), nearestCell(b), nearestCell(c))
+      ) {
+        return;
+      }
       for (let rank = 0; rank < a.period; rank += 1) {
         appendAcceptedTriangle(
           vertexAtPoint(a, a.period, rank),
@@ -868,6 +898,12 @@ export function buildOrbitSurface(
       return;
     }
     if (!sampler) return;
+    if (
+      options.skipChaosTrim &&
+      (a.period === 0 || b.period === 0 || c.period === 0)
+    ) {
+      return;
+    }
 
     const periods = Array.from(new Set([a.period, b.period, c.period]))
       .filter((period) => period > 0)
@@ -921,6 +957,12 @@ export function buildOrbitSurface(
         }
       }
     }
+  }
+
+  function nearestCell(point: PreparedSurfacePoint): number {
+    const x = Math.max(0, Math.min(width - 1, Math.round(point.x)));
+    const y = Math.max(0, Math.min(height - 1, Math.round(point.y)));
+    return y * width + x;
   }
 
   function compareVertexPositions(first: number, second: number): number {
@@ -1038,6 +1080,23 @@ export function buildOrbitSurface(
     const existing = transitionVertices.get(vertexKey);
     if (existing !== undefined) return existing;
     const fallback = first.period === period ? first : second;
+    if (options.seam) {
+      const located = options.seam(first, second, period, rank);
+      if (!located) {
+        transitionVertices.set(vertexKey, -1);
+        return -1;
+      }
+      const seamVertex = periodValues.length;
+      positionValues.push(located.x, located.y, located.height);
+      periodValues.push(period);
+      interiorValues.push(finiteOr(fallback.centres[rank], 1));
+      boundaryValues.push(finiteOr(fallback.sample.boundary, 0));
+      rankValues.push(rank);
+      dissolveValues.push(1);
+      transitionVertices.set(vertexKey, seamVertex);
+      periodTransitionVertices.add(seamVertex);
+      return seamVertex;
+    }
     const curveTransition = locateOrbitSurfaceCurveTransition(
       first,
       second,
@@ -1086,7 +1145,9 @@ export function buildOrbitSurface(
   ): { heights: number[]; centres: number[] } {
     const offset = Math.max(0, Math.floor(sample.sampleOffset ?? 0));
     const order = Array.from({ length: period }, (_, rank) => rank);
-    order.sort((left, right) => sample.samples[offset + left] - sample.samples[offset + right]);
+    if (!options.keepSampleOrder) {
+      order.sort((left, right) => sample.samples[offset + left] - sample.samples[offset + right]);
+    }
     return {
       heights: order.map((rank) => sample.samples[offset + rank]),
       centres: order.map((rank) => sample.sampleCentres?.[offset + rank] ?? sample.interior),

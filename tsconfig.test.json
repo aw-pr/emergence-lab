@@ -26,6 +26,7 @@
     "src/app/savedPresets.ts",
     "src/app/presets.ts",
     "src/app/metricsHistory.ts",
-    "src/app/trailFade.ts"
+    "src/app/trailFade.ts",
+    "src/app/hybridEdge.ts"
   ]
 }
