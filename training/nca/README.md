@@ -45,6 +45,10 @@ This pipeline did not make it, and the repository cannot reproduce it:
 - It came from a sized variant of `train.py` that patched the grid and
   target sizes and scaled the rollout length with the target. That trainer
   is not in the repository.
+- That variant kept the model, loss, pool, optimiser and damage step of
+  `train.py` and called its `damage` unchanged, so in every batch two
+  samples took a circular wound and one a half-plane cut. The orchestrator
+  read this in the variant's source on 2026-12-19.
 - Its provenance carries no code commit and no code hash, unlike the
   planarian export above.
 - Its `spec` block was copied from the planarian export, and only the grid,
