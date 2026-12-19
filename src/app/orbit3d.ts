@@ -296,6 +296,35 @@ void main() {
 }
 `;
 
+/**
+ * The light one point splat adds, summed over its sprite and measured in
+ * sprite areas, for one radial term of POINT_FRAGMENT_SHADER (a term is
+ * 1 - smoothstep(inner, outer, radius)). A sheet lit as the limit of a dense
+ * cloud needs each term's total, where a point needs its profile.
+ */
+function splatIntegral(inner: number, outer: number): number {
+  const steps = 4000;
+  let sum = 0;
+  for (let step = 0; step < steps; step += 1) {
+    const radius = (step + 0.5) / steps * 0.5;
+    const t = Math.min(1, Math.max(0, (radius - inner) / (outer - inner)));
+    sum += (1 - t * t * (3 - 2 * t)) * radius;
+  }
+  return 2 * Math.PI * sum * (0.5 / steps);
+}
+const SPLAT_HAZE = splatIntegral(0.08, 0.5);
+const SPLAT_CORE = splatIntegral(0.035, 0.25);
+const SPLAT_SPARKLE = splatIntegral(0, 0.09);
+// One point's total light per term of POINT_FRAGMENT_SHADER: its radial
+// weights (pointLight's colour, haze tint and sparkle, selfLight, sliceLight)
+// times the splat integrals above. The weights must follow that shader.
+const SPLAT_LIGHT_COLOUR = (SPLAT_HAZE * 0.026 + SPLAT_CORE * 0.046).toFixed(7);
+const SPLAT_LIGHT_HAZE = (SPLAT_HAZE * 0.008).toFixed(7);
+const SPLAT_LIGHT_SPARKLE = (SPLAT_SPARKLE * 0.024).toFixed(7);
+const SPLAT_LIGHT_SELF =
+  (SPLAT_HAZE * 0.09 + SPLAT_CORE * 0.13 + SPLAT_SPARKLE * 0.09).toFixed(7);
+const SPLAT_LIGHT_SLICE = (SPLAT_HAZE * 0.02 + SPLAT_CORE * 0.025).toFixed(7);
+
 const SURFACE_VERTEX_SHADER = `#version 300 es
 precision highp float;
 
@@ -325,6 +354,11 @@ out float v_fanGlow;
 out float v_markerGlow;
 out float v_edgeFade;
 out float v_dissolve;
+// Height, centre height, boundary distance and Im(c), then the period: what
+// the fragment stage needs to colour the sheet per fragment the way the point
+// shader colours a point.
+out vec4 v_sheet;
+out float v_period;
 ${INSIDE_OUT_GLSL}
 vec3 periodHue(int p) {
   int index = (p - 1) % 7;
@@ -347,6 +381,8 @@ void main() {
     v_markerGlow = 0.0;
     v_edgeFade = 0.0;
     v_dissolve = 0.0;
+    v_sheet = vec4(0.0);
+    v_period = 0.0;
     return;
   }
 
@@ -357,6 +393,8 @@ void main() {
     cIm
   );
   v_world = vec3((c.x + 0.5) * 0.78, a_position.z * 0.56, c.y * 0.85);
+  v_sheet = vec4(a_position.z, a_centre, a_boundary, c.y);
+  v_period = a_period;
   v_normal = normalize(vec3(
     a_normal.x * max(u_gridSize.x, 1.0) / (3.0 * 0.78),
     a_normal.z / 0.56,
@@ -419,7 +457,97 @@ in float v_fanGlow;
 in float v_markerGlow;
 in float v_edgeFade;
 in float v_dissolve;
+in vec4 v_sheet;
+in float v_period;
 out vec4 outColor;
+uniform highp int u_colourMode;
+uniform sampler2D u_palette;
+uniform float u_phase;
+uniform float u_paletteReverse;
+uniform float u_cycleBands;
+// Cloud points per unit of world c-plane area, times one pixel's solid angle,
+// times a splat's area in pixels: the splats a pixel would collect from a
+// face-on sheet at unit distance.
+uniform float u_cloudLightScale;
+uniform float u_openingDistance;
+uniform float u_edgeGlow;
+${INSIDE_OUT_GLSL}
+
+// 1 is the strict area law, under which a sheet dims with the square of the
+// approach and is nearly black at the zoom clamp; 0.5 dims with its square
+// root.
+const float SHEET_ZOOM_EXPONENT = 0.5;
+const float SHEET_LIGHT_CEILING = 1.2;
+const float SHEET_GRAZING_FLOOR = 0.08;
+
+// v_colour of POINT_VERTEX_SHADER for every colour mode, evaluated per
+// fragment wherever it varies within a sheet, so a band narrower than a mesh
+// cell keeps the cloud's colours.
+vec3 sheetColour() {
+  float height = v_sheet.x;
+  vec3 steady = vec3(0.44, 0.47, 0.53);
+  // A period's hue is one colour over the whole sheet, so the vertex stage's
+  // value is already the per-fragment one; a period read per fragment would
+  // invent the periods between two vertices where sheets of different period
+  // meet.
+  if (u_colourMode == 0) return v_colour;
+  if (u_colourMode == 1) {
+    vec3 hue = texture(
+      u_palette,
+      vec2(spreadPaletteCoordinate(height, v_sheet.y, u_cycleBands, u_phase), 0.5)
+    ).rgb;
+    return mix(steady, hue * 1.1, 0.85);
+  }
+  if (u_colourMode == 3) {
+    float complexity = v_period > 0.5 ? 0.0 : 1.0;
+    float band = -v_sheet.z * u_cycleBands - height * u_cycleBands / 3.0;
+    if (u_paletteReverse > 0.5) band = -band;
+    vec3 cycling = texture(u_palette, vec2(fract(band + u_phase), 0.5)).rgb * 1.1;
+    return mix(mix(steady, cycling, 0.85), cycling, complexity);
+  }
+  float offAxis = clamp(abs(v_sheet.w), 0.0, 1.0);
+  return mix(
+    vec3(0.08, 0.38, 0.92),
+    vec3(1.0, 0.35, 0.12),
+    clamp((height + 2.0) * 0.25, 0.0, 1.0)
+  ) * mix(1.35, 0.82, offAxis);
+}
+
+// The sheet as the limit of an ever denser cloud: the light of one point
+// splat, as POINT_FRAGMENT_SHADER adds it, times the points the cloud would
+// put under this pixel. Seen from either side alike.
+vec3 sheetLight(vec3 normal) {
+  vec3 toEye = u_cameraPosition - v_world;
+  float distanceToEye = length(toEye);
+  float facing = max(
+    abs(dot(normal, toEye / max(distanceToEye, 1e-4))),
+    SHEET_GRAZING_FLOOR
+  );
+  // c-plane area under one pixel: distance squared over the facing ratio,
+  // times the sheet's tilt against the c-plane.
+  float opening = max(u_openingDistance, 1e-3);
+  float distanceSquared = opening * opening
+    * pow(distanceToEye / opening, 2.0 * SHEET_ZOOM_EXPONENT);
+  float pointsPerPixel = u_cloudLightScale * distanceSquared * abs(normal.y) / facing;
+
+  vec3 colour = sheetColour();
+  vec3 ownTint = colour / max(max(colour.r, colour.g), max(colour.b, 0.05));
+  vec3 perPoint = colour * ${SPLAT_LIGHT_COLOUR}
+    + mix(vec3(0.72, 0.9, 1.0), ownTint * 0.86, u_cycleBeam) * ${SPLAT_LIGHT_HAZE}
+    + mix(vec3(1.0), ownTint, u_cycleBeam) * ${SPLAT_LIGHT_SPARKLE};
+  float edge = 1.0 - clamp(v_sheet.z, 0.0, 1.0);
+  float selfGlow = u_edgeGlow * edge * edge * edge;
+  // Self-glow also widens the splat, and a wider splat carries more light.
+  float sizeGain = mix(1.0, 1.25, min(selfGlow, 1.0));
+  perPoint = (perPoint + selfGlow * colour * ${SPLAT_LIGHT_SELF}) * sizeGain * sizeGain;
+  float sliceGlow = 1.0 - smoothstep(0.0, 0.025, abs(v_sheet.w));
+  perPoint += mix(colour, vec3(0.78, 0.94, 1.0), 0.45) * sliceGlow * ${SPLAT_LIGHT_SLICE};
+  vec3 light = perPoint * pointsPerPixel;
+  // The ceiling scales all three channels, so a grazing sheet keeps its hue.
+  float peak = max(light.r, max(light.g, light.b));
+  if (peak > SHEET_LIGHT_CEILING) light *= SHEET_LIGHT_CEILING / peak;
+  return light;
+}
 
 void main() {
   vec3 normal = normalize(v_normal);
@@ -433,13 +561,6 @@ void main() {
     outColor = vec4(normalColour * u_opacity, u_opacity);
     return;
   }
-  vec3 viewDirection = normalize(u_cameraPosition - v_world);
-  if (dot(normal, viewDirection) < 0.0) normal = -normal;
-  vec3 keyDirection = normalize(vec3(-0.42, 0.7, 0.55));
-  float key = max(0.0, dot(normal, keyDirection));
-  float fill = 0.5 + 0.5 * max(0.0, dot(normal, vec3(0.35, 0.2, -0.91)));
-  float fresnel = pow(1.0 - clamp(dot(normal, viewDirection), 0.0, 1.0), 2.6);
-  vec3 rim = mix(vec3(0.16, 0.82, 1.0), vec3(1.0), fresnel) * fresnel;
   float cyclePeak = max(max(v_cycleHue.r, v_cycleHue.g), max(v_cycleHue.b, 0.2));
   vec3 beamColour = mix(
     mix(v_colour, vec3(0.48, 0.94, 1.0), 0.7),
@@ -448,7 +569,6 @@ void main() {
   );
   vec3 beam = beamColour
     * (v_fanGlow * 0.34 + v_markerGlow * 0.75);
-  vec3 energy = v_colour * (0.2 + key * 0.48 + fill * 0.14) + rim * 0.52 + beam;
   float edgeFade = smoothstep(0.0, 1.0, v_edgeFade);
   float coverage = edgeFade * smoothstep(0.0, 1.0, v_dissolve);
   if (u_opaqueMode == 1) {
@@ -457,11 +577,21 @@ void main() {
       vec2(0.06711056, 0.00583715)
     )));
     if (threshold > coverage) discard;
+    vec3 viewDirection = normalize(u_cameraPosition - v_world);
+    if (dot(normal, viewDirection) < 0.0) normal = -normal;
+    vec3 keyDirection = normalize(vec3(-0.42, 0.7, 0.55));
+    float key = max(0.0, dot(normal, keyDirection));
+    float fill = 0.5 + 0.5 * max(0.0, dot(normal, vec3(0.35, 0.2, -0.91)));
+    float fresnel = pow(1.0 - clamp(dot(normal, viewDirection), 0.0, 1.0), 2.6);
+    vec3 rim = mix(vec3(0.16, 0.82, 1.0), vec3(1.0), fresnel) * fresnel;
+    vec3 energy = v_colour * (0.2 + key * 0.48 + fill * 0.14) + rim * 0.52 + beam;
     outColor = vec4(energy, 1.0);
     return;
   }
-  float alpha = u_opacity * coverage;
-  outColor = vec4(energy * alpha, alpha);
+  // Additive: the surface opacity setting is the glow's gain, one at its
+  // default of 0.4.
+  vec3 light = (sheetLight(normal) + beam) * (u_opacity / 0.4);
+  outColor = vec4(light * coverage, coverage);
 }
 `;
 
@@ -1115,6 +1245,9 @@ interface SurfaceResources {
   opacityUniform: WebGLUniformLocation;
   opaqueModeUniform: WebGLUniformLocation;
   diagnosticModeUniform: WebGLUniformLocation;
+  cloudLightScaleUniform: WebGLUniformLocation;
+  openingDistanceUniform: WebGLUniformLocation;
+  edgeGlowUniform: WebGLUniformLocation;
 }
 
 export interface Orbit3DMarkerReadout {
@@ -1294,6 +1427,8 @@ export class Orbit3DPointCloud {
   private sheetCoverageShare = 0;
   private samplerCoverageShare = 0;
   private surfaceGridWidth = 1;
+  /** Cells of the cloud lattice the sheets stand in for; sets their glow. */
+  private surfaceCloudCellCount = 0;
   private surfaceGridHeight = 1;
   private surfaceVisibleIterations = DEFAULT_SAMPLE_COUNT;
   private pointHybridCull = false;
@@ -2885,6 +3020,7 @@ export class Orbit3DPointCloud {
     this.surfaceVisibleIterations = plottedIterations;
     this.surfaceGridWidth = sampleWidth;
     this.surfaceGridHeight = sampleHeight;
+    this.surfaceCloudCellCount = cloudPlan.sampleWidth * cloudPlan.sampleHeight;
     this.building = true;
 
     const buildSlice = (budgetMs: number): void => {
@@ -4224,6 +4360,8 @@ export class Orbit3DPointCloud {
     // beam that hue; which scalar the ground bands follow is chosen below by
     // mode, so this flag never selects a mapping.
     const cycleBeam = colourMode === "cycle" || colourMode === "inside-out" ? 1 : 0;
+    const pointSize = Math.min(3, Math.max(1.8, width / 650));
+    const pointEdgeGlow = Math.max(0, Math.min(2, edgeGlow));
 
     if (ground) {
       if (this.accumulationDepth) gl.enable(gl.DEPTH_TEST);
@@ -4271,6 +4409,8 @@ export class Orbit3DPointCloud {
       surfaceOpacity,
       surfaceDiagnosticMode,
       cycleBands,
+      pointSize,
+      pointEdgeGlow,
     );
     gl.depthMask(true);
     gl.disable(gl.DEPTH_TEST);
@@ -4284,10 +4424,7 @@ export class Orbit3DPointCloud {
       false,
       viewProjection,
     );
-    gl.uniform1f(
-      this.pointSizeUniform,
-      Math.min(3, Math.max(1.8, width / 650)),
-    );
+    gl.uniform1f(this.pointSizeUniform, pointSize);
     gl.uniform1f(
       this.cameraZoomOffsetUniform,
       Math.max(0, defaultCameraState().distance - this.camera.distance),
@@ -4337,7 +4474,7 @@ export class Orbit3DPointCloud {
       this.hybridModeUniform,
       surfaceDrawn && this.pointHybridCull ? 1 : 0,
     );
-    gl.uniform1f(this.edgeGlowUniform, Math.max(0, Math.min(2, edgeGlow)));
+    gl.uniform1f(this.edgeGlowUniform, pointEdgeGlow);
     if (this.quantizedAttributes) {
       gl.uniform3f(this.posOffsetUniform, RE_MIN, IM_MIN, -SAMPLE_CLIP);
       gl.uniform3f(
@@ -4433,6 +4570,8 @@ export class Orbit3DPointCloud {
     opacityValue: number,
     diagnosticMode: Orbit3DSurfaceDiagnosticMode,
     cycleBands: number,
+    pointSize: number,
+    edgeGlow: number,
   ): boolean {
     const surface = this.surface;
     if (
@@ -4494,6 +4633,16 @@ export class Orbit3DPointCloud {
       surface.diagnosticModeUniform,
       diagnosticMode === "flat" ? 1 : diagnosticMode === "normals" ? 2 : 0,
     );
+    const pixelAngle =
+      2 * Math.tan(CAMERA_FIELD_OF_VIEW / 2) / Math.max(1, this.targetHeight);
+    const cloudDensity = this.surfaceCloudCellCount /
+      ((RE_MAX - RE_MIN) * (IM_MAX - IM_MIN) * WORLD_RE_SCALE * WORLD_IM_SCALE);
+    gl.uniform1f(
+      surface.cloudLightScaleUniform,
+      cloudDensity * pixelAngle * pixelAngle * pointSize * pointSize,
+    );
+    gl.uniform1f(surface.openingDistanceUniform, defaultCameraState().distance);
+    gl.uniform1f(surface.edgeGlowUniform, edgeGlow);
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, palette);
     gl.bindVertexArray(surface.vao);
@@ -4963,6 +5112,9 @@ function createSurfaceResources(
       opacityUniform: uniform("u_opacity"),
       opaqueModeUniform: uniform("u_opaqueMode"),
       diagnosticModeUniform: uniform("u_diagnosticMode"),
+      cloudLightScaleUniform: uniform("u_cloudLightScale"),
+      openingDistanceUniform: uniform("u_openingDistance"),
+      edgeGlowUniform: uniform("u_edgeGlow"),
     };
     gl.useProgram(program);
     gl.uniform1i(resources.paletteUniform, 3);
