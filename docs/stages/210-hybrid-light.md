@@ -126,3 +126,24 @@ Headless Chromium needs `--use-angle=metal --enable-gpu` (the config adds them, 
 - **Seat probe:** not run in the Sol seat; Requires GUI is set and the suite uses the same Chromium Metal launch as cards 206 and 207. `autometta card-test` cannot replay npm checks here (its clone has no dependencies); the checks were replayed by hand in the lane worktree with linked `node_modules`.
 - **Seat and device:** the Sol seat runs on the same Mac and GPU as these readiness runs (card 207 is the precedent for this pairing), which is what the frozen pixel hashes and timing literals assume. The tablet viewport is desktop Chromium emulation; it bounds cost at that viewport and says nothing about a real iPad.
 - **Cold read:** GPT-6.1 Sol, other family, read-only, 2026-12-19 (`state/carding-20261218-hybrid-levers/coldread-210-211.md` in the primary checkout). Folded in: the cycling regression gets its own output folder so the look pack survives; an adverse look parks the sequence; the every-colour-mode promise is a source reading in criterion 3; the seat and tablet-emulation statements above. No finding left unassigned.
+
+
+## PROPOSED-AMENDMENT
+
+Proposed 2026-12-19 by the orchestrator after attempt 1. Not applied; it waits for the operator's yes or no.
+
+Criterion: 1, case (f), the desktop build line only.
+
+As written: "desktop build to complete at most max(1.5 x 14.9 s, 14.9 s + 5 s)", which is 22.35 s, frozen as `BASE_BUILD_MS = 14_900`.
+
+Why no seat can meet it: 14.9 s was read from the carding chat, whose browser runs at scheduling priority 46 to 54. A worker or verifier started by the tick runs its browser at priority 20, and there the unchanged base takes 31.4 to 38.2 s to build on this Mac with the host quiet (three independent readings: worker 32.2 s, verifier 31.4 s, orchestrator 32.2 s). Minutes apart on the same host the same base read 14.8 s at chat priority. The candidate is no slower than the base: 14.6 s against 14.8 s at chat priority, 34.8 s against 32.2 s at seat priority.
+
+Proposed wording: "desktop build to complete at most max(1.5 x 32.2 s, 32.2 s + 5 s), the base read at seat priority", which is 48.3 s, frozen as `BASE_BUILD_MS = 32_200`. The 1.5 times rule, both frame-time lines and every other case stay as approved. The test is re-frozen with a new digest.
+
+What the change does to the suite, run in full at seat priority: the candidate `3fa4e3911` gives 6 passed, 0 skipped (build 36.1 s); the base still fails the three light cases and passes the other three (build 38.2 s).
+
+Not proposed for 211 or 212: with the edge lever the build is shorter, and their references read 14.2 to 15.7 s at seat priority against the same 22.35 s ceiling.
+
+If yes: the orchestrator re-freezes the test, and the stage runs again from the preserved commit as attempt 2 of 3, so that a worker and a verifier each record 6 of 6. If no: the alternative is to run the seats at normal priority, which is a change to the fleet's launch job and not to this card.
+
+Evidence: `state/uat/210-hybrid-light/orchestrator/seat-priority-ab.md` in the primary checkout (git-ignored), with raw logs beside it.
