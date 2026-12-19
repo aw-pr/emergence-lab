@@ -14,14 +14,14 @@
 - **Dispatch:** serial
 - **Requires GUI:** true
 - **Verifier panel:** false
-- **Recovery attempts:** 10
+- **Recovery attempts:** 3
 - **Recovery attempt:** 1
 - **Fix rounds:** 2
 - **Amendment authority:** park
 - **Capabilities:** browser-evidence
 - **Pairing rationale:** Opus works this because the cull is a bounded port (about 85 spike lines in the hybrid build loop of `orbit3d.ts`) with a clear reference; it does not need the frontier tier. Sol 6.1, the other family, judges from the browser, the diff and the look pack. Serial after 211 on the same file.
 - **Open decisions:** none
-- **Decided (operator):** of the combined spike arm, which includes this cull: "oh the combined looks good ill take yor recomendation looks promising". Standing constraint for this sim: the slow-converging fringe stays visible as dots.
+- **Decided (operator):** of the combined spike arm, which includes this cull: "oh the combined looks good ill take yor recomendation looks promising". Standing constraint for this sim: the slow-converging fringe stays visible as dots. On the looks and the attempts, later the same day: "hmm i domt want to do too much reviewing im not about can you just run with it and use your judgement"; at the start prompt he accepted three attempts per card and a stop at 18:00 GMT on 2026-12-19. So for this run the orchestrator makes the look after each card and the operator looks once at hand-back.
 
 ## Surfacing concern
 
@@ -76,9 +76,9 @@ The verifier will check each of these. Failure of any one is a failure of the st
 2. **Regression.** Verifier runs `npm run verify` (exit 0) and the commands in Regression below with their stated expectations.
 3. **Scope.** Verifier reads `git diff --name-only <dispatch base> HEAD` and `git status --porcelain --untracked-files=all`: only the paths in Intended path claims change, apart from the dispatch's own `state/` evidence. One sentence with line numbers: where the cull reads the drawn sheet's coverage and the point's own period, and that nothing in it reads the camera. No URL flag the cull depends on, no kernel parameter. Other observations go in `additional_findings`.
 4. **Look pack.** The frozen run leaves `test-results/hybrid-cull-212/hybrid-212-frames/{cloud,hybrid}/<pose>.png` (each hybrid-lever suite has its own output directory). The verifier compares `hybrid/opening.png` (left-end rectangle) and `hybrid/cusp6x.png`, `hybrid/cusp11x.png` with the reference images in Visual goal and answers, one sentence each: do the fringe tendrils at the left end read as points as in cloud; are 211's smooth outlines and 210's glow still there. A missing fringe, a returned sawtooth or grey film in the look pack FAILS the stage even when every number passes. This list is the whole of the visual judgement; anything else goes in `additional_findings`.
-5. **Operator look (after landing).** Served from a look worktree with `public/baked` linked, the operator looks at hybrid on a live page with the camera moving, at the opening and the cusp end 6x and 11x, on desktop and on the iPad; the verdict is recorded in `HANDOFF.md`.
+5. **Look after landing (delegated to the orchestrator for this run).** Served from a look worktree with `public/baked` linked, the orchestrator looks at hybrid on a live page with the camera moving, at the opening and the cusp end 6x and 11x on desktop, against the reference images, and records the verdict in the run log. An adverse look is parked for the operator, who decides whether to repair or revert. The operator's own look, on desktop and on the iPad, is at hand-back.
 
-Named non-goals, each put to the operator at the look:
+Named non-goals, each put to the operator at hand-back:
 - Kept fringe points show as rows of the cloud lattice along some rims at 11x (`cusp11x-combined.jpg`). Question: acceptable, or a follow-up card?
 - Hybrid now draws far more points than today (the 212 reference reports 11,395,652 of 17,447,088 on desktop and 1,578,613 of 2,537,680 on the tablet tier, against about 4.0M and 0.4M hybrid cloud points today): the point saving that motivated hybrid ("could free up points for more detail") is mostly spent on the fringe. Question: is spending the freed points on more detail a next card?
 - The desktop frame time rises (spike quiet run: hybrid today 7.3 to 8.4 ms, combined 8.9 to 13.6 ms; the frozen run measured 13.6 ms at the opening; this card's ceiling is 20 ms). Question: is that acceptable on the Mac?
@@ -90,7 +90,7 @@ From the repo root after `npm run verify`, the verifier runs:
 1. `HYBRID_212=1 npx playwright test -c e2e/hybrid-cull-212.config.ts` (criterion 1).
 2. `HYBRID_211=1 npx playwright test -c e2e/hybrid-edge-211.config.ts`: expected 6 passed.
 3. `HYBRID_210=1 npx playwright test -c e2e/hybrid-light-210.config.ts`: expected 6 passed.
-4. `INSIDE_OUT_CYCLING=1 npx playwright test e2e/inside-out-cycling.contract.spec.ts`: expected 4 passed.
+4. `INSIDE_OUT_CYCLING=1 npx playwright test e2e/inside-out-cycling.contract.spec.ts --output=test-results/inside-out-cycling-98`: expected 4 passed. The `--output` folder is required: this suite uses the default Playwright config, which clears its output folder at start, and without it the run would delete the look packs.
 5. `node --test src/sims/logistic-mandelbrot/kernel.test.cjs`: expected exit 0.
 
 ## Contract test
