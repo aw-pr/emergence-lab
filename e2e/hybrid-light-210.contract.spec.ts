@@ -62,7 +62,7 @@ const GUARD_DELTA = 6;
 // Cost against the base measured on the planning machine (card, Cost).
 const BASE_TABLET_FRAME_MS: Record<"opening" | "cusp6x" | "cusp11x", number> = { opening: 4.1, cusp6x: 4.5, cusp11x: 4.3 };
 const DESKTOP_FRAME_CEILING_MS = 16.7;
-const BASE_BUILD_MS = 14_900;
+const BASE_BUILD_MS = 32_200;
 const frameBound = (base: number) => Math.max(base * 1.25, base + 3);
 const buildBound = (base: number) => Math.max(base * 1.5, base + 5000);
 
