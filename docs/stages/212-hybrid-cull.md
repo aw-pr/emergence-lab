@@ -38,7 +38,7 @@ The operator's words on the combined arm: "oh the combined looks good ill take y
 ## Inputs (read these in your own context)
 
 - `docs/plans/2026-12-18-hybrid-levers.md` and the images it lists.
-- `git show 6b167d5a4` (the coverage cull); `git show 35dbe6c88` for the spike's point census (`pointsDrawn`), useful as a check.
+- The coverage cull as it stands at the spike tip: `git show spike/hybrid-edge-levers:src/app/orbit3d.ts`, the relabel loop in `finaliseHybrid` (the `cullable` own-period test and the coverage weight). `6b167d5a4` is its first version and lacks the own-period test, so port from the tip, not from that commit alone. `git show 35dbe6c88` adds the spike's point census (`pointsDrawn`), useful as a check.
 - `src/app/orbit3d.ts` (hybrid cloud build: `replaceableSlots`, the sheet coverage it reads, `resolvedCloud.weights`).
 - `e2e/hybrid-cull-212.contract.spec.ts` and `e2e/hybrid-cull-212.config.ts`.
 
@@ -52,7 +52,7 @@ Do not read anything else unless you need to; keep your context lean.
 ## Deliverables
 
 1. Port the coverage cull so it is what hybrid mode does, on top of 210 and 211: a point is culled only in proportion to the coverage of the sheet drawn over its parameter, and only if its own orbit reached that sheet's period; decided once at build time, in c only, never per frame or per camera pose. No URL flag, no user-facing parameter, no `SimKernel` or kernel schema change.
-2. In hybrid mode the canvas carries `data-orbit3d-hybrid-drawn-points`: the number of hybrid point-pass points drawn with non-zero weight after the cull, set when the build completes (the spike's census `pointsDrawn` in `35dbe6c88`). It is a diagnostic attribute beside the existing `data-orbit3d-hybrid-cloud-points`, whose meaning does not change.
+2. In hybrid mode the canvas carries `data-orbit3d-hybrid-drawn-points`: the number of hybrid point-pass points drawn with non-zero weight after the cull, set when the build completes. It counts the points finally drawn, after any reuse of freed slots; the spike's census `pointsDrawn` in `35dbe6c88` is taken before slot replacement, so it is a lower bound and a cross-check, not the definition. It is a diagnostic attribute beside the existing `data-orbit3d-hybrid-cloud-points`, whose meaning does not change.
 
 ## Constraints
 
@@ -81,14 +81,14 @@ The verifier will check each of these. Failure of any one is a failure of the st
 Named non-goals, each put to the operator at hand-back:
 - Kept fringe points show as rows of the cloud lattice along some rims at 11x (`cusp11x-combined.jpg`). Question: acceptable, or a follow-up card?
 - Hybrid now draws far more points than today (the 212 reference reports 11,395,652 of 17,447,088 on desktop and 1,578,613 of 2,537,680 on the tablet tier, against about 4.0M and 0.4M hybrid cloud points today): the point saving that motivated hybrid ("could free up points for more detail") is mostly spent on the fringe. Question: is spending the freed points on more detail a next card?
-- The desktop frame time rises (spike quiet run: hybrid today 7.3 to 8.4 ms, combined 8.9 to 13.6 ms; the frozen run measured 13.6 ms at the opening; this card's ceiling is 20 ms). Question: is that acceptable on the Mac?
+- The desktop frame time rises (spike quiet run: hybrid today 7.3 to 8.4 ms, combined 8.9 to 13.6 ms; the frozen run measured 13.6 ms at the opening; this card's own frozen ceiling is 20 ms, but the 210 and 211 suites in Regression bind desktop medians at 16.7 ms, so 16.7 ms is the ceiling that decides; the all-levers reference meets it at 13.6 to 13.9 ms). Question: is that acceptable on the Mac?
 
 ## Regression
 
 From the repo root after `npm run verify`, the verifier runs:
 
 1. `HYBRID_212=1 npx playwright test -c e2e/hybrid-cull-212.config.ts` (criterion 1).
-2. `HYBRID_211=1 npx playwright test -c e2e/hybrid-edge-211.config.ts`: expected 6 passed.
+2. `HYBRID_211=1 npx playwright test -c e2e/hybrid-edge-211.config.ts`: expected 6 passed. Its desktop ceiling of 16.7 ms, and 210's, are stricter than this card's 20 ms and bind the candidate.
 3. `HYBRID_210=1 npx playwright test -c e2e/hybrid-light-210.config.ts`: expected 6 passed.
 4. `INSIDE_OUT_CYCLING=1 npx playwright test e2e/inside-out-cycling.contract.spec.ts --output=test-results/inside-out-cycling-98`: expected 4 passed. The `--output` folder is required: this suite uses the default Playwright config, which clears its output folder at start, and without it the run would delete the look packs.
 5. `node --test src/sims/logistic-mandelbrot/kernel.test.cjs`: expected exit 0.
@@ -127,4 +127,6 @@ Headless Chromium needs `--use-angle=metal --enable-gpu` (the config adds them).
 - **Not frozen:** the lattice rows at 11x (non-goal above); spending the freed points.
 - **Without `public/baked`:** see 210's Readiness review.
 - **`autometta card-test`:** cannot replay npm checks here (its clone has no dependencies); replayed by hand.
-- **Cold read:** not done by the author (left to the orchestrator, other family).
+- **Seat and device:** the Sol seat runs on the same Mac and GPU as these readiness runs. The tablet viewport is desktop Chromium emulation; it says nothing about a real iPad.
+- **Owed by the orchestrator before this card is queued, recorded in the run log and appended here:** the timing figures re-measured on a quiet machine, and this suite replayed red on the landed 211.
+- **Cold read:** GPT-6.1 Sol, other family, read-only, 2026-12-19 (`state/carding-20261218-hybrid-levers/coldread-212.md` in the primary checkout). Folded in: which desktop ceiling decides (16.7 ms, through the 210 and 211 suites); the cull is ported from the spike tip, which has the own-period test the first cull commit lacks; the drawn-points attribute counts final points after slot replacement; the delegated look is recorded in the plan. Kept as written and binding: constant counts in motion do not prove coverage follows the drawn sheet, so the source reading and the look pack decide that. No finding left unassigned.

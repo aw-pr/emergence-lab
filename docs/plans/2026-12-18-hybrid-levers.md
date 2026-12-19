@@ -92,6 +92,8 @@ three levers (the arm the operator approved). Crops are original pixels;
 
 ## Operator look (every card)
 
+For the run of 2026-12-19 the operator delegated the look between cards to the orchestrator ("can you just run with it and use your judgement") and looks once himself at hand-back; each card records this. What follows is the standing arrangement.
+
 After each card lands, before the next is queued, the operator looks at a live
 page with the camera moving, in a look worktree with `public/baked` linked (the
 machine-local bakes stay selectable as on the operator's own checkout; the
