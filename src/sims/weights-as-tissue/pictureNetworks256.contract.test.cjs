@@ -56,6 +56,9 @@ const PHASE_MULTIPLIER = 37;
 // trainer visiting the phases in plain order read 0.0057, and visiting only
 // the four phases the 64 by 64 picture is drawn from read 0.0044.
 const SAME_TRAINING = 2e-5;
+// The same comparison after 130 steps, past two laps of the 64 phases.
+const SAME_AFTER_LAPS = 1e-4;
+const LAPS = 130;
 const OTHER_TRAINING = 1e-3;
 // Mean squared error over all 65,536 pixels of the 256 drawing, by this file's
 // own forward pass. Five seeds a picture on the orchestrator's harness read at
@@ -322,19 +325,26 @@ function mergingLosses(kernel) {
 }
 // The picture panel read back top row first: the picture's top row sits in
 // the panel's highest grid rows.
-function tissuePicture(kernel, gridWidth) {
-  const { picture } = kernel.layout;
+function panelPicture(kernel, panel, gridWidth) {
   const state = kernel.readState();
-  const half = Math.floor(picture.scale / 2);
+  const half = Math.floor(panel.scale / 2);
   const out = new Float32Array(CELL_VALUES);
   for (let j = 0; j < CELLS; j += 1) {
-    const row = picture.y + (CELLS - 1 - j) * picture.scale + half;
+    const row = panel.y + (CELLS - 1 - j) * panel.scale + half;
     for (let i = 0; i < CELLS; i += 1) {
-      const from = (row * gridWidth + picture.x + i * picture.scale + half) * 3;
+      const from = (row * gridWidth + panel.x + i * panel.scale + half) * 3;
       out.set(state.subarray(from, from + 3), (j * CELLS + i) * 3);
     }
   }
   return out;
+}
+const tissuePicture = (kernel, gridWidth) => panelPicture(kernel, kernel.layout.picture, gridWidth);
+// Each merging panel on the grid shows its picture exactly, top row highest.
+function panelsShowPictures(kernel, gridWidth, label) {
+  for (const name of ["a", "blend", "b"]) {
+    assert.ok(kernel.layout[name], `${label}: panel ${name} is laid out`);
+    assert.equal(diff(panelPicture(kernel, kernel.layout[name], gridWidth), kernel.pictures[name]), -1, `${label}: panel ${name} on the grid shows picture ${name}`);
+  }
 }
 function mergingPictures(kernel) {
   return { a: Float32Array.from(kernel.pictures.a), b: Float32Array.from(kernel.pictures.b), blend: Float32Array.from(kernel.pictures.blend) };
@@ -442,6 +452,11 @@ test("213 k4: a training step fits 1,024 pixels of the 256 drawing, phase (37 n)
   const coarse = meanAbsoluteDifference(one.params, reference(1, butterfly, 16, (step) => [18, 22, 50, 54][step % 4]));
   assert.ok(coarse >= OTHER_TRAINING, `the four picture quarters alone are another training: ${coarse}`);
 
+  calls(one, LAPS - 16);
+  assert.equal(one.trainingSteps, LAPS);
+  const lapped = meanAbsoluteDifference(one.params, reference(1, butterfly, LAPS));
+  assert.ok(lapped <= SAME_AFTER_LAPS, `Weights as Tissue, butterfly, ${LAPS} calls: ${lapped} from this file's trainer, at most ${SAME_AFTER_LAPS}`);
+
   const four = tissue({ seed: 2, target: "planarian", stepsPerFrame: 4 });
   calls(four, 4);
   assert.equal(four.trainingSteps, 16);
@@ -451,6 +466,12 @@ test("213 k4: a training step fits 1,024 pixels of the 256 drawing, phase (37 n)
   calls(strangers, 8);
   same(strangers.networks.a, reference(3, butterfly, 8), "strangers, A on the butterfly");
   same(strangers.networks.b, reference((3 ^ STRANGER_SEED_MASK) >>> 0, planarian, 8), "strangers, B on the planarian");
+  calls(strangers, LAPS - 8);
+  assert.equal(strangers.trainingSteps, LAPS);
+  const lappedA = meanAbsoluteDifference(strangers.networks.a, reference(3, butterfly, LAPS));
+  assert.ok(lappedA <= SAME_AFTER_LAPS, `strangers, A on the butterfly, ${LAPS} calls: ${lappedA} from this file's trainer, at most ${SAME_AFTER_LAPS}`);
+  const lappedB = meanAbsoluteDifference(strangers.networks.b, reference((3 ^ STRANGER_SEED_MASK) >>> 0, planarian, LAPS));
+  assert.ok(lappedB <= SAME_AFTER_LAPS, `strangers, B on the planarian, ${LAPS} calls: ${lappedB} from this file's trainer, at most ${SAME_AFTER_LAPS}`);
   const siblings = merging({ seed: 3, mode: "siblings", autoSweep: false, stepsPerFrame: 2 });
   calls(siblings, 4);
   same(siblings.networks.a, reference(3, mixture, 8), "siblings before the fork, on the mixture");
@@ -544,12 +565,15 @@ test("213 k7: damage, the opening lesion and a reset redraw the whole picture; t
   assert.equal(diff(kernel.params, initial(5)), -1, "a reset starts a new network");
   assert.ok(staleness(fresh, kernel.params) <= DRAWN_FROM_NOW, "a reset redraws every cell");
   assert.ok(Math.abs(tissueLoss(kernel) - mse(fresh, target)) <= 1e-6, "loss after the reset");
+  calls(kernel, 1);
+  onlyQuarter(changedByQuarter(fresh, tissuePicture(kernel, 320)), 0, "the first call after a reset");
 });
 
 test("213 k8: merging redraws one quarter of each 64 by 64 picture a call while it trains", { skip }, () => {
   const kernel = merging({ seed: 5, mode: "strangers", autoSweep: false, blend: 0.5, stepsPerFrame: 1 });
   let before = mergingPictures(kernel);
   for (const name of ["a", "b", "blend"]) assert.ok(staleness(before[name], kernel.networks[name]) <= DRAWN_FROM_NOW, `the reset draws picture ${name} in full`);
+  panelsShowPictures(kernel, 320, "at the reset");
   for (let n = 0; n < 9; n += 1) {
     kernel.step(1 / 60);
     assert.equal(kernel.trainingSteps, n + 1);
@@ -558,8 +582,16 @@ test("213 k8: merging redraws one quarter of each 64 by 64 picture a call while 
       onlyQuarter(changedByQuarter(before[name], after[name]), n % 4, `call ${n}, picture ${name}`);
       assert.ok(staleness(after[name], kernel.networks[name], [n % 4]) <= DRAWN_FROM_NOW, `call ${n}, picture ${name}: the quarter shows the network as it now stands`);
     }
+    panelsShowPictures(kernel, 320, `call ${n}`);
     before = after;
   }
+  const fast = merging({ seed: 5, mode: "strangers", autoSweep: false, blend: 0.5, stepsPerFrame: 4 });
+  calls(fast, 1);
+  const first = mergingPictures(fast);
+  calls(fast, 1);
+  assert.equal(fast.trainingSteps, 8);
+  const second = mergingPictures(fast);
+  for (const name of ["a", "b", "blend"]) onlyQuarter(changedByQuarter(first[name], second[name]), 1, `four steps a call, second call, picture ${name}`);
   const siblings = merging({ seed: 5, mode: "siblings", autoSweep: false, blend: 0.5, stepsPerFrame: 1 });
   calls(siblings, 9);
   assert.equal(diff(siblings.networks.a, siblings.networks.b), -1, "one parent before the fork");
@@ -585,6 +617,7 @@ test("213 k9: the parents learn the 256 butterfly and planarian, finish at 900 s
       assert.ok(errorA <= PARENT_LEARNT.a, `${label}: A drew the butterfly, error ${errorA} over all 65,536 pixels`);
       assert.ok(errorB <= PARENT_LEARNT.b, `${label}: B drew the planarian, error ${errorB} over all 65,536 pixels`);
       for (const name of ["a", "b", "blend"]) assert.ok(staleness(kernel.pictures[name], kernel.networks[name]) <= DRAWN_FROM_NOW, `${label}: picture ${name} is drawn in full at the finish`);
+      panelsShowPictures(kernel, 320, `${label}, at the finish`);
       const heldNetworks = Float32Array.from([...kernel.networks.a, ...kernel.networks.b]);
       const held = mergingPictures(kernel);
       calls(kernel, 3);
