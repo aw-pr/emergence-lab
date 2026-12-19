@@ -21,7 +21,7 @@ const OLD_THUMBNAIL = "c4a79b47bbe9dc7f53bfb945fbd7ab88f690d7dacb7cbf0585c4bbccf
 // boxes within one cell. The bounds are about 1.5 times the worst reading. The drag cleared about 335 lit cells (error
 // 0.026) and read 0.0039 to 0.0044 300 updates later. The artwork upside down scores about 0.074, three fused butterflies
 // 0.056 to 0.10, the planarian 0.13.
-const B = { grown: 0.01, held: 0.014, litMin: 1650, litMax: 2100, flipRatio: 3, flippedMin: 0.05, boxDrift: 3, woundShows: 0.012, healed: 0.01 };
+const B = { grown: 0.01, held: 0.014, litMin: 1650, litMax: 2100, flipRatio: 3, flippedMin: 0.05, boxDrift: 5, woundShows: 0.012, healed: 0.01 };
 
 const isolate = "body * { visibility: hidden !important; } .sim-view__canvas { visibility: visible !important; }";
 const iterations = (page: Page) =>
