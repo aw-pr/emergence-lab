@@ -119,6 +119,8 @@ Write `state/envelopes/211-hybrid-edge.json` last with stage_id, status, worker_
 
 Headless Chromium needs `--use-angle=metal --enable-gpu` (the config adds them). The suite starts its own dev server on 127.0.0.1:5311 and takes about 8 minutes. Run it in the foreground. Stop only servers your seat started.
 
+Timing lines (added by the orchestrator on 2026-12-19, after card 210): a seat's browser runs at a lower scheduling priority than an interactive chat's, so the frame-time and build-time readings of case (f) move with whatever else the host is doing (on card 210 the same tree read a build of 37.5 s and of 51.0 s twenty minutes apart). Record `uptime` before the frozen suite. If the suite fails only on a timing line of case (f), record the readings and `uptime`, wait five minutes and run it once more, and no more than once; put every run in the envelope, not only the last. Do not change code to chase a timing reading that a second run does not repeat. A failure in any other case is a real failure.
+
 ## Readiness review
 
 - **Base red (dbaa46baa, 2026-12-18, lane worktree, Chromium Metal headless, dev server reused on 127.0.0.1:5331 via `HYBRID_LEVERS_PORT`):** `HYBRID_211=1 npx playwright test -c e2e/hybrid-edge-211.config.ts` exit 1, 2 failed, 4 passed, 0 skipped, 7.0 min. First failing assertions "cusp6x zigzag-seams roughness" (1.342 > 1.24) and "cusp6x changed block share" (0 < 0.25). Base cost: tablet 4.4, 5.4, 4.8 ms; desktop 9.0, 8.5, 8.1 ms; build 15.4 s.
