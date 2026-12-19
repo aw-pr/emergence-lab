@@ -1,0 +1,130 @@
+# Stage card 212-hybrid-cull: The teardrop fringe returns in hybrid mode
+
+## Metadata
+
+- **Authored:** 2026-12-18
+- **Orchestrator:** Claude Opus 5.5 <claude-opus-5-5@local>
+- **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
+- **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
+- **Worker effort:** high
+- **Verifier effort:** high
+- **Base branch:** dev
+- **Run branch:** autometta/212-hybrid-cull
+- **Depends on:** 211-hybrid-edge
+- **Dispatch:** serial
+- **Requires GUI:** true
+- **Verifier panel:** false
+- **Recovery attempts:** 10
+- **Recovery attempt:** 1
+- **Fix rounds:** 2
+- **Amendment authority:** park
+- **Capabilities:** browser-evidence
+- **Pairing rationale:** Opus works this because the cull is a bounded port (about 85 spike lines in the hybrid build loop of `orbit3d.ts`) with a clear reference; it does not need the frontier tier. Sol 6.1, the other family, judges from the browser, the diff and the look pack. Serial after 211 on the same file.
+- **Open decisions:** none
+- **Decided (operator):** of the combined spike arm, which includes this cull: "oh the combined looks good ill take yor recomendation looks promising". Standing constraint for this sim: the slow-converging fringe stays visible as dots.
+
+## Surfacing concern
+
+Hybrid removes every point the 768 grid calls periodic: of 17.4M points it removes 13.8M, and only about 5.3M of those sat under a drawn sheet (1.6M under a fully drawn sheet, 3.7M under a faded one); 5.7M were in periodic cells with no sheet triangle and 2.8M were removed on their own label alone. So most of the teardrop fringe at the opening is gone (`docs/plans/assets/2026-12-18-hybrid-levers/opening-left-end-hybrid-today.jpg` against `opening-left-end-cloud.jpg`). The spike's coverage cull (`spike/hybrid-edge-levers`, commit `6b167d5a4`, `?hybridCull=coverage`) removes a point only in proportion to the sheet drawn over it, and only if the point's own orbit reached that sheet's period, decided at build time in c only. The fringe returns (`opening-left-end-combined.jpg`); the combined arm draws about 12.4M points.
+
+## Objective
+
+In hybrid mode, with no flag, the teardrop fringe at the opening sparkles like the cloud's, with 210's light and 211's edge intact, cloud unchanged, and the frame time within the tablet bound.
+
+## Visual goal
+
+The operator's words on the combined arm: "oh the combined looks good ill take yor recomendation looks promising"; his standing constraint that the slow-converging fringe stays visible as dots. Target: `opening-left-end-combined.jpg` and `opening-half-combined.jpg` against `opening-left-end-light-edge.jpg` (211's state) and the cloud images; at the cusp end `cusp6x-seams-combined.jpg` and `cusp11x-combined.jpg`. The fringe tendrils around the period-2 teardrop and the left end read as points, as in cloud.
+
+## Inputs (read these in your own context)
+
+- `docs/plans/2026-12-18-hybrid-levers.md` and the images it lists.
+- `git show 6b167d5a4` (the coverage cull); `git show 35dbe6c88` for the spike's point census (`pointsDrawn`), useful as a check.
+- `src/app/orbit3d.ts` (hybrid cloud build: `replaceableSlots`, the sheet coverage it reads, `resolvedCloud.weights`).
+- `e2e/hybrid-cull-212.contract.spec.ts` and `e2e/hybrid-cull-212.config.ts`.
+
+Do not read anything else unless you need to; keep your context lean.
+
+## Intended path claims
+
+1. `src/app/orbit3d.ts` for the cull and its census.
+2. `src/app/webglRenderer.ts` for the one new data attribute.
+
+## Deliverables
+
+1. Port the coverage cull so it is what hybrid mode does, on top of 210 and 211: a point is culled only in proportion to the coverage of the sheet drawn over its parameter, and only if its own orbit reached that sheet's period; decided once at build time, in c only, never per frame or per camera pose. No URL flag, no user-facing parameter, no `SimKernel` or kernel schema change.
+2. In hybrid mode the canvas carries `data-orbit3d-hybrid-drawn-points`: the number of hybrid point-pass points drawn with non-zero weight after the cull, set when the build completes (the spike's census `pointsDrawn` in `35dbe6c88`). It is a diagnostic attribute beside the existing `data-orbit3d-hybrid-cloud-points`, whose meaning does not change.
+
+## Constraints
+
+- No point is lost while the camera moves: the cull depends on c only, never on the camera; the backing store stays at the device pixel ratio.
+- Keep 210's light and 211's edge: their frozen suites stay green (Regression).
+- No change to the cloud path or the point budgets.
+- iPad cost matters: the tablet frame-time bound below is binding.
+- Do not edit any frozen test; a re-pin needs the operator's yes.
+- No release, no push, no publish.
+
+## Checks
+
+- red: HYBRID_212=1 npx playwright test -c e2e/hybrid-cull-212.config.ts
+- green: npm run verify
+
+## Acceptance criteria
+
+The verifier will check each of these. Failure of any one is a failure of the stage.
+
+1. **Frozen suite.** Worker and verifier each run `HYBRID_212=1 npx playwright test -c e2e/hybrid-cull-212.config.ts` on the candidate: 6 passed, 0 skipped. Cases: (a) cloud frames byte-identical to the base at the five poses; (b) at the opening, in the left-end rectangle (960, 760, 400, 300) and the left-column rectangle (900, 700, 300, 500), the share of sparkle pixels (brighter than their 7 by 7 neighbourhood mean by more than 25 luma levels, what a lone point draws) is 0.85 to 1.3 of cloud's; (c) at least 75% of the left-end rectangle is within 16 levels of the cloud frame in every channel; (d) no-op guard: at least 30% of the left end's 16 px blocks differ by more than 6 levels from the hybrid frame of the 211 reference (light plus edge), this card's starting point; (e) `data-orbit3d-hybrid-drawn-points` is present, at least 0.5 of `data-orbit3d-points` and at most all of them (hybrid today draws about 0.23), and while the camera spins and zooms it and the other build-time counts never change and the backing store stays at the device pixel ratio, desktop and tablet; (f) tablet frame time at most max(1.25 x base, base + 3 ms) against 4.1, 4.5 and 4.3 ms, desktop medians at most 20 ms (the light and edge already bring the opening to about 14 ms on the planning Mac, so 16.7 would fail a correct build on a busy machine), desktop build at most max(1.5 x 14.9 s, 14.9 s + 5 s). Baseline: on dbaa46baa, (b) sparkle ratio 0.56 (left end) and 0.54 (left column), (c) 39% near cloud and (e) no `data-orbit3d-hybrid-drawn-points` fail; (d) passes on the base because it is measured against the 211 reference, which the base differs from in 55% of blocks. On the 211 reference (the predecessor) (b) 0.67 and 0.70, (c) 60%, (d) 0% and (e) fail (the attribute reads 0 with the cull off). On the 212 reference 6 passed: 1.03 and 1.03, 86%, 60%, drawn 0.65 of built on desktop and 0.62 on the tablet tier. Timing figures in (f) were measured under a load average of 80 to 280 and are to be re-measured quiet by the orchestrator.
+2. **Regression.** Verifier runs `npm run verify` (exit 0) and the commands in Regression below with their stated expectations.
+3. **Scope.** Verifier reads `git diff --name-only <dispatch base> HEAD` and `git status --porcelain --untracked-files=all`: only the paths in Intended path claims change, apart from the dispatch's own `state/` evidence. One sentence with line numbers: where the cull reads the drawn sheet's coverage and the point's own period, and that nothing in it reads the camera. No URL flag the cull depends on, no kernel parameter. Other observations go in `additional_findings`.
+4. **Look pack.** The frozen run leaves `test-results/hybrid-cull-212/hybrid-212-frames/{cloud,hybrid}/<pose>.png` (each hybrid-lever suite has its own output directory). The verifier compares `hybrid/opening.png` (left-end rectangle) and `hybrid/cusp6x.png`, `hybrid/cusp11x.png` with the reference images in Visual goal and answers, one sentence each: do the fringe tendrils at the left end read as points as in cloud; are 211's smooth outlines and 210's glow still there. A missing fringe, a returned sawtooth or grey film in the look pack FAILS the stage even when every number passes. This list is the whole of the visual judgement; anything else goes in `additional_findings`.
+5. **Operator look (after landing).** Served from a look worktree with `public/baked` linked, the operator looks at hybrid on a live page with the camera moving, at the opening and the cusp end 6x and 11x, on desktop and on the iPad; the verdict is recorded in `HANDOFF.md`.
+
+Named non-goals, each put to the operator at the look:
+- Kept fringe points show as rows of the cloud lattice along some rims at 11x (`cusp11x-combined.jpg`). Question: acceptable, or a follow-up card?
+- Hybrid now draws far more points than today (the 212 reference reports 11,395,652 of 17,447,088 on desktop and 1,578,613 of 2,537,680 on the tablet tier, against about 4.0M and 0.4M hybrid cloud points today): the point saving that motivated hybrid ("could free up points for more detail") is mostly spent on the fringe. Question: is spending the freed points on more detail a next card?
+- The desktop frame time rises (spike quiet run: hybrid today 7.3 to 8.4 ms, combined 8.9 to 13.6 ms; the frozen run measured 13.6 ms at the opening; this card's ceiling is 20 ms). Question: is that acceptable on the Mac?
+
+## Regression
+
+From the repo root after `npm run verify`, the verifier runs:
+
+1. `HYBRID_212=1 npx playwright test -c e2e/hybrid-cull-212.config.ts` (criterion 1).
+2. `HYBRID_211=1 npx playwright test -c e2e/hybrid-edge-211.config.ts`: expected 6 passed.
+3. `HYBRID_210=1 npx playwright test -c e2e/hybrid-light-210.config.ts`: expected 6 passed.
+4. `INSIDE_OUT_CYCLING=1 npx playwright test e2e/inside-out-cycling.contract.spec.ts`: expected 4 passed.
+5. `node --test src/sims/logistic-mandelbrot/kernel.test.cjs`: expected exit 0.
+
+## Contract test
+
+- **Test file:** e2e/hybrid-cull-212.contract.spec.ts
+- **Assertions digest:** sha256:48b377281011c1d606933b72f0ead49ba43603e0a0c14d7f3107cb089d08dd2a
+- **Oracle command:** `HYBRID_212=1 npx playwright test -c e2e/hybrid-cull-212.config.ts`
+- **Oracle proof:** see Readiness review.
+
+## Out of scope
+
+Spending the freed points on more detail, the lattice rows at 11x, the light's exponent and pale band, the edge's comb, the default geometry mode, presets, the CPU fallback, publishing.
+
+## Budget
+
+- **Worker wall-clock:** 75 minutes
+- **Verifier wall-clock:** 90 minutes
+- **Spend basis:** 5M per attempt including cached reads, about 2.5M worker (an 85-line port) and 2.5M verifier (three browser suites, the diff and the look pack). 15M default loop allowance over two fix rounds. Preparation recorded separately.
+
+## Dispatch envelope
+
+Write `state/envelopes/212-hybrid-cull.json` last with stage_id, status, worker_identity, deliverables and notes. Include each command, exit status and pass/skip counts, the case JSON lines the suite prints, and the look-pack path. No missing evidence may pass.
+
+## Family-specific notes
+
+Headless Chromium needs `--use-angle=metal --enable-gpu` (the config adds them). The suite starts its own dev server on 127.0.0.1:5312 and takes about 6 minutes on a quiet machine (32 minutes under a load average near 200; the per-test timeout is 20 minutes). Run it in the foreground. Stop only servers your seat started.
+
+## Readiness review
+
+- **Base red (dbaa46baa, 2026-12-19, lane worktree, Chromium Metal headless, dev server reused on 127.0.0.1:5331 via `HYBRID_LEVERS_PORT`):** `HYBRID_212=1 npx playwright test -c e2e/hybrid-cull-212.config.ts` second run: (b) "left-end sparkle ratio" 0.555 < 0.85, (c) "left-end share within 16 levels of cloud" 0.390 < 0.75, (e) attribute missing (`toMatch` on undefined); (d) passed (0.553). Case (a) hit the 20-minute per-test timeout in both base runs while the machine's load average stood between 80 and 280, after printing hashes equal to the frozen ones at all five poses (the frames on disk hash to the frozen values); it passed on both references. That is an environment gap, not a product red.
+- **Predecessor red (`../emergence-lab-carding/ref-hybrid-211`, light and `mu` edge on, plus the one-line drawn-attribute patch):** exit 1, 4 failed, 2 passed, 28.5 min: (b) 0.674 and 0.699, (c) 0.601, (d) 0 "left-end changed block share", (e) "points drawn over points built" (0 with the cull off). Replay against the landed 211 before queueing; there the attribute is absent, so (e) fails on `toMatch` instead.
+- **Reference green (`../emergence-lab-carding/ref-hybrid-212`, all three levers on, `webglRenderer.ts` patched to copy the spike's `cullCensus.pointsDrawn` into `data-orbit3d-hybrid-drawn-points`):** exit 0, 6 passed, 32.4 min under load. Sparkle 1.034 and 1.034, near cloud 0.859, guard 0.60, drawn 11,395,652 of 17,447,088 (desktop) and 1,578,613 of 2,537,680 (tablet), counts constant over 90 motion samples and 17 cameras. Cost, measured under load and to be re-measured quiet by the orchestrator: tablet 4.4, 5.9, 5.9 ms; desktop 13.6, 11.7, 9.8 ms; build 9.1 s.
+- **Why the guard is against 211:** 212 starts from 211, and the 211 reference already differs from the base in 55% of the left-end blocks, so a base fingerprint would let a build without the cull pass. Against the 211 frame the 212 reference changes 60% and the 211 reference 0%.
+- **Not frozen:** the lattice rows at 11x (non-goal above); spending the freed points.
+- **Without `public/baked`:** see 210's Readiness review.
+- **`autometta card-test`:** cannot replay npm checks here (its clone has no dependencies); replayed by hand.
+- **Cold read:** not done by the author (left to the orchestrator, other family).
