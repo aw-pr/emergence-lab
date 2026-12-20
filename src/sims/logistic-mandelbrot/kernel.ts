@@ -118,7 +118,7 @@ export class LogisticMandelbrotKernel implements SimKernel {
       key: "geometryMode",
       label: "Geometry",
       type: "enum",
-      default: "cloud",
+      default: "hybrid",
       options: ["cloud", "hybrid"],
       info: "Switches between the GPU-sampled point cloud and the hybrid point-cloud plus sheet view.",
     },

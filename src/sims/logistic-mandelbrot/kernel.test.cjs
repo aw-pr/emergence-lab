@@ -686,7 +686,7 @@ test("metadata matches the renderer contract", () => {
 
   const geometryMode = kernel.paramSchema.find((d) => d.key === "geometryMode");
   assert.deepEqual(geometryMode?.options, ["cloud", "hybrid"]);
-  assert.equal(geometryMode?.default, "cloud");
+  assert.equal(geometryMode?.default, "hybrid");
 
   const surfaceOpacity = kernel.paramSchema.find((d) => d.key === "surfaceOpacity");
   assert.deepEqual(
