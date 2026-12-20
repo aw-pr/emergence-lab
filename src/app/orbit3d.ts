@@ -161,7 +161,10 @@ void main() {
     position.z * 0.56,
     position.y * 0.85
   );
-  if (u_hybridMode > 0.5 && period > 0.5) {
+  // Mode 1 hides every periodic point; mode 2 hides only what the build
+  // weighted to zero, each periodic point having kept one minus the coverage
+  // of the sheet of its own period drawn over its c.
+  if (u_hybridMode > 1.5 ? a_weight <= 0.0 : (u_hybridMode > 0.5 && period > 0.5)) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     gl_PointSize = 0.0;
     return;
@@ -1255,6 +1258,8 @@ export interface Orbit3DStats {
   bandPointCount: number;
   hybridCloudPointCountBefore: number;
   hybridCloudPointCount: number;
+  /** Hybrid point-pass points left with non-zero weight after the cull. */
+  hybridDrawnPointCount: number;
   peakGeometryBytes: number;
   /** Share of bounded cells carrying a sheet period after classification. */
   sheetCoverageShare: number;
@@ -1472,6 +1477,7 @@ export class Orbit3DPointCloud {
   private bandPointCount = 0;
   private hybridCloudPointCountBefore = 0;
   private hybridCloudPointCount = 0;
+  private hybridDrawnPointCount = 0;
   private peakGeometryBytes = 0;
   private sheetCoverageShare = 0;
   private samplerCoverageShare = 0;
@@ -1481,6 +1487,8 @@ export class Orbit3DPointCloud {
   private surfaceGridHeight = 1;
   private surfaceVisibleIterations = DEFAULT_SAMPLE_COUNT;
   private pointHybridCull = false;
+  // True when the live hybrid cloud carries the coverage cull in its weights.
+  private pointCoverageCull = false;
   // False from the start of a hybrid rebuild until the new mesh and its
   // outline field are both uploaded, so a dilated mesh is never drawn uncut.
   private edgeFieldReady = false;
@@ -1784,6 +1792,7 @@ export class Orbit3DPointCloud {
       bandPointCount: this.bandPointCount,
       hybridCloudPointCountBefore: this.hybridCloudPointCountBefore,
       hybridCloudPointCount: this.hybridCloudPointCount,
+      hybridDrawnPointCount: this.hybridDrawnPointCount,
       peakGeometryBytes: this.peakGeometryBytes,
       sheetCoverageShare: this.sheetCoverageShare,
       samplerCoverageShare: this.samplerCoverageShare,
@@ -2304,6 +2313,8 @@ export class Orbit3DPointCloud {
     this.samplerCoverageShare = 0;
     this.surfaceVisibleIterations = plottedIterations;
     this.pointHybridCull = false;
+    this.pointCoverageCull = false;
+    this.hybridDrawnPointCount = 0;
     this.surfaceFallback = null;
     this.curveTrimmedComponentCount = 0;
     this.curveFallbackComponentCount = 0;
@@ -4128,7 +4139,11 @@ export class Orbit3DPointCloud {
         this.surfaceResourceFailed = true;
         this.surfaceFallback = "surface-allocation";
       }
+      // The period of the sheet the mesh draws over each cell, dilation
+      // included, kept for the cull before the sampled truth comes back.
+      let meshPeriods: Int16Array | null = null;
       if (trueState) {
+        meshPeriods = periods.slice();
         periods.set(trueState.periods);
         escaped.set(trueState.escaped);
         samples.set(trueState.samples);
@@ -4140,6 +4155,38 @@ export class Orbit3DPointCloud {
           this.uploadEdgeField(edgeField, sampleWidth, sampleHeight)
         : false;
       this.pointHybridCull = surfaceReady;
+      // How much of the drawn sheet stands over a parameter c: zero on a
+      // cell no mesh vertex touches, else the outline field that cuts the
+      // sheet, read at c itself. A function of c alone, fixed at build time.
+      let sheetCoverageAt: ((cRe: number, cIm: number, coarseCell: number) => number) | null = null;
+      if (surfaceReady && mesh && edgeField) {
+        const meshCells = new Uint8Array(cellCount);
+        for (let offset = 0; offset < mesh.indices.length; offset += 1) {
+          const vertex = mesh.indices[offset];
+          const x = mesh.positions[vertex * 3];
+          const y = mesh.positions[vertex * 3 + 1];
+          if (!Number.isInteger(x) || !Number.isInteger(y)) continue;
+          meshCells[y * sampleWidth + x] = 1;
+        }
+        const field = edgeField;
+        sheetCoverageAt = (cRe, cIm, coarseCell) => {
+          if (meshCells[coarseCell] === 0) return 0;
+          const gx = Math.max(0, Math.min(sampleWidth - 1,
+            (cRe - RE_MIN) / (RE_MAX - RE_MIN) * sampleWidth - 0.5));
+          const gy = Math.max(0, Math.min(sampleHeight - 1,
+            (cIm - IM_MIN) / (IM_MAX - IM_MIN) * sampleHeight - 0.5));
+          const x0 = Math.floor(gx);
+          const y0 = Math.floor(gy);
+          const x1 = Math.min(sampleWidth - 1, x0 + 1);
+          const y1 = Math.min(sampleHeight - 1, y0 + 1);
+          const tx = gx - x0;
+          const ty = gy - y0;
+          const value =
+            (field[y0 * sampleWidth + x0] * (1 - tx) + field[y0 * sampleWidth + x1] * tx) * (1 - ty)
+            + (field[y1 * sampleWidth + x0] * (1 - tx) + field[y1 * sampleWidth + x1] * tx) * ty;
+          return Math.min(1, Math.max(0, value * 2 + 0.5));
+        };
+      }
       this.triangleCount = surfaceReady && mesh ? mesh.indices.length / 3 : 0;
       this.refinedCellCount = refinedCells.length;
       this.refinedCellShare = coarseQuadCount > 0
@@ -4252,6 +4299,8 @@ export class Orbit3DPointCloud {
         (chaoticBaseCells.length + bandSamples.length + cloudSamples.length)
         * pointSampleCount;
 
+      let submittedDrawnPointCount: number | null = null;
+
       let packedCloud: OrbitCloudBuffers | null = null;
       const liveSampler = this.forceCpuSampling ? null : this.orbitSampler;
       if (liveSampler) {
@@ -4310,15 +4359,44 @@ export class Orbit3DPointCloud {
             // holds is periodic on the coarse grid (the sheet draws them all);
             // a chaotic cell fills a slot alone, so chaotic sites are the
             // slots whose first row is a chaotic cell on a chaotic coarse cell.
+            //
+            // With a sheet drawn, a point gives way only to a sheet of its own
+            // period: it keeps one minus that sheet's coverage at its c. A
+            // point the sampler found no period for goes only where the exact
+            // classifier accepted the cell (its orbit has converged onto the
+            // sheet); elsewhere it is the slow-converging fringe and keeps
+            // every dot. A slot is replaceable when every row is fully covered.
             const replaceableSlots: number[] = [];
             let chaoticSites = 0;
+            const sheetCoverage = sheetCoverageAt;
             for (let slot = 0; slot < liveSlotCount; slot += 1) {
               let allPeriodic = true;
               let firstRowChaotic = false;
               for (let row = 0; row < sampleCount; row += 1) {
                 const point = row * liveSlotCount + slot;
                 if (resolvedCloud.sampleIndices[point] >= sampleCount) continue;
-                const period = coarsePeriod(coarseCellOfPoint(point));
+                const coarseCell = coarseCellOfPoint(point);
+                const period = coarsePeriod(coarseCell);
+                if (sheetCoverage) {
+                  const ownPeriod = resolvedCloud.periods[point];
+                  const sheetPeriod = meshPeriods ? meshPeriods[coarseCell] : period;
+                  const cullable = ownPeriod > 0
+                    ? ownPeriod === sheetPeriod
+                    : period > 0 && classifiedPeriods[coarseCell] === period;
+                  const cover = cullable
+                    ? sheetCoverage(
+                        resolvedCloud.positions[point * 3],
+                        resolvedCloud.positions[point * 3 + 1],
+                        coarseCell,
+                      )
+                    : 0;
+                  resolvedCloud.weights[point] *= 1 - cover;
+                  if (!(cullable && cover >= 0.999)) {
+                    allPeriodic = false;
+                    if (row === 0 && ownPeriod <= 0 && period <= 0) firstRowChaotic = true;
+                  }
+                  continue;
+                }
                 if (period > 0) {
                   resolvedCloud.periods[point] = period;
                 } else {
@@ -4347,7 +4425,15 @@ export class Orbit3DPointCloud {
               }
             }
 
+            let drawnPoints = 0;
+            for (let point = 0; point < liveSlotCount * sampleCount; point += 1) {
+              if (resolvedCloud.sampleIndices[point] >= sampleCount) continue;
+              if (resolvedCloud.weights[point] > 0) drawnPoints += 1;
+            }
+
             packedCloud = resolvedCloud;
+            this.pointCoverageCull = sheetCoverage !== null;
+            submittedDrawnPointCount = drawnPoints;
             submittedPositions = resolvedCloud.positions;
             submittedPeriods = resolvedCloud.periods;
             submittedCentres = resolvedCloud.centres;
@@ -4441,6 +4527,18 @@ export class Orbit3DPointCloud {
       this.hybridCloudPointCountBefore =
         (chaoticBaseCells.length + bandSamples.length) * pointSampleCount;
       this.hybridCloudPointCount = submittedHybridCloudPointCount;
+      if (submittedDrawnPointCount === null) {
+        // The stacked fallback keeps today's cull: with a sheet drawn, every
+        // periodic point is hidden.
+        let drawnPoints = 0;
+        for (let point = 0; point < submittedWeights.length; point += 1) {
+          if (submittedWeights[point] <= 0) continue;
+          if (this.pointHybridCull && submittedPeriods[point] > 0.5) continue;
+          drawnPoints += 1;
+        }
+        submittedDrawnPointCount = drawnPoints;
+      }
+      this.hybridDrawnPointCount = submittedDrawnPointCount;
       this.pointBudget = submittedPointBudget;
       this.sampleCount = submittedSampleCount;
       this.visibleIterations = Math.min(plottedIterations, submittedSampleCount);
@@ -4854,7 +4952,9 @@ export class Orbit3DPointCloud {
     );
     gl.uniform1f(
       this.hybridModeUniform,
-      surfaceDrawn && this.pointHybridCull ? 1 : 0,
+      surfaceDrawn && this.pointHybridCull
+        ? (this.pointCoverageCull ? 2 : 1)
+        : 0,
     );
     gl.uniform1f(this.edgeGlowUniform, pointEdgeGlow);
     if (this.quantizedAttributes) {
