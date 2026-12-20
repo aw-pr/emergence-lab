@@ -75,9 +75,9 @@ const LANDED_HYBRID: Record<string, Fingerprint> = {
   "tablet-cusp6x": { mean: 33.2081, sparkle: 0.014915, tiles: [23.417, 9.895, 4.575, 14.882, 2.433, 1.764, 33.138, 35.38, 53.459, 37.649, 18.713, 3.407, 57.259, 72.301, 70.458, 54.194, 19.393, 13.416, 36.94, 24.487, 38.004, 76.737, 74.622, 27.005, 20.768, 28.221, 30.466, 24.005, 58.238, 88.859, 22.029, 17.202, 1.929, 5.967, 37.738, 56.475] },
 };
 const JUDGED: [Tier, PoseId][] = [["desktop", "opening"], ["desktop", "cusp6x"], ["desktop", "cusp11x"], ["desktop", "bulb6x"], ["tablet", "opening"], ["tablet", "cusp6x"]];
-// Renumbering the slots redraws a different, fainter set of chaotic dust
-// grains (the per-slot hash), so the picture may lose a little light, never
-// gain it.
+// Renumbering the slots lights a different, thinner set of chaotic dust
+// grains (the per-slot hash), so the bounds give room on the dim side and, on
+// the bright side, only what the reference build's own readings need.
 const MEAN_LUMA_RATIO = [0.985, 1.003];
 const TILE_FLOOR_LUMA = 2.0;
 const TILE_RATIO = [0.9, 1.02];
@@ -351,7 +351,10 @@ test.describe("215 hybrid drop", () => {
     await session.page.waitForTimeout(1500);
     const cloudGeometry = await session.canvas.getAttribute("data-orbit3d-geometry");
     const cloudLayout = (await readLayout(session.canvas)) as Layout;
-    const cloudDrawnAttribute = await session.canvas.getAttribute("data-orbit3d-hybrid-drawn-points");
+    const cloudHybridOnly = await session.canvas.evaluate((el) => ({
+      hybridDrawnPoints: el.dataset.orbit3dHybridDrawnPoints ?? null, bandPoints: el.dataset.orbit3dBandPoints ?? null,
+      hybridCloudPoints: el.dataset.orbit3dHybridCloudPoints ?? null, hybridCloudPointsBefore: el.dataset.orbit3dHybridCloudPointsBefore ?? null,
+    }));
     const cloudFrame = await capture(session.page, session.canvas, "opening", join(lookDir("cloud"), "desktop-opening-after-switch.png"));
 
     const toHybrid = await setGeometry(session.page, "hybrid");
@@ -361,12 +364,13 @@ test.describe("215 hybrid drop", () => {
     const hybridDrawn = (await readDrawn(session.canvas)) as Drawn;
     const backFrame = await capture(session.page, session.canvas, "opening", join(dir, "desktop-opening-after-round-trip.png"));
     const roundTripPixels = differingPixels(coldHybrid, backFrame);
-    console.log(JSON.stringify({ case: "geometry-switch", toCloud, toHybrid, cloudGeometry, cloudLayout, cloudDrawnAttribute, cloudFrame: sha(cloudFrame), hybridLayout, hybridDrawn, roundTripPixels }));
+    console.log(JSON.stringify({ case: "geometry-switch", toCloud, toHybrid, cloudGeometry, cloudLayout, cloudHybridOnly, cloudFrame: sha(cloudFrame), hybridLayout, hybridDrawn, roundTripPixels }));
 
     expect(toCloud.ok && toCloud.after === "cloud", "the Geometry control took the value cloud").toBe(true);
     expect(cloudGeometry, "data-orbit3d-geometry after switching to cloud").toBe("cloud");
     expect(cloudLayout, "cloud layout counters after switching to cloud").toEqual(CLOUD_LAYOUT.desktop);
-    expect(cloudDrawnAttribute, "data-orbit3d-hybrid-drawn-points in cloud mode").toBeNull();
+    expect(cloudHybridOnly, "hybrid-only attributes (drawn points, band points, hybrid cloud points before and after) in cloud mode")
+      .toEqual({ hybridDrawnPoints: null, bandPoints: null, hybridCloudPoints: null, hybridCloudPointsBefore: null });
     expect(sha(cloudFrame), "cloud opening frame sha256 after switching to cloud").toBe(CLOUD_SHA.opening);
     expect(toHybrid.ok && toHybrid.after === "hybrid", "the Geometry control took the value hybrid").toBe(true);
     expect(hybridLayout.points, "data-orbit3d-points after switching back to hybrid").toBe(HYBRID_LAYOUT.desktop.points);

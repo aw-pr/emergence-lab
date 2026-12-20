@@ -7,7 +7,8 @@ operator's desktop look was: "oh wow that sa lot better! I like it. Did we get
 more points in and could we do more leaf bulbs in a surface?" A throwaway spike
 the same day (branch `spike/hybrid-next`, never to be merged) measured where
 the points go and tried two things with them. This card lands the one part of
-it that changes nothing on screen.
+it that leaves the picture alone to the eye; "What changes in the picture"
+below gives what it does change, as measured.
 
 ## What the spike measured
 
@@ -92,9 +93,9 @@ On screen, reference build over landed hybrid at device scale:
 | Tablet | opening | 1.0000 | 0.999 | 0.9999 | 1.000 |
 | Tablet | cusp 6x | 1.0000 | 0.998 | 0.9983 | 1.000 |
 
-So the loss is one-sided, small, confined to the faintest dust and absent at
+So the loss runs one way, is small, confined to the faintest dust and absent at
 the tablet tier; in 2x crops the picture reads the same. The card states it as
-a one-sided tolerance and measures it against fingerprints of the landed
+a tolerance and measures it against fingerprints of the landed
 hybrid frames. Keeping the old numbering would cost one more attribute per
 point (about 48 MB of the 174 MB saved) and a change to the shared point
 shader; fixing the hash would change landed hybrid's look. Neither is part of
