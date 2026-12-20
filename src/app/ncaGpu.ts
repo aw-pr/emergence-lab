@@ -1,4 +1,4 @@
-import { NCA_WEIGHT_SET_NAMES, ncaSeedCells, ncaWeights } from "../sims/neural-cellular-automaton/model.ts";
+import { NCA_DEFAULT_WEIGHTS, NCA_WEIGHT_SET_NAMES, ncaSeedCells, ncaWeights } from "../sims/neural-cellular-automaton/model.ts";
 import type { SimParams } from "./types.ts";
 import { createProgram, createQuadVao, mustCreate } from "./webglHelpers.ts";
 
@@ -256,7 +256,7 @@ export class GpuNcaSimulation {
     if (this.failed) return false;
     const gl = this.gl;
     const name = typeof params.weights === "string" && NCA_WEIGHT_SET_NAMES.includes(params.weights)
-      ? params.weights : "planarian";
+      ? params.weights : NCA_DEFAULT_WEIGHTS;
     const organisms = Math.round(bounded(params.organisms, 1, 1, 6));
     const seed = typeof params.seed === "number" ? (Math.floor(params.seed) >>> 0) || 1 : 1;
     this.fireRate = bounded(params.fireRate, 0.5, 0.1, 1);

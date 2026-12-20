@@ -42,7 +42,7 @@ discipline's way of pointing at the same thing: local rules, global form.
 - **Naming Game.** Paired agents choose letters and earn points for matching.
 - **Network Merging.** Average two networks' weights and watch their learnt pictures blend.
 - **Self-Sorting Cells.** Shuffled rows sort themselves one cell swap at a time.
-- **Neural Cellular Automaton.** A single cell grows into a flatworm with two white eyes.
+- **Neural Cellular Automaton.** A single cell grows into an orange butterfly with blue eyespots.
 
 Gray-Scott is the priority kernel. The sandpile and Boids are tuned as well.
 

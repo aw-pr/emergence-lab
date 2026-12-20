@@ -220,11 +220,11 @@ const ABOUT: Readonly<Record<string, SimAbout>> = {
   },
   "neural-cellular-automaton": {
     history:
-      "Mordvintsev, Randazzo, Niklasson and Levin published Growing Neural Cellular Automata in Distill in 2020. Their model explores a question from Levin's lab: how do cells agree on a shape and rebuild it after damage? Here the shared rule was trained offline to grow a picture of a planarian.",
+      "Mordvintsev, Randazzo, Niklasson and Levin published Growing Neural Cellular Automata in Distill in 2020. Their model explores a question from Levin's lab: how do cells agree on a shape and rebuild it after damage? Here the shared rule was trained offline to grow a picture of a butterfly.",
     maths:
       "Each cell senses sixteen channels through an identity filter, which reads its own values, and two Sobel filters, which measure changes across its neighbours. A small network shared by every cell turns those readings into an update, and a random selection of cells applies it each step. A cell keeps its state only if it or a neighbour shows enough opacity both before and after the step.",
     interaction:
-      "Click or drag to wipe the cells under the pointer and watch the organism regrow them. A small hole or band closes within seconds, but a cut through half the body can grow back slightly wrong. The fire rate changes live, while changing the organism count restarts growth. The AW mark in the Organism menu grows the operator's initials and, after fewer training steps with small round wounds than the planarian, closes a small round hole but does not regrow a cut through half its height. Trained with cuts grows a planarian that practised with half-plane cuts as well as circles and recovered its shape more closely in the lower-half cut test.",
+      "Click or drag to wipe the cells under the pointer and watch the butterfly regrow them. A band across the wings closes again within a few hundred updates, but a cut through half the body does not always grow back true. The fire rate changes live, while changing the organism count restarts growth. The planarian, a flatworm with two white eyes, is still in the Organism menu. The AW mark in the Organism menu grows the operator's initials and, after fewer training steps with small round wounds than the planarian, closes a small round hole but does not regrow a cut through half its height. Trained with cuts grows a planarian that practised with half-plane cuts as well as circles and recovered its shape more closely in the lower-half cut test.",
   },
   lenia: {
     history:

@@ -479,9 +479,9 @@ const CATALOGUE: readonly SimEntry[] = [
     slug: "neural-cellular-automaton",
     name: "Neural Cellular Automaton",
     family: "Morphogenesis",
-    subtitle: "A single cell grows into a flatworm with two white eyes.",
+    subtitle: "A single cell grows into an orange butterfly with blue eyespots.",
     description:
-      "Every cell follows the same learnt rule as the planarian takes shape. Wipe a band across its body and watch the surviving cells fill the gap.",
+      "Every cell follows the same learnt rule as the butterfly takes shape. Wipe a band across its wings and watch the surviving cells fill the gap.",
     load: async () => {
       const mod = await import("../sims/neural-cellular-automaton/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);

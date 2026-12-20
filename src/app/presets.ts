@@ -971,6 +971,11 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
   ],
   "neural-cellular-automaton": [
     {
+      id: "butterfly",
+      label: "The butterfly",
+      params: { weights: "butterfly", organisms: 1, fireRate: 0.5 },
+    },
+    {
       id: "grow",
       label: "Grow from one cell",
       params: { weights: "planarian", organisms: 1, fireRate: 0.5 },
