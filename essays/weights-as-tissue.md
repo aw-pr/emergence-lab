@@ -15,23 +15,29 @@ one. The brighter the square, the stronger the connection.
 
 ## How a position becomes a colour
 
-A few hundred lines of TypeScript train the network in this page. Give it a
-position in the 64 by 64 picture and it returns three numbers for red, green
-and blue. It first turns the position into a set of waves at different scales.
-These Fourier features help it learn both a broad patch of colour and the
-sharp edge of a wing spot. Every position goes through the same 4,851 weights
-and biases.
+A few hundred lines of TypeScript train the network in this page. It learns a
+drawing of 256 by 256 pixels, 65,536 of them. Give it a position in that
+drawing and it returns three numbers for red, green and blue. It first turns
+the position into a set of waves at different scales. These Fourier features
+help it learn both a broad patch of colour and the sharp edge of a wing spot.
+Every position goes through the same 4,851 weights and biases.
 
-Each training step, one a frame at the default speed, works on one quarter of
-the picture: every second pixel of every second row. The next step takes the
-next quarter, so the four interleaved quarters take turns and every pixel
-comes round once in four steps. For the quarter in hand the network compares
-its drawing with the target, squares the difference in each colour channel and
-averages over that quarter's 3,072 values. Adam uses the gradient of that
-error, together with a running history of previous gradients, to adjust the
-weights and biases. Only that quarter of the picture is redrawn, which is why
-a picture that is still forming shimmers with a fine checker of single squares
-until the four quarters agree.
+Each training step, one a frame at the default speed, works on 1,024 of those
+pixels: every eighth pixel of every eighth row. The next step takes another of
+the 64 interleaved sets, so every pixel comes round once in 64 steps. For the
+pixels in hand the network compares its drawing with the target, squares the
+difference in each colour channel and averages over those 3,072 values. Adam
+uses the gradient of that error, together with a running history of previous
+gradients, to adjust the weights and biases.
+
+In a browser with WebGL2 the picture you see is the network itself, evaluated
+on the graphics card at all 256 by 256 points and drawn smoothly into its
+panel whenever the weights change. Without it the page shows a coarser picture
+of 64 by 64 samples, a quarter of them redrawn each frame while the network
+trains, which is why that picture shimmers with a fine checker of single
+squares while it is still forming. The picture error on the chart compares
+those 64 by 64 samples, 12,288 values, with the drawing at the same points, so
+it is a sample of the whole error.
 
 ## Make a lesion
 

@@ -16,12 +16,15 @@ beneath the picture tells you how far you have travelled.
 
 ## Where the middle picture comes from
 
-Each network learns to answer one question for each of the 4,096 positions on
-a 64 by 64 grid. What colour belongs here? A learns the butterfly and B learns
+Each network learns to answer one question for each of the 65,536 pixels of a
+256 by 256 drawing. What colour belongs here? A learns the butterfly and B learns
 the planarian. To draw the middle panel, a third network takes a fraction of
 each corresponding weight and bias from A and B. At a blend of 0.5 it uses
-their arithmetic mean. It then predicts the colours for itself, redrawing one
-quarter of the picture each frame.
+their arithmetic mean. It then predicts the colours for itself. In a browser
+with WebGL2 all three pictures are drawn on the graphics card, each network
+evaluated at all 256 by 256 points whenever its weights change. Without it the
+page shows coarser pictures of 64 by 64 samples, redrawing a quarter of them
+each frame.
 
 With the **Siblings** preset, the first 300 training steps teach one network
 the average of the two artworks. That faint double image appears in all three
@@ -42,9 +45,10 @@ but averaging corresponding weights depends on the order.
 
 Each curve follows the middle picture through time. For one curve the reference
 is the original butterfly, for the other it is the original planarian. Each
-value is the average squared difference across all 12,288 red, green and blue
-values, with transparent pixels composited over black. A low value means a
-close match.
+value is the average squared difference across 12,288 red, green and blue
+values, read at 64 by 64 sample points of the 256 by 256 drawings, with
+transparent pixels composited over black, so it is a sample of the whole
+error. A low value means a close match.
 Once training ends, the parents stay fixed, so each rise and fall during a
 sweep comes from the choice of blend alone.
 

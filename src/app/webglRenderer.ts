@@ -37,6 +37,12 @@ import {
   type GpuBoidsSimulation,
 } from "./boidsGpu.ts";
 import { createSelfSortingGpu, type SelfSortingGpu } from "./selfSortingGpu.ts";
+import {
+  PICTURE_SAMPLES,
+  PictureNetworkPass,
+  pictureNetworkPanels,
+  type PictureNetworkPanel,
+} from "./pictureNetworkGpu.ts";
 import { detectDeviceTier, fractalSamplesPerPixel } from "./qualityProfiles.ts";
 import {
   createProgram,
@@ -109,6 +115,9 @@ uniform float u_particleGlyphRadius;
 uniform bool u_trailMode;
 uniform bool u_streamerMode;
 uniform float u_streamerWidth;
+uniform bool u_pictureOverlay;
+uniform sampler2D u_picture;
+uniform vec4 u_picturePanel;
 
 in vec2 v_uv;
 out vec4 outColor;
@@ -472,6 +481,18 @@ vec3 boidPaletteColour(vec2 velocity) {
 void main() {
   ivec2 size = ivec2(u_sourceSize);
   ivec2 coord = ivec2(clamp(floor(v_uv * u_sourceSize), vec2(0.0), u_sourceSize - vec2(1.0)));
+
+  if (u_pictureOverlay) {
+    // A picture network's samples, filtered smoothly over its panel's cells
+    // and coloured as the grid colours a cell. The picture's top row is
+    // texel row 0 and sits at the top of the panel.
+    vec2 position = v_uv * u_sourceSize;
+    vec2 cell = vec2(coord);
+    if (any(lessThan(cell, u_picturePanel.xy)) || any(greaterThanEqual(cell, u_picturePanel.xy + u_picturePanel.zw))) discard;
+    vec2 local = (position - u_picturePanel.xy) / u_picturePanel.zw;
+    outColor = vec4(colourFromRaw(texture(u_picture, vec2(local.x, 1.0 - local.y))), 1.0);
+    return;
+  }
 
   if (u_boidsGlyph) {
     vec3 bg = vec3(5.0, 8.0, 18.0) / 255.0;
@@ -1187,6 +1208,12 @@ interface UniformLocations {
   streamerWidth: WebGLUniformLocation;
 }
 
+interface PictureOverlayUniforms {
+  overlay: WebGLUniformLocation;
+  picture: WebGLUniformLocation;
+  panel: WebGLUniformLocation;
+}
+
 interface PostUniformLocations {
   tex: WebGLUniformLocation;
   mix: WebGLUniformLocation;
@@ -1787,6 +1814,14 @@ export class WebGLRendererBackend implements RendererBackend {
   private boidsKernel: SimKernel | null = null;
   private boidsHeld = false;
   private readonly orbit3d: Orbit3DPointCloud | null;
+  /**
+   * Draws the picture networks of Weights as Tissue and Network Merging at
+   * their 256 by 256 training points while the kernels keep training on the
+   * CPU. Built on the first draw that needs it; off for good after a failure.
+   */
+  private pictureNetwork: PictureNetworkPass | null = null;
+  private pictureNetworkFailed = false;
+  private pictureOverlayUniforms: PictureOverlayUniforms | null = null;
   private orbit3dBuildKey = "";
   private orbit3dGroundTexture: WebGLTexture | null = null;
   private orbit3dGroundFbo: WebGLFramebuffer | null = null;
@@ -1980,6 +2015,7 @@ export class WebGLRendererBackend implements RendererBackend {
     this.releaseBoids();
     this.sorting?.destroy();
     this.sorting = null;
+    delete (this.gl.canvas as HTMLCanvasElement).dataset.pictureSamples;
     const orbit3d = this.supportsOrbit3d(mode, kernel);
     if (!orbit3d) this.orbit3d?.cancelBuild();
     const claimant = orbit3d ? undefined : this.claimingFieldEngine(mode, kernel);
@@ -2254,6 +2290,9 @@ export class WebGLRendererBackend implements RendererBackend {
       delete canvas.dataset.simulationRenderer;
       delete canvas.dataset.orbit3dSampler;
     }
+    const pictures = mode === "grid" ? pictureNetworkPanels(kernel) : null;
+    delete canvas.dataset.pictureSamples;
+    if (pictures) canvas.dataset.simulationRenderer = "cpu-kernel";
     const expectedLength = this.gridWidth * this.gridHeight * kernel.channelCount;
     if (state.length !== expectedLength) return;
 
@@ -2269,7 +2308,92 @@ export class WebGLRendererBackend implements RendererBackend {
       frame.speedScale,
       state,
     );
-    this.drawMappedState(kernel, mode, displayOptions, frame.frameSeconds);
+    const overlay = pictures ? this.pictureNetworkOverlay(pictures) : undefined;
+    if (this.drawMappedState(kernel, mode, displayOptions, frame.frameSeconds, overlay)) {
+      canvas.dataset.simulationRenderer = "gpu-picture";
+      canvas.dataset.pictureSamples = String(PICTURE_SAMPLES);
+    }
+  }
+
+  /**
+   * Bring the picture panels up to date on the graphics card and return the
+   * draw that lays them over the grid, or undefined where the page keeps the
+   * kernel's own block picture. The draw is made with the grid's own program
+   * and uniforms, so every palette colours the panels as it colours the grid.
+   * Any WebGL error raised from here to the end of the draw counts as the
+   * pass's: the grid is drawn again over the panels, and the pass is off.
+   */
+  private pictureNetworkOverlay(
+    panels: readonly PictureNetworkPanel[],
+  ): (() => boolean) | undefined {
+    if (
+      this.forceCpuSimulation ||
+      this.pictureNetworkFailed ||
+      panels.length === 0 ||
+      this.gl.isContextLost()
+    ) {
+      return undefined;
+    }
+    const gl = this.gl;
+    let pass: PictureNetworkPass;
+    let uniforms: PictureOverlayUniforms;
+    try {
+      uniforms = this.pictureOverlayUniforms ??= this.getPictureOverlayUniforms();
+      for (let i = 0; i < 8 && gl.getError() !== gl.NO_ERROR; i += 1);
+      pass = this.pictureNetwork ??= new PictureNetworkPass(gl, this.quadBuffer);
+      pass.prepare(panels);
+    } catch (error) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.activeTexture(gl.TEXTURE0);
+      this.disablePictureNetwork(error);
+      return undefined;
+    }
+    return () => {
+      gl.useProgram(this.program);
+      gl.bindVertexArray(this.vao);
+      try {
+        gl.uniform1i(uniforms.overlay, 1);
+        const drew = pass.composite(panels, (rect, unit) => {
+          gl.uniform1i(uniforms.picture, unit);
+          gl.uniform4f(uniforms.panel, rect.x, rect.y, rect.width, rect.height);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        });
+        gl.uniform1i(uniforms.overlay, 0);
+        gl.uniform1i(uniforms.picture, 0);
+        const error = gl.getError();
+        if (error !== gl.NO_ERROR) {
+          throw new Error(`picture network pass raised WebGL error ${error}`);
+        }
+        return drew;
+      } catch (error) {
+        gl.uniform1i(uniforms.overlay, 0);
+        gl.uniform1i(uniforms.picture, 0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        this.disablePictureNetwork(error);
+        return false;
+      }
+    };
+  }
+
+  private getPictureOverlayUniforms(): PictureOverlayUniforms {
+    const uniform = (name: string) =>
+      mustCreate(this.gl.getUniformLocation(this.program, name), `${name} uniform`);
+    return {
+      overlay: uniform("u_pictureOverlay"),
+      picture: uniform("u_picture"),
+      panel: uniform("u_picturePanel"),
+    };
+  }
+
+  private disablePictureNetwork(error: unknown): void {
+    this.pictureNetworkFailed = true;
+    try {
+      this.pictureNetwork?.destroy();
+    } catch {
+      // The block picture is already in place; nothing further to release.
+    }
+    this.pictureNetwork = null;
+    console.warn("Picture networks unavailable on the graphics card, showing the kernel's picture", error);
   }
 
   setOrbit3dCameraPose(pose: string): void {
@@ -2780,12 +2904,17 @@ export class WebGLRendererBackend implements RendererBackend {
     this.drawMappedState(frame.kernel, frame.mode, frame.displayOptions, frame.frameSeconds);
   }
 
+  /**
+   * Draw the grid, then `overlay` over it in the same target. Returns whether
+   * the overlay drew.
+   */
   private drawMappedState(
     kernel: SimKernel,
     mode: RenderMode,
     displayOptions: DisplayOptions,
     frameSeconds: number | undefined,
-  ): void {
+    overlay?: () => boolean,
+  ): boolean {
     const gl = this.gl;
     const rect = containRect(
       this.displayWidth,
@@ -2808,17 +2937,22 @@ export class WebGLRendererBackend implements RendererBackend {
       gl.useProgram(this.program);
       gl.bindVertexArray(this.vao);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      return;
+      return overlay?.() ?? false;
     }
 
     // Trails and/or bloom: render the scene into an offscreen texture first,
-    // then present it (with the bloom post-pass when enabled).
+    // then present it (with the bloom post-pass when enabled). The overlay
+    // joins the scene, so bloom lights it as it lights the grid.
+    let overlaid = false;
     const sceneTexture =
       trailFade > 0
         ? this.renderTrailScene(rect, trailFade, backgroundFor(kernel))
-        : this.renderPlainScene(rect);
-    if (!sceneTexture) return;
+        : this.renderPlainScene(rect, () => {
+            overlaid = overlay?.() ?? false;
+          });
+    if (!sceneTexture) return false;
     this.present(rect, sceneTexture, bloom);
+    return overlaid;
   }
 
   private claimingFieldEngine(mode: RenderMode, kernel: SimKernel): RegisteredFieldEngine | undefined {
@@ -3550,6 +3684,7 @@ export class WebGLRendererBackend implements RendererBackend {
   /** Render the main shader into the offscreen scene texture (bloom input). */
   private renderPlainScene(
     rect: { x: number; y: number; width: number; height: number },
+    overlay?: () => void,
   ): WebGLTexture | null {
     const gl = this.gl;
     this.ensureSceneTarget(rect.width, rect.height);
@@ -3561,6 +3696,7 @@ export class WebGLRendererBackend implements RendererBackend {
     gl.useProgram(this.program);
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    overlay?.();
     return this.sceneTexture;
   }
 
@@ -3794,6 +3930,8 @@ export class WebGLRendererBackend implements RendererBackend {
     this.releaseBoids();
     this.sorting?.destroy();
     this.boids?.destroy();
+    this.pictureNetwork?.destroy();
+    this.pictureNetwork = null;
     this.orbit3d?.destroy();
     if (this.orbit3dGroundTexture) gl.deleteTexture(this.orbit3dGroundTexture);
     if (this.orbit3dInteriorDistanceTexture) gl.deleteTexture(this.orbit3dInteriorDistanceTexture);
