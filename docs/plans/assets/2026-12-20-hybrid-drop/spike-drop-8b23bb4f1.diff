@@ -1,0 +1,167 @@
+diff --git a/src/app/orbit3d.ts b/src/app/orbit3d.ts
+index ce4937c6d..e58613599 100644
+--- a/src/app/orbit3d.ts
++++ b/src/app/orbit3d.ts
+@@ -1005,6 +1005,12 @@ function hybridSpendOptions(): HybridSpendOptions | null {
+   return hybridSpendOptionsCache;
+ }
+ 
++/** Spike: ?hybridSpend=drop compacts idle replaceable slots out of the draw. */
++function hybridDropIdle(): boolean {
++  return typeof window !== "undefined"
++    && new URLSearchParams(window.location.search).get("hybridSpend") === "drop";
++}
++
+ function hybridSpendHash(a: number, b: number, c: number): number {
+   let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b);
+   h = Math.imul(h ^ (h >>> 13) ^ b, 0xc2b2ae35);
+@@ -4659,6 +4665,14 @@ export class Orbit3DPointCloud {
+               if (resolvedCloud.weights[point] > 0) drawnPoints += 1;
+             }
+ 
++            let uploadCloud: OrbitCloudBuffers = resolvedCloud;
++            let dropStats: Record<string, number> | null = null;
++            if (hybridDropIdle()) {
++              const compacted = compactIdleSlots(replaceableSlots.slice(replacement));
++              uploadCloud = compacted.cloud;
++              dropStats = compacted.stats;
++            }
++
+             const censusReplaced = new Uint8Array(liveSlotCount);
+             for (let index = 0; index < replacement; index += 1) {
+               censusReplaced[replaceableSlots[index]] = index < replacedBandSites ? 1 : 2;
+@@ -4774,6 +4788,7 @@ export class Orbit3DPointCloud {
+                 cloud: reusedCloudByDistance,
+               },
+               spend: spendStats ? { ...spendStats, drawnAfter: drawnPoints } : null,
++              drop: dropStats,
+               zeroByOwnPeriod,
+               culledZeroByOwnPeriod,
+               zeroByPriorWeight,
+@@ -4789,18 +4804,18 @@ export class Orbit3DPointCloud {
+               },
+             });
+ 
+-            packedCloud = resolvedCloud;
++            packedCloud = uploadCloud;
+             this.pointCoverageCull = sheetCoverage !== null;
+             submittedDrawnPointCount = drawnPoints;
+-            submittedPositions = resolvedCloud.positions;
+-            submittedPeriods = resolvedCloud.periods;
+-            submittedCentres = resolvedCloud.centres;
+-            submittedBoundaries = resolvedCloud.boundaries;
+-            submittedWeights = resolvedCloud.weights;
+-            submittedSiteCount = liveSlotCount;
++            submittedPositions = uploadCloud.positions;
++            submittedPeriods = uploadCloud.periods;
++            submittedCentres = uploadCloud.centres;
++            submittedBoundaries = uploadCloud.boundaries;
++            submittedWeights = uploadCloud.weights;
++            submittedSiteCount = uploadCloud.slotCount;
+             submittedSampleCount = sampleCount;
+             submittedPointBudget = cloudPlan.gpuPointBudget;
+-            submittedBoundaryDetailBaseCells = resolvedCloud.boundaryDetailBaseSlots;
++            submittedBoundaryDetailBaseCells = uploadCloud.boundaryDetailBaseSlots;
+             submittedBoundaryDetailActive = cloudPlan.boundaryDetailActive;
+             submittedBandPointCount =
+               (bandBaseCellCount + replacedBandSites) * sampleCount;
+@@ -4845,6 +4860,99 @@ export class Orbit3DPointCloud {
+               return periodicDistance;
+             }
+ 
++            // Spike (hybridSpend=drop): a new cloud without the idle slots
++            // whose every row is hidden or weighted 0. Kept slots keep their
++            // order, so each tier stays one contiguous range and the raised
++            // tier still starts at boundaryDetailBaseSlots (now counted in
++            // kept slots). Slot ids shift, so the shader's per-slot density
++            // hash sees different ids.
++            function compactIdleSlots(idleSlots: number[]) {
++              const rows = sampleCount;
++              const drop = new Uint8Array(liveSlotCount);
++              let idleWithLight = 0;
++              for (const slot of idleSlots) {
++                let lit = false;
++                for (let row = 0; row < rows && !lit; row += 1) {
++                  const point = row * liveSlotCount + slot;
++                  if (resolvedCloud.sampleIndices[point] < rows && resolvedCloud.weights[point] > 0) lit = true;
++                }
++                if (lit) idleWithLight += 1;
++                else drop[slot] = 1;
++              }
++              const oldDetailBase = resolvedCloud.boundaryDetailBaseSlots;
++              const keptSlots: number[] = [];
++              let keptBelowDetail = 0;
++              for (let slot = 0; slot < liveSlotCount; slot += 1) {
++                if (drop[slot]) continue;
++                keptSlots.push(slot);
++                if (slot < oldDetailBase) keptBelowDetail += 1;
++              }
++              const kept = keptSlots.length;
++              const positions = new Float32Array(kept * rows * 3);
++              const periods = new Float32Array(kept * rows);
++              const centres = new Float32Array(kept * rows);
++              const boundaries = new Float32Array(kept * rows);
++              const weights = new Float32Array(kept * rows);
++              const sampleIndices = new Float32Array(kept * rows);
++              const rowsBySampleIndex = new Uint32Array(rows);
++              let drawn = 0;
++              for (let row = 0; row < rows; row += 1) {
++                for (let index = 0; index < kept; index += 1) {
++                  const from = row * liveSlotCount + keptSlots[index];
++                  const to = row * kept + index;
++                  positions[to * 3] = resolvedCloud.positions[from * 3];
++                  positions[to * 3 + 1] = resolvedCloud.positions[from * 3 + 1];
++                  positions[to * 3 + 2] = resolvedCloud.positions[from * 3 + 2];
++                  periods[to] = resolvedCloud.periods[from];
++                  centres[to] = resolvedCloud.centres[from];
++                  boundaries[to] = resolvedCloud.boundaries[from];
++                  weights[to] = resolvedCloud.weights[from];
++                  const sampleIndex = resolvedCloud.sampleIndices[from];
++                  sampleIndices[to] = sampleIndex;
++                  if (sampleIndex < rows) {
++                    rowsBySampleIndex[sampleIndex] += 1;
++                    if (weights[to] > 0) drawn += 1;
++                  }
++                }
++              }
++              const bytesPerSlot = rows * 8 * Float32Array.BYTES_PER_ELEMENT;
++              const detailBefore = oldDetailBase > 0 ? liveSlotCount - oldDetailBase : 0;
++              const detailAfter = oldDetailBase > 0 ? kept - keptBelowDetail : 0;
++              const cloud: OrbitCloudBuffers = {
++                ...resolvedCloud,
++                positions,
++                periods,
++                centres,
++                boundaries,
++                weights,
++                sampleIndices,
++                rowsBySampleIndex,
++                slotCount: kept,
++                boundaryDetailBaseSlots: oldDetailBase > 0 ? keptBelowDetail : 0,
++              };
++              return {
++                cloud,
++                stats: {
++                  idleSlots: idleSlots.length,
++                  idleSlotsKeptForLight: idleWithLight,
++                  droppedSlots: liveSlotCount - kept,
++                  droppedMain: (oldDetailBase > 0 ? oldDetailBase : liveSlotCount) - (oldDetailBase > 0 ? keptBelowDetail : kept),
++                  droppedDetail: detailBefore - detailAfter,
++                  slotsBefore: liveSlotCount,
++                  slotsAfter: kept,
++                  boundaryDetailBaseSlotsBefore: oldDetailBase,
++                  boundaryDetailBaseSlotsAfter: cloud.boundaryDetailBaseSlots,
++                  mainVerticesBefore: (liveSlotCount - detailBefore) * rows,
++                  mainVerticesAfter: (kept - detailAfter) * rows,
++                  detailVerticesBefore: detailBefore * rows,
++                  detailVerticesAfter: detailAfter * rows,
++                  pointBytesBefore: liveSlotCount * bytesPerSlot,
++                  pointBytesAfter: kept * bytesPerSlot,
++                  drawnAfterCompaction: drawn,
++                },
++              };
++            }
++
+             // Spike (hybridSpend): fill idle replaceable slots with children
+             // of surviving live sites, each child a jittered c inside its
+             // parent's own cell. Every choice is a function of c and the build.
