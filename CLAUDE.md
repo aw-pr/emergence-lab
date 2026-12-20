@@ -70,6 +70,8 @@ On 2026-11-24 the logistic-Mandelbrot mobile opening defaults changed (`3c7185f7
 
 On 2026-11-26 the operator approved the Levin emergence arc for the week of 30 November, alongside the hone work: five new demos after Michael Levin's work (self-sorting cells, weights as tissue, network merging, a growing neural cellular automaton and a multi-model naming game), each published as a live lab page that a Substack post links to with a GIF preview. The plan, a proposed card list and the open decisions are in `docs/plans/2026-11-26-levin-emergence-week.md`; cards number from 170.
 
+On 2026-12-19 and 20 cards 210 to 212 (hybrid light `01efbbce1`, hybrid edge `2ae8ee83a`, hybrid cull `3b31a9774`) landed on the opt-in hybrid geometry mode of the logistic-Mandelbrot, and the operator liked his desktop look. Hybrid stays opt-in and deep zoom stays parked. A throwaway spike the same day (`state/uat/hybrid-next-20261220/`) led to a go to card dropping the idle covered points; how many leaf bulbs become surfaces is to be settled by what buys visible cloud detail, not by sheeting every leaf, and nothing from the spike lands without a card. See `HANDOFF.md`.
+
 ## Worktrees and branches
 
 **Take new worktrees from `dev`.** `dev` is the live branch in practice; `main`
