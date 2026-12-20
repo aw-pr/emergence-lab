@@ -4431,18 +4431,20 @@ export class Orbit3DPointCloud {
               if (resolvedCloud.weights[point] > 0) drawnPoints += 1;
             }
 
-            packedCloud = resolvedCloud;
+            const uploadCloud = withoutIdleDarkSlots(replacement);
+
+            packedCloud = uploadCloud;
             this.pointCoverageCull = sheetCoverage !== null;
             submittedDrawnPointCount = drawnPoints;
-            submittedPositions = resolvedCloud.positions;
-            submittedPeriods = resolvedCloud.periods;
-            submittedCentres = resolvedCloud.centres;
-            submittedBoundaries = resolvedCloud.boundaries;
-            submittedWeights = resolvedCloud.weights;
-            submittedSiteCount = liveSlotCount;
+            submittedPositions = uploadCloud.positions;
+            submittedPeriods = uploadCloud.periods;
+            submittedCentres = uploadCloud.centres;
+            submittedBoundaries = uploadCloud.boundaries;
+            submittedWeights = uploadCloud.weights;
+            submittedSiteCount = uploadCloud.slotCount;
             submittedSampleCount = sampleCount;
             submittedPointBudget = cloudPlan.gpuPointBudget;
-            submittedBoundaryDetailBaseCells = resolvedCloud.boundaryDetailBaseSlots;
+            submittedBoundaryDetailBaseCells = uploadCloud.boundaryDetailBaseSlots;
             submittedBoundaryDetailActive = cloudPlan.boundaryDetailActive;
             submittedBandPointCount =
               (bandBaseCellCount + replacedBandSites) * sampleCount;
@@ -4485,6 +4487,76 @@ export class Orbit3DPointCloud {
                 }
                 resolvedCloud.sampleIndices[point] = sample;
               }
+            }
+
+            // A replaceable slot the re-use left idle, with every row hidden
+            // or at weight 0, draws nothing in any mode, so it is not
+            // uploaded. Kept slots keep their order, so each tier stays one
+            // contiguous range; the shader's density hash sees the new slot
+            // numbers.
+            function withoutIdleDarkSlots(firstIdle: number): OrbitCloudBuffers {
+              const rows = sampleCount;
+              const drop = new Uint8Array(liveSlotCount);
+              let dropped = 0;
+              for (let index = firstIdle; index < replaceableSlots.length; index += 1) {
+                const slot = replaceableSlots[index];
+                let lit = false;
+                for (let row = 0; row < rows && !lit; row += 1) {
+                  const point = row * liveSlotCount + slot;
+                  lit = resolvedCloud.sampleIndices[point] < rows
+                    && resolvedCloud.weights[point] !== 0;
+                }
+                if (!lit) {
+                  drop[slot] = 1;
+                  dropped += 1;
+                }
+              }
+              if (dropped === 0) return resolvedCloud;
+
+              const kept = liveSlotCount - dropped;
+              const oldDetailBase = resolvedCloud.boundaryDetailBaseSlots;
+              let keptBelowDetail = 0;
+              for (let slot = 0; slot < oldDetailBase; slot += 1) {
+                if (!drop[slot]) keptBelowDetail += 1;
+              }
+              const positions = new Float32Array(kept * rows * 3);
+              const periods = new Float32Array(kept * rows);
+              const centres = new Float32Array(kept * rows);
+              const boundaries = new Float32Array(kept * rows);
+              const weights = new Float32Array(kept * rows);
+              const sampleIndices = new Float32Array(kept * rows);
+              const rowsBySampleIndex = new Uint32Array(rows);
+              let to = 0;
+              for (let row = 0; row < rows; row += 1) {
+                const rowStart = row * liveSlotCount;
+                for (let slot = 0; slot < liveSlotCount; slot += 1) {
+                  if (drop[slot]) continue;
+                  const from = rowStart + slot;
+                  positions[to * 3] = resolvedCloud.positions[from * 3];
+                  positions[to * 3 + 1] = resolvedCloud.positions[from * 3 + 1];
+                  positions[to * 3 + 2] = resolvedCloud.positions[from * 3 + 2];
+                  periods[to] = resolvedCloud.periods[from];
+                  centres[to] = resolvedCloud.centres[from];
+                  boundaries[to] = resolvedCloud.boundaries[from];
+                  weights[to] = resolvedCloud.weights[from];
+                  const sampleIndex = resolvedCloud.sampleIndices[from];
+                  sampleIndices[to] = sampleIndex;
+                  if (sampleIndex < rows) rowsBySampleIndex[sampleIndex] += 1;
+                  to += 1;
+                }
+              }
+              return {
+                ...resolvedCloud,
+                positions,
+                periods,
+                centres,
+                boundaries,
+                weights,
+                sampleIndices,
+                rowsBySampleIndex,
+                slotCount: kept,
+                boundaryDetailBaseSlots: oldDetailBase > 0 ? keptBelowDetail : 0,
+              };
             }
           }
         } catch (error) {
