@@ -4918,7 +4918,7 @@ export class Orbit3DPointCloud {
     if (ground) {
       if (this.accumulationDepth) gl.enable(gl.DEPTH_TEST);
       else gl.disable(gl.DEPTH_TEST);
-      gl.depthMask(true);
+      gl.depthMask(false);
       gl.disable(gl.BLEND);
       gl.useProgram(this.groundProgram);
       gl.uniformMatrix4fv(this.groundViewProjectionUniform, false, viewProjection);
