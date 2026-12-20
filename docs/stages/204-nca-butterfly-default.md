@@ -184,3 +184,7 @@ Codex seat (verifier): this card declares Requires GUI because both seats run th
 Both roles: headless Chromium needs `--use-angle=metal --enable-gpu` for WebGL2 on this machine; the Playwright config already passes them. The thumbnail generator launches Chromium without them; on the reference it drew the butterfly as it stands, so run it as it is. Run browser checks headless. The browser oracle starts its own Vite server on port 5316 with `--strictPort`; the thumbnail generator needs a free port of your choosing (the reference used 5317). Check `lsof -nP -iTCP:<port> -sTCP:LISTEN` first, stop only a server you started, and never use 5173 or 5174, which are the operator's. Run the two oracles one after the other, not at once.
 
 The machine is shared with training and other runs, so the page may step slowly. The browser oracle waits by update count with polls of up to 400 seconds; a slow page is not a failure. Running this card's commands writes git-ignored output (`.test-build/`, `dist/`, `test-results/` and `state/uat/204-nca-butterfly-default/`); that is expected and both seats may do it.
+
+## Recovery log
+
+- Fixer round 1, dispatched 2026-12-20T14:55:41Z on base 0a75532bf3bde61463fff5849a63960e1aef0a26. Fixed from e1b31d94b949680fa8dd47b388a46292b8c66ca8 (wip/204-nca-butterfly-default-attempt-1) in 203c3d63ac9888e73ec27100786518a8b1bf0653. Text describing the per-cell fire-rate probability as a fixed fraction of cells updating on every step.. Evidence in state/uat/204-nca-butterfly-default/fix/1/evidence.md.
