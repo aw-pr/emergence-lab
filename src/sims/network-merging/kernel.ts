@@ -1,8 +1,8 @@
 import {
-  copyOutputPhase, createOptimiserState, createWorkspace, forward, initParams, meanSquaredError,
-  PARAM_COUNT, PHASE_COUNT, resetOptimiser, trainStep,
+  createOptimiserState, createWorkspace, initParams, pictureMeanSquaredError, redrawPicture,
+  PARAM_COUNT, PICTURE_QUARTERS, PICTURE_SIDE, resetOptimiser, trainStep, trainingPhase,
 } from "../weights-as-tissue/network.js";
-import { TARGET_SIZE, targetRgb } from "../weights-as-tissue/targets.js";
+import { targetRgb } from "../weights-as-tissue/targets.js";
 
 type SimParams = Record<string, number | boolean | string>;
 
@@ -62,16 +62,17 @@ const MIXTURE = TARGET_A.map((value, i) => (value + TARGET_B[i]) / 2);
 const FORK = 300;
 const FINISH = 900;
 const RATE = 0.005;
+const PICTURE_VALUES = PICTURE_SIDE * PICTURE_SIDE * 3;
 
 function placePanels(w: number, h: number): Layout {
   const short = Math.min(w, h);
   const long = Math.max(w, h);
-  if (short < TARGET_SIZE) return EMPTY;
+  if (short < PICTURE_SIDE) return EMPTY;
   const three = long >= 200 && short >= 80;
   const scale = three
-    ? Math.max(1, Math.min(Math.floor((long - 8) / (3 * TARGET_SIZE)), Math.floor((short - 8) / TARGET_SIZE)))
-    : Math.floor(short / TARGET_SIZE);
-  const size = TARGET_SIZE * scale;
+    ? Math.max(1, Math.min(Math.floor((long - 8) / (3 * PICTURE_SIDE)), Math.floor((short - 8) / PICTURE_SIDE)))
+    : Math.floor(short / PICTURE_SIDE);
+  const size = PICTURE_SIDE * scale;
   const x = Math.floor((w - size) / 2);
   const y = Math.floor((h - size) / 2);
   const panel = (x: number, y: number): Panel => ({ x, y, width: size, height: size, scale });
@@ -117,7 +118,7 @@ export class NetworkMergingKernel implements SimKernel {
   };
   private readonly work = createWorkspace();
   readonly pictures = {
-    a: new Float32Array(TARGET_A.length), b: new Float32Array(TARGET_B.length), blend: this.work.output,
+    a: new Float32Array(PICTURE_VALUES), b: new Float32Array(PICTURE_VALUES), blend: new Float32Array(PICTURE_VALUES),
   };
   private readonly adamA = createOptimiserState();
   private readonly adamB = createOptimiserState();
@@ -170,54 +171,50 @@ export class NetworkMergingKernel implements SimKernel {
   step(_dt: number): void {
     const end = Math.min(this.updates + this.perFrame, FINISH);
     const finishedThisCall = this.updates < FINISH && end === FINISH;
-    const { a, b } = this.pictures;
+    const trainedThisCall = this.updates < end;
     while (this.updates < end) {
-      const phase = this.updates % PHASE_COUNT;
+      const phase = trainingPhase(this.updates);
       if (this.siblings && this.updates < FORK) {
-        trainStep(this.networks.a, MIXTURE, this.work, this.adamA, RATE, phase, a);
+        trainStep(this.networks.a, MIXTURE, this.work, this.adamA, RATE, phase);
         this.networks.b.set(this.networks.a);
-        copyOutputPhase(a, b, phase);
         if (this.updates + 1 === FORK) {
           this.adamB.firstMoment.set(this.adamA.firstMoment);
           this.adamB.secondMoment.set(this.adamA.secondMoment);
           this.adamB.steps = this.adamA.steps;
         }
       } else {
-        trainStep(this.networks.a, TARGET_A, this.work, this.adamA, RATE, phase, a);
-        trainStep(this.networks.b, TARGET_B, this.work, this.adamB, RATE, phase, b);
-      }
-      if (!finishedThisCall) {
-        this.drawPicture(this.panels.a, a, phase);
-        this.drawPicture(this.panels.b, b, phase);
+        trainStep(this.networks.a, TARGET_A, this.work, this.adamA, RATE, phase);
+        trainStep(this.networks.b, TARGET_B, this.work, this.adamB, RATE, phase);
       }
       this.updates++;
     }
-    const blendPhase = this.calls % PHASE_COUNT;
+    const quarter = finishedThisCall ? undefined : this.calls % PICTURE_QUARTERS;
     this.calls++;
-    if (finishedThisCall) this.renderParents();
-    this.renderBlend(finishedThisCall ? undefined : blendPhase);
+    if (trainedThisCall) this.renderParents(quarter);
+    this.renderBlend(quarter);
   }
 
-  private renderParents(): void {
+  private renderParents(quarter?: number): void {
     const { a, b } = this.pictures;
-    forward(this.networks.a, this.work, undefined, a);
-    forward(this.networks.b, this.work, undefined, b);
-    this.drawPicture(this.panels.a, a);
-    this.drawPicture(this.panels.b, b);
+    redrawPicture(this.networks.a, this.work, a, quarter);
+    redrawPicture(this.networks.b, this.work, b, quarter);
+    this.drawPicture(this.panels.a, a, quarter);
+    this.drawPicture(this.panels.b, b, quarter);
   }
 
-  private renderBlend(phase?: number): void {
+  private renderBlend(quarter?: number): void {
     const alpha = this.sweep ? 1 - Math.abs(1 - 2 * ((this.calls % this.period) / this.period)) : this.heldBlend;
     this.fraction = alpha;
     const { a, b, blend } = this.networks;
     if (alpha === 0) blend.set(a);
     else if (alpha === 1) blend.set(b);
     else for (let i = 0; i < blend.length; i++) blend[i] = (1 - alpha) * a[i] + alpha * b[i];
-    const picture = forward(blend, this.work, phase);
-    this.lossA = meanSquaredError(picture, TARGET_A);
-    this.lossB = meanSquaredError(picture, TARGET_B);
+    const picture = this.pictures.blend;
+    redrawPicture(blend, this.work, picture, quarter);
+    this.lossA = pictureMeanSquaredError(picture, TARGET_A);
+    this.lossB = pictureMeanSquaredError(picture, TARGET_B);
     const panel = this.panels.blend;
-    this.drawPicture(panel, picture, phase);
+    this.drawPicture(panel, picture, quarter);
     if (panel && panel.y >= 3) {
       const row = ((panel.y - 3) * this.width + panel.x) * 3;
       const end = row + panel.width * 3;
@@ -227,18 +224,18 @@ export class NetworkMergingKernel implements SimKernel {
     }
   }
 
-  private drawPicture(panel: Panel | null, picture: Float32Array, phase?: number): void {
+  private drawPicture(panel: Panel | null, picture: Float32Array, quarter?: number): void {
     if (!panel) return;
     const stride = this.width * 3;
-    const startX = phase === undefined ? 0 : phase & 1;
-    const startY = phase === undefined ? 0 : phase >> 1;
-    const increment = phase === undefined ? 1 : 2;
-    for (let py = startY; py < TARGET_SIZE; py += increment) {
-      const row = (panel.y + (TARGET_SIZE - 1 - py) * panel.scale) * stride + panel.x * 3;
+    const startX = quarter === undefined ? 0 : quarter & 1;
+    const startY = quarter === undefined ? 0 : quarter >> 1;
+    const increment = quarter === undefined ? 1 : 2;
+    for (let py = startY; py < PICTURE_SIDE; py += increment) {
+      const row = (panel.y + (PICTURE_SIDE - 1 - py) * panel.scale) * stride + panel.x * 3;
       for (let dy = 0; dy < panel.scale; dy++) {
         const line = row + dy * stride;
-        for (let px = startX; px < TARGET_SIZE; px += increment) {
-          const src = (py * TARGET_SIZE + px) * 3;
+        for (let px = startX; px < PICTURE_SIDE; px += increment) {
+          const src = (py * PICTURE_SIDE + px) * 3;
           let dest = line + px * panel.scale * 3;
           for (let dx = 0; dx < panel.scale; dx++) {
             this.state[dest++] = picture[src];

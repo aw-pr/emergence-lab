@@ -1,18 +1,20 @@
 import {
   LAYERS,
   PARAM_COUNT,
-  PHASE_COUNT,
+  PICTURE_QUARTERS,
+  PICTURE_SIDE,
   WEIGHT_COUNT,
   SeededRandom,
   createOptimiserState,
   createWorkspace,
-  forward,
   initParams,
-  meanSquaredError,
+  pictureMeanSquaredError,
+  redrawPicture,
   resetOptimiser,
   trainStep,
+  trainingPhase,
 } from "./network.js";
-import { TARGET_IDS, TARGET_SIZE, targetRgb, type TargetId } from "./targets.js";
+import { TARGET_IDS, targetRgb, type TargetId } from "./targets.js";
 
 type ParamDescriptor = {
   key: string;
@@ -119,8 +121,8 @@ function firstFreeRectangle(
 }
 
 function smallLayout(width: number, height: number): Layout {
-  const picture = width >= TARGET_SIZE && height >= TARGET_SIZE
-    ? { x: 0, y: height - TARGET_SIZE, width: TARGET_SIZE, height: TARGET_SIZE, scale: 1 }
+  const picture = width >= PICTURE_SIDE && height >= PICTURE_SIDE
+    ? { x: 0, y: height - PICTURE_SIDE, width: PICTURE_SIDE, height: PICTURE_SIDE, scale: 1 }
     : EMPTY_LAYOUT.picture;
   const occupied: Rectangle[] = picture.width > 0 ? [picture] : [];
   const weights: WeightPanel[] = [];
@@ -147,8 +149,8 @@ function createLayout(width: number, height: number): Layout {
   const pictureLimit = landscape
     ? Math.min(height, width - matrixSide - PANEL_GAP)
     : Math.min(width, height - matrixSide - outputRows - 2 * PANEL_GAP);
-  const scale = Math.floor(pictureLimit / TARGET_SIZE);
-  const pictureSize = TARGET_SIZE * scale;
+  const scale = Math.floor(pictureLimit / PICTURE_SIDE);
+  const pictureSize = PICTURE_SIDE * scale;
   const availableWidth = landscape ? width - pictureSize - PANEL_GAP : width;
   const availableHeight = landscape ? height : height - pictureSize - PANEL_GAP;
 
@@ -278,6 +280,7 @@ export class WeightsAsTissueKernel implements SimKernel {
 
   readonly params = new Float32Array(PARAM_COUNT);
   private readonly workspace = createWorkspace();
+  private readonly picture = new Float32Array(PICTURE_SIDE * PICTURE_SIDE * CHANNELS);
   private readonly optimiser = createOptimiserState();
   private readonly brushRandom = new SeededRandom(0);
   private readonly lesionRandom = new SeededRandom(0);
@@ -294,6 +297,7 @@ export class WeightsAsTissueKernel implements SimKernel {
   private target = targetRgb(this.targetId);
   private lesionSize = 0;
   private healingCount = 0;
+  private pictureCalls = 0;
   private loss = 0;
   private learningRate = DEFAULT_LEARNING_RATE;
   private stepsPerFrame = 1;
@@ -350,13 +354,14 @@ export class WeightsAsTissueKernel implements SimKernel {
     this.lesionRandom.reset(seed ^ 0x85ebca6b);
     this.healingUntil.fill(0);
     this.healingCount = 0;
+    this.pictureCalls = 0;
     this.refreshPicture();
   }
 
   step(_dt: number): void {
     if (!this.initialised || !this.keepTraining) return;
     for (let i = 0; i < this.stepsPerFrame; i += 1) {
-      const phase = this.trainingSteps % PHASE_COUNT;
+      const phase = trainingPhase(this.trainingSteps);
       trainStep(this.params, this.target, this.workspace, this.optimiser, this.learningRate, phase);
       if (this.trainingSteps === LESION_STEP && this.lesionSize > 0) {
         this.applyOpeningLesion();
@@ -364,11 +369,11 @@ export class WeightsAsTissueKernel implements SimKernel {
         this.refreshPicture();
         return;
       }
-      this.drawPicture(phase);
     }
     this.refreshHealing();
-    this.loss = meanSquaredError(this.workspace.output, this.target);
-    this.drawWeights();
+    const quarter = this.pictureCalls % PICTURE_QUARTERS;
+    this.pictureCalls += 1;
+    this.refreshPicture(quarter);
   }
 
   readState(): Float32Array {
@@ -453,25 +458,25 @@ export class WeightsAsTissueKernel implements SimKernel {
     }
   }
 
-  private refreshPicture(): void {
-    const output = forward(this.params, this.workspace);
-    this.loss = meanSquaredError(output, this.target);
-    this.drawPicture();
+  private refreshPicture(quarter?: number): void {
+    redrawPicture(this.params, this.workspace, this.picture, quarter);
+    this.loss = pictureMeanSquaredError(this.picture, this.target);
+    this.drawPicture(quarter);
     this.drawWeights();
   }
 
-  private drawPicture(phase?: number): void {
+  private drawPicture(quarter?: number): void {
     const picture = this.panels.picture;
     if (picture.width === 0) return;
-    const output = this.workspace.output;
-    const startX = phase === undefined ? 0 : phase & 1;
-    const startY = phase === undefined ? 0 : phase >> 1;
-    const increment = phase === undefined ? 1 : 2;
-    for (let y = startY; y < TARGET_SIZE; y += increment) {
+    const output = this.picture;
+    const startX = quarter === undefined ? 0 : quarter & 1;
+    const startY = quarter === undefined ? 0 : quarter >> 1;
+    const increment = quarter === undefined ? 1 : 2;
+    for (let y = startY; y < PICTURE_SIDE; y += increment) {
       // WebGL places grid row zero at the bottom of the screen.
-      const bottom = picture.y + (TARGET_SIZE - 1 - y) * picture.scale;
-      for (let x = startX; x < TARGET_SIZE; x += increment) {
-        const src = (y * TARGET_SIZE + x) * CHANNELS;
+      const bottom = picture.y + (PICTURE_SIDE - 1 - y) * picture.scale;
+      for (let x = startX; x < PICTURE_SIDE; x += increment) {
+        const src = (y * PICTURE_SIDE + x) * CHANNELS;
         this.drawBlock(
           picture.x + x * picture.scale, bottom, picture.scale, picture.scale,
           output[src], output[src + 1], output[src + 2],

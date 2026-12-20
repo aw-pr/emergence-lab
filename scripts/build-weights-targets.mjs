@@ -7,7 +7,7 @@ const { values } = parseArgs({ options: { out: { type: "string" } } });
 const out = values.out ?? new URL("../src/sims/weights-as-tissue/targets.ts", import.meta.url);
 const art = new URL("../art/targets/", import.meta.url);
 const readme = readFileSync(new URL("README.md", art), "utf8");
-const size = 64;
+const size = 256;
 const ids = ["butterfly", "planarian", "aw-mark"];
 
 const images = ids.map((id) => {
