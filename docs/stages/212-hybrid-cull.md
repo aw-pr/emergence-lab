@@ -6,7 +6,7 @@
 - **Orchestrator:** Claude Opus 5.5 <claude-opus-5-5@local>
 - **Worker:** Claude Opus 5.5 <claude-opus-5-5@local>
 - **Verifier:** GPT-6.1 Sol <gpt-6-1-sol@local>
-- **Worker effort:** high
+- **Worker effort:** medium
 - **Verifier effort:** high
 - **Base branch:** dev
 - **Run branch:** autometta/212-hybrid-cull
@@ -15,7 +15,7 @@
 - **Requires GUI:** true
 - **Verifier panel:** false
 - **Recovery attempts:** 3
-- **Recovery attempt:** 1
+- **Recovery attempt:** 2
 - **Fix rounds:** 2
 - **Amendment authority:** park
 - **Capabilities:** browser-evidence
@@ -132,3 +132,26 @@ Timing lines (added by the orchestrator on 2026-12-19, after card 210): a seat's
 - **Seat and device:** the Sol seat runs on the same Mac and GPU as these readiness runs. The tablet viewport is desktop Chromium emulation; it says nothing about a real iPad. Corrected 2026-12-19 after card 210's first attempt: a worker or verifier started by the tick runs its browser at scheduling priority 20 (the carding chat's ran at 46 to 54), where a build reads longer and frame medians rise with host load, so the chat readings above do not describe a seat.
 - **Owed by the orchestrator before this card is queued, recorded in the run log and appended here:** the timing figures re-measured on a quiet machine, and this suite replayed red on the landed 211. Timing, done 2026-12-19 at seat priority (`taskpolicy -c utility`) on a quiet host (1-minute load 6 to 10), cost case only, on the all-levers reference. This suite: tablet 4.3, 5.0, 4.8 ms; desktop 14.0, 11.3, 8.8 ms; desktop build 14.2 s against the 22.35 s ceiling. The 210 suite: tablet 4.5, 5.0, 4.8 ms; desktop 14.7, 11.8, 9.1 ms; build 15.7 s. So the build base needs no change, and the desktop opening median sits 2.0 to 2.7 ms under the 16.7 ms ceiling that decides; because a seat's medians rise with host load, this card is queued only with the host quiet. Logs: `state/uat/210-hybrid-light/orchestrator/ab/ref212-utility-own212.log` and `ref212-utility-suite210.log` in the primary checkout (git-ignored). Red replay, done 2026-12-19 by the orchestrator against the landed 211 (`2ae8ee83a`, at dev tip `795a07531`, look worktree, the config's own server, 1-minute load 13 at the start): exit 1, 4 failed, 2 passed, 0 skipped, 3.9 min, the Predecessor red's cases with its numbers: (b) "left-end sparkle ratio" 0.675 < 0.85 (left column 0.699), (c) "left-end share within 16 levels of cloud" 0.601 < 0.75, (d) "left-end changed block share" 0 < 0.3, so the landed 211 matches the frame the guard was taken from, (e) `toMatch` on the absent attribute; (a) cloud hashes equal to the frozen ones and (f) cost pass (tablet 4.0, 4.4, 4.7 ms; desktop 9.9, 9.8, 8.5 ms; desktop build 10.5 s). Log: `state/uat/212-hybrid-cull/orchestrator/red-on-landed-211.log` in the primary checkout (git-ignored).
 - **Cold read:** GPT-6.1 Sol, other family, read-only, 2026-12-19 (`state/carding-20261218-hybrid-levers/coldread-212.md` in the primary checkout). Folded in: which desktop ceiling decides (16.7 ms, through the 210 and 211 suites); the cull is ported from the spike tip, which has the own-period test the first cull commit lacks; the drawn-points attribute counts final points after slot replacement; the delegated look is recorded in the plan. Kept as written and binding: constant counts in motion do not prove coverage follows the drawn sheet, so the source reading and the look pack decide that. No finding left unassigned.
+
+## Re-brief (attempt 2, 2026-12-20)
+
+Attempt 1's implementation is sound and is preserved. This attempt restores it and records the evidence on a quiet host; it is not a rebuild, and no code changes whatever the readings.
+
+What happened: attempt 1 changed `src/app/orbit3d.ts` and `src/app/webglRenderer.ts` and passed cases (a) to (e) with the reference's readings; the verifier passed scope, the source reading and the look pack. Every failure was a timing line read while the Mac was busy with other sessions' work (headless browsers on the same GPU, test runs, sweeps, an hourly backup). The worker's two runs of this suite failed case (f). The verifier's own run of this suite and of the 210 suite passed all six (this suite: tablet 4.4, 5.6, 5.5 ms; desktop 14.8, 12.7, 9.9 ms; build 15.4 s), and its two runs of the 211 suite failed that suite's cost case only. Criterion 1 needs a passing run from the worker as well as from the verifier, so no re-verification could clear the stage. The orchestrator did not queue this attempt until the host was quiet. Its two probes of this candidate at seat priority on the evening of 2026-12-19, taken while other sessions were using the GPU and the CPU, failed the 211 suite's cost case; a third on 2026-12-20 at 09:57Z, with no other session's browser running, passed it (tablet 4.3, 5.6, 5.1 ms; desktop 14.9, 12.6, 11.7 ms; desktop build 12.6 s). All three are in `state/uat/212-hybrid-cull/orchestrator/probe/` in the primary checkout.
+
+This attempt is cut from `dev` at `2d558faba`. Since attempt 1's base (`4e1a5f578`) `dev` has gained only other cards' documents, frozen tests, art and training files; none of them touches `src/app/orbit3d.ts`, `src/app/webglRenderer.ts` or the 210, 211 and 212 suites.
+
+Do this, in order:
+
+1. Restore the preserved work exactly: `git checkout ee647c95a156d5138a314aafa2857351bee43b8f -- src/app/orbit3d.ts src/app/webglRenderer.ts` (the commit is on `wip/212-hybrid-cull-attempt-1`). Do not tune, refactor or extend it: `git diff ee647c95a156d5138a314aafa2857351bee43b8f -- src/app/orbit3d.ts src/app/webglRenderer.ts` prints nothing, before and after your runs.
+2. Do not edit any frozen test.
+3. Quiet check, worker and verifier, before each timed suite (the 212, 211 and 210 suites): record `uptime` and `ps -Ao pri,pcpu,etime,comm -r | head -14`. If a `chrome-headless-shell` that is not yours is running (another session using the same GPU; yours show the priority of your own seat and your own start time), wait and look again each minute, for at most ten minutes; then run the suite whatever the state, and record what you saw and how long you waited. Do not wait on the load average: your own previous suite raises it by 20 or more for several minutes. This serves the card's quiet-host condition; it changes no bound and no count of permitted runs.
+4. Worker: run in the foreground, one command at a time, with nothing else of yours running: the quiet check, then `HYBRID_212=1 npx playwright test -c e2e/hybrid-cull-212.config.ts`, then `npm run verify`. That suite is the only timed receipt criterion 1 asks of the worker. Do not run the 211, 210 or cycling suites: the Regression list is the verifier's, and every extra browser run lengthens the time the host must stay quiet.
+5. If the suite fails only on a timing line of case (f), record the readings and the quiet check, wait five minutes, repeat the quiet check and run it once more, and no more than once. Do not change code to chase a timing reading. If it fails again, return `partial` with both sets of readings. A failure in cases (a) to (e) is not expected: return it with the output and do not rework the cull.
+6. Write the envelope as the card says, with every run of the suite in it (not only the last), each quiet check, the look-pack path and the output of the `git diff` in step 1.
+
+Worker effort is medium for this attempt because the work is a restore and a run; the pairing is unchanged.
+
+## Recovery log
+
+- Attempt 1, dispatched 2026-12-19T20:11:04Z from `4e1a5f578`: worker returned `partial` (two runs of this suite, each 5 passed and 1 failed, case (f) only), then verifier FAIL at 21:15Z on criteria 1, 2, 6, 7 and 8, all classed environment: no passing worker receipt for criterion 1, and the 211 suite's cost case failed in both permitted runs (tablet 8.6 and 8.1 ms, then 10.0 and 12.1 ms, against 7.5 and 7.3 ms; desktop opening 20.4 then 19.5 ms against 16.7 ms), while the verifier's own 212 and 210 runs passed all six. Referee ruling `park`, recommending a second attempt on the preserved candidate with the card and frozen suites unchanged; no fixer round was used. The verdict, envelope, referee ruling and logs are retained under `state/uat/212-hybrid-cull/attempt-1/` in the primary checkout, and the work is preserved at `wip/212-hybrid-cull-attempt-1` (`ee647c95a`). Diagnosis: host contention from other sessions, not an implementation defect and not a test defect (`state/uat/212-hybrid-cull/orchestrator/probe/` holds the orchestrator's probes with a process sample beside each). Repair: none to the code; this re-brief restores the preserved work and adds a check for other sessions' browsers before each timed suite. The operator approved the second attempt on 2026-12-20 ("go now"). Next attempt is 2 of 3; a timing-only failure of attempt 2 parks the stage for the operator.
