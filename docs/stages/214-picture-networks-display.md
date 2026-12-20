@@ -163,3 +163,7 @@ Write `state/envelopes/214-picture-networks-display.json` with `stage_id`, `stat
 ## Family-specific notes
 
 Both seats need a browser and this card declares Requires GUI. A Codex seat reaches the headless graphics browser only because of that line; without the two Chromium flags WebGL2 sims crash headless. Running the commands writes git-ignored output (`.test-build/`, `dist/`, `test-results/`, `state/uat/`); that is expected and is not a change to the tree.
+
+## Recovery log
+
+- Fixer round 1, dispatched 2026-12-20T13:42:55Z on base 39cd53d06bcb32db48a877453e6c8758e623900c. Fixed from f7201749e4bf63318c217e1f70816e43307e501b (wip/214-picture-networks-display-attempt-1) in 9065cd01a5808fc5cd8ab6153701268fb797cbd0. Canvas attributes advertise GPU success based on command submission alone., Every selectable non-RGB palette disables 256-point rendering for both recognised kernels., Pass failures that are not JavaScript exceptions, or that happen after some panels are drawn, are not detected or rolled back., Runtime GPU failures can leave stale or partially composited panels instead of the complete CPU grid.. Evidence in state/uat/214-picture-networks-display/fix/1/evidence.md.
