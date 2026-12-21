@@ -1738,3 +1738,423 @@ test("destroy releases state and leaves step/readState safe", () => {
 test("selfTest passes", () => {
   assert.equal(selfTest(), true);
 });
+
+// Fixed point and 2-cycle of z -> z^2 + c on the main cardioid's rim, where
+// the fixed point's multiplier is e^{i theta}.
+function cardioidRim(theta) {
+  const lRe = Math.cos(theta);
+  const lIm = Math.sin(theta);
+  const cRe = lRe / 2 - (lRe * lRe - lIm * lIm) / 4;
+  const cIm = lIm / 2 - (2 * lRe * lIm) / 4;
+  // The 2-cycle solves z^2 + z + c + 1 = 0.
+  const dRe = -3 - 4 * cRe;
+  const dIm = -4 * cIm;
+  const modulus = Math.hypot(dRe, dIm);
+  const sRe = Math.sqrt((modulus + dRe) / 2);
+  const sIm = Math.sign(dIm || 1) * Math.sqrt((modulus - dRe) / 2);
+  return {
+    cRe,
+    cIm,
+    fixed: { re: lRe / 2, im: lIm / 2 },
+    twoCycle: [
+      { re: (-1 + sRe) / 2, im: sIm / 2 },
+      { re: (-1 - sRe) / 2, im: -sIm / 2 },
+    ],
+  };
+}
+
+test("a period-doubling seam away from the root keeps the child's own cycle, not the parent's", () => {
+  const rim = cardioidRim(Math.PI - 0.3);
+  const [first] = rim.twoCycle;
+  const heights = surface.orbitChildSeamHeights(
+    2, first.re + 0.01, first.im - 0.01, rim.cRe, rim.cIm, rim.cRe, rim.cIm, null, 2,
+  );
+  assert.ok(heights);
+  const exact = rim.twoCycle.map((point) => point.re).sort((a, b) => a - b);
+  const own = [...heights].sort((a, b) => a - b);
+  for (let rank = 0; rank < 2; rank += 1) {
+    assert.ok(Math.abs(own[rank] - exact[rank]) < 1e-9);
+    assert.ok(Math.abs(own[rank] - rim.fixed.re) > 0.05);
+  }
+  // The phase follows the outer vertex's heights.
+  const phased = surface.orbitChildSeamHeights(
+    2, first.re + 0.01, first.im - 0.01, rim.cRe, rim.cIm, rim.cRe, rim.cIm, [own[1], own[0]], 2,
+  );
+  assert.ok(Math.abs(phased[0] - own[1]) < 1e-9);
+  assert.ok(Math.abs(phased[1] - own[0]) < 1e-9);
+});
+
+test("the contact root is found where the child's tip meets the parent at the parent's heights", () => {
+  for (const [k, theta, root] of [
+    [2, Math.PI, { re: -0.75, im: 0 }],
+    [3, (2 * Math.PI) / 3, { re: -0.125, im: Math.sqrt(3) * 3 / 8 }],
+  ]) {
+    const near = cardioidRim(theta - 0.05);
+    const found = surface.orbitContactRoot(
+      1, k, near.fixed.re, near.fixed.im, near.cRe, near.cIm, 2,
+    );
+    assert.ok(found, `root for k = ${k}`);
+    assert.ok(Math.hypot(found.cRe - root.re, found.cIm - root.im) < 1e-9);
+    // At the root the parent's fixed point is Re(lambda / 2) = cos(theta) / 2.
+    assert.ok(Math.abs(found.heights[0] - Math.cos(theta) / 2) < 1e-9);
+    // The outward normal points out of the cardioid, away from its centre.
+    assert.ok(found.normalRe * root.re + found.normalIm * root.im > 0);
+  }
+  // On the root itself the child's own 2-cycle is the parent's fixed point
+  // twice over, so a tip given the root's heights closes with no gap.
+  const atRoot = cardioidRim(Math.PI);
+  assert.ok(Math.abs(atRoot.twoCycle[0].re - atRoot.fixed.re) < 1e-7);
+  assert.ok(Math.abs(atRoot.twoCycle[1].re - atRoot.fixed.re) < 1e-7);
+});
+
+test("tip snaps move the nearest seam on each side onto the root, or only set its heights when one is on it", () => {
+  // Each seam's distance and side are measured from its own root's grid point.
+  const seam = (x, y, root = { key: "r", x: 10, y: 20 }) => ({
+    x,
+    y,
+    heights: [0],
+    own: [0.5],
+    tip: {
+      rootKey: root.key,
+      distance: Math.hypot(x - root.x, y - root.y),
+      side: y < root.y ? -1 : 1,
+      gx: root.x,
+      gy: root.y,
+      heights: [-0.25],
+    },
+  });
+  const other = { key: "other", x: 10, y: 19.6 };
+  const seams = [seam(10, 19.4), seam(10, 19.7), seam(10, 20.4), seam(10, 20.9), seam(10, 19.8, other)];
+  surface.pickOrbitTipSnaps(seams);
+  const moved = seams.filter((entry) => entry.from !== undefined);
+  assert.deepEqual(moved.map((entry) => +entry.tip.distance.toFixed(6)).sort(), [0.2, 0.3, 0.4]);
+  for (const entry of moved) {
+    assert.deepEqual([entry.x, entry.y], [entry.tip.gx, entry.tip.gy]);
+    assert.equal(entry.own, null);
+    assert.equal(entry.atTip, true);
+    assert.deepEqual(entry.heights, [-0.25]);
+  }
+  // Farther on its side than the nearest, and beyond 0.75 cells: both stay.
+  assert.deepEqual([seams[0].x, seams[0].y, seams[0].own], [10, 19.4, [0.5]]);
+  assert.deepEqual([seams[3].x, seams[3].y, seams[3].own], [10, 20.9, [0.5]]);
+
+  const onRoot = [seam(10, 20.01), seam(10, 19.7)];
+  surface.pickOrbitTipSnaps(onRoot);
+  assert.deepEqual([onRoot[0].x, onRoot[0].y, onRoot[0].own, onRoot[0].heights, onRoot[0].from], [10, 20.01, null, [-0.25], undefined]);
+  assert.deepEqual([onRoot[1].x, onRoot[1].y, onRoot[1].own], [10, 19.7, [0.5]]);
+});
+
+// Period 1 on the left, period 2 on the right of a 4 x 3 grid.
+function seamFixture() {
+  const sampler = (x) => x < 1.5
+    ? { samples: new Float32Array([0.1, 0.1]), period: 1, interior: 0.3, boundary: 0.2, escaped: false }
+    : { samples: new Float32Array([-0.3, 0.3]), period: 2, interior: 0.6, boundary: 0.2, escaped: false };
+  return { sampler, cells: analyticSurfaceCells(4, 3, 2, sampler) };
+}
+
+function assertNormalsFaceUp(mesh) {
+  const used = new Set(mesh.indices);
+  for (const vertex of used) assert.ok(mesh.normals[vertex * 3 + 2] >= 0, `vertex ${vertex} faces down`);
+  for (let offset = 0; offset < mesh.indices.length; offset += 3) {
+    const signs = [0, 1, 2].map((corner) => Math.sign(mesh.normals[mesh.indices[offset + corner] * 3 + 2]));
+    assert.ok(!(signs.includes(1) && signs.includes(-1)), `triangle ${offset / 3} has mixed-sign normals`);
+  }
+}
+
+// Located seams leave some polygons wound against the grid, so
+// assertMeshTopology applies only to meshes built without them.
+test("seam vertices keep the located heights unsmoothed, and the seam mesh stays sound", () => {
+  const { sampler, cells } = seamFixture();
+  // Curved along the seam, so averaging a seam chain would move its middle.
+  const seamHeight = (y, period, rank) => (period === 1 ? 0.1 : (rank === 0 ? -0.2 : 0.2)) + 0.2 * y * y;
+  const mesh = surface.buildOrbitSurface(cells, surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP, {
+    sampler,
+    seam: (first, second, period, rank) => {
+      const y = (first.y + second.y) / 2;
+      return { x: (first.x + second.x) / 2, y, height: seamHeight(y, period, rank) };
+    },
+  });
+  let seamVertices = 0;
+  for (let vertex = 0; vertex < mesh.positions.length / 3; vertex += 1) {
+    if (Math.abs(mesh.positions[vertex * 3] - 1.5) > 1e-9) continue;
+    seamVertices += 1;
+    const y = mesh.positions[vertex * 3 + 1];
+    assert.ok(Math.abs(mesh.positions[vertex * 3 + 2] - seamHeight(y, mesh.periods[vertex], mesh.ranks[vertex])) < 1e-6);
+  }
+  assert.ok(seamVertices >= 9);
+  assertMeshSound(mesh);
+  assertNormalsFaceUp(mesh);
+});
+
+test("a seam fold does not turn a vertex normal down or give a triangle mixed-sign normals", () => {
+  const { sampler, cells } = seamFixture();
+  // Moving the child's seam vertices into its own cells folds its seam
+  // triangles over in the grid plane, which turns eight of this mesh's
+  // accumulated vertex normals down unless each face is oriented upward.
+  const mesh = surface.buildOrbitSurface(cells, surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP, {
+    sampler,
+    seam: (first, second, period, rank) => {
+      const y = (first.y + second.y) / 2;
+      return {
+        x: (first.x + second.x) / 2 + (period === 2 ? 0.4 : 0),
+        y,
+        height: (period === 1 ? 0.1 : (rank === 0 ? -0.3 : 0.3)) + 0.02 * y * y,
+      };
+    },
+  });
+  assert.ok(mesh.indices.length > 0);
+  assertMeshSound(mesh);
+  assertNormalsFaceUp(mesh);
+});
+
+test("a seam moved onto its root closes the child onto the parent there and nowhere else", () => {
+  const { sampler, cells } = seamFixture();
+  const parent = 0.1;
+  const child = (rank) => (rank === 0 ? -0.3 : 0.3);
+  const root = { x: 1.3, y: 1 };
+  const mesh = surface.buildOrbitSurface(cells, surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP, {
+    sampler,
+    seam: (first, second, period, rank) => {
+      if (first.y === root.y && second.y === root.y) return { ...root, height: parent };
+      return {
+        x: (first.x + second.x) / 2,
+        y: (first.y + second.y) / 2,
+        height: period === 1 ? parent : child(rank),
+      };
+    },
+  });
+  const at = (x, y) => Array.from({ length: mesh.positions.length / 3 }, (_value, index) => index)
+    .filter((index) =>
+      Math.abs(mesh.positions[index * 3] - x) < 1e-6 && Math.abs(mesh.positions[index * 3 + 1] - y) < 1e-6);
+  const tip = at(root.x, root.y);
+  assert.deepEqual([...new Set(tip.map((vertex) => mesh.periods[vertex]))].sort(), [1, 2]);
+  assert.deepEqual([...new Set(tip.filter((vertex) => mesh.periods[vertex] === 2).map((vertex) => mesh.ranks[vertex]))].sort(), [0, 1]);
+  for (const vertex of tip) assert.ok(Math.abs(mesh.positions[vertex * 3 + 2] - parent) < 1e-6);
+  for (const y of [0, 2]) {
+    const childSeam = at(1.5, y).filter((vertex) => mesh.periods[vertex] === 2);
+    assert.equal(childSeam.length, 2);
+    for (const vertex of childSeam) {
+      assert.ok(Math.abs(mesh.positions[vertex * 3 + 2] - child(mesh.ranks[vertex])) < 1e-6);
+    }
+  }
+  assertMeshSound(mesh);
+  assertNormalsFaceUp(mesh);
+});
+
+test("locating seams alone makes the same seam calls as a full build and builds no mesh", () => {
+  const sampler = (x, y) => {
+    const side = x + 0.37 * y - 2.15;
+    return side <= 0
+      ? { samples: new Float32Array([0.08 + x * 0.01, 0.08 + x * 0.01]), period: 1, interior: 0.25, boundary: 0.2, escaped: false }
+      : { samples: new Float32Array([-0.22 + y * 0.005, 0.22 + y * 0.005]), period: 2, interior: 0.55, boundary: 0.2, escaped: false };
+  };
+  const cells = analyticSurfaceCells(4, 4, 2, sampler);
+  const options = (calls) => ({
+    sampler,
+    refinedCells: [
+      { x: 1, y: 0, depth: 2 },
+      { x: 1, y: 1, depth: 2 },
+      { x: 0, y: 2, depth: 2 },
+    ],
+    seam: (first, second, period, rank) => {
+      calls.push(`${first.x},${first.y}|${second.x},${second.y}|${period}|${rank}`);
+      return { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2, height: period === 1 ? 0.1 : (rank === 0 ? -0.2 : 0.2) };
+    },
+  });
+  const located = [];
+  const built = [];
+  assert.equal(
+    surface.locateOrbitSurfaceSeams(cells, surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP, options(located)),
+    undefined,
+  );
+  const mesh = surface.buildOrbitSurface(cells, surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP, options(built));
+  assert.ok(mesh.indices.length > 0);
+  assert.ok(located.length > 0);
+  assert.deepEqual([...located].sort(), [...built].sort());
+});
+
+test("a triangle touching a tip seam vertex is kept past the height-jump limit, and the same triangle without the tip is dropped", () => {
+  const { sampler, cells } = seamFixture();
+  const tipRow = 1;
+  const build = (tip) => surface.buildOrbitSurface(cells, surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP, {
+    sampler,
+    seam: (first, second, period, rank) => {
+      const onTipEdge = first.y === tipRow && second.y === tipRow;
+      const own = rank === 0 ? -0.3 : 0.3;
+      // On the tip edge rank 1 stands 0.4 above its neighbours, beyond the
+      // 0.35 jump limit.
+      const height = period === 1 ? 0.1 : onTipEdge && rank === 1 ? 0.7 : own;
+      return {
+        x: (first.x + second.x) / 2,
+        y: (first.y + second.y) / 2,
+        height,
+        tip: tip && onTipEdge,
+      };
+    },
+  });
+  const tipVertices = (mesh) => Array.from({ length: mesh.positions.length / 3 }, (_value, index) => index)
+    .filter((vertex) => mesh.periods[vertex] === 2 && mesh.ranks[vertex] === 1 &&
+      Math.abs(mesh.positions[vertex * 3] - 1.5) < 1e-6 && Math.abs(mesh.positions[vertex * 3 + 1] - tipRow) < 1e-6);
+  const spans = (mesh, vertex) => {
+    const out = [];
+    for (let offset = 0; offset < mesh.indices.length; offset += 3) {
+      const corners = [0, 1, 2].map((corner) => mesh.indices[offset + corner]);
+      if (!corners.includes(vertex)) continue;
+      const z = corners.map((corner) => mesh.positions[corner * 3 + 2]);
+      out.push(Math.max(...z) - Math.min(...z));
+    }
+    return out;
+  };
+  const kept = build(true);
+  const dropped = build(false);
+  const [keptTip] = tipVertices(kept);
+  const [droppedTip] = tipVertices(dropped);
+  assert.notEqual(keptTip, undefined);
+  assert.notEqual(droppedTip, undefined);
+  const keptSpans = spans(kept, keptTip);
+  assert.ok(keptSpans.some((span) => span > surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP));
+  assert.ok(spans(dropped, droppedTip).every((span) => span <= surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP));
+  assert.ok(kept.indices.length > dropped.indices.length);
+  assertMeshSound(kept);
+});
+
+test("a child seam continuation keeps to its own cycle instead of jumping to another of the same period", () => {
+  const period = 6;
+  const outer = { re: 0.38285174687687606, im: 0.21659459983375923 };
+  const seed = { re: 0.4786955583759909, im: 0.3840326760496172 };
+  const seam = { re: 0.37485174687687606, im: 0.20659459983375922 };
+  const outerHeights = [];
+  let zr = seed.re;
+  let zi = seed.im;
+  for (let step = 0; step < period; step += 1) {
+    const nextRe = zr * zr - zi * zi + outer.re;
+    zi = 2 * zr * zi + outer.im;
+    zr = nextRe;
+    outerHeights.push(zr);
+  }
+  const cycle = surface.continueOrbitCycleAlong(period, seed.re, seed.im, outer.re, outer.im, seam.re, seam.im);
+  assert.notEqual(cycle, null, "the continuation reaches the seam");
+  assert.ok(Math.abs(cycle.multiplier - 1.246119) < 1e-5, `multiplier ${cycle.multiplier}`);
+  const heights = surface.orbitChildSeamHeights(
+    period, seed.re, seed.im, outer.re, outer.im, seam.re, seam.im, outerHeights, 2,
+  );
+  assert.notEqual(heights, null, "the seam keeps the child's own heights");
+  assert.equal(heights.length, period);
+  // One Newton solve from the seed straight to the seam lands on a cycle of
+  // multiplier 30.3; continued along the segment it has multiplier 1.246.
+  const continued = [0.498682, 0.344519, -0.044363, -0.130053, 0.371194, 0.483978];
+  const rotation = Array.from({ length: period }, (_value, shift) => shift).find((shift) =>
+    continued.every((height, k) => Math.abs(heights[(k + shift) % period] - height) < 1e-5));
+  assert.notEqual(rotation, undefined, `heights ${heights.map((h) => h.toFixed(6)).join(", ")}`);
+});
+
+// Plan overlap of two triangles' interiors (Sutherland-Hodgman), in cells squared.
+function planOverlapArea(first, second) {
+  const twice = (p) => (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
+  const turn = twice(second) > 0 ? 1 : -1;
+  let polygon = first;
+  for (let edge = 0; edge < 3 && polygon.length > 0; edge += 1) {
+    const a = second[edge];
+    const b = second[(edge + 1) % 3];
+    const side = (p) => turn * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]));
+    const input = polygon;
+    polygon = [];
+    for (let index = 0; index < input.length; index += 1) {
+      const p = input[index];
+      const q = input[(index + 1) % input.length];
+      if (side(p) >= 0) polygon.push(p);
+      if ((side(p) >= 0) !== (side(q) >= 0)) {
+        const t = side(p) / (side(p) - side(q));
+        polygon.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]);
+      }
+    }
+  }
+  let area = 0;
+  for (let index = 0; index < polygon.length; index += 1) {
+    const p = polygon[index];
+    const q = polygon[(index + 1) % polygon.length];
+    area += p[0] * q[1] - q[0] * p[1];
+  }
+  return Math.abs(area) / 2;
+}
+
+function assertNoSheetOverlap(mesh) {
+  const triangles = [];
+  for (let offset = 0; offset < mesh.indices.length; offset += 3) {
+    const corners = [0, 1, 2].map((corner) => mesh.indices[offset + corner]);
+    triangles.push({
+      sheet: `${mesh.periods[corners[0]]}|${mesh.ranks[corners[0]]}`,
+      plan: corners.map((vertex) => [mesh.positions[vertex * 3], mesh.positions[vertex * 3 + 1]]),
+      heights: corners.map((vertex) => mesh.positions[vertex * 3 + 2]),
+    });
+  }
+  for (let i = 0; i < triangles.length; i += 1) {
+    for (let j = i + 1; j < triangles.length; j += 1) {
+      if (triangles[i].sheet !== triangles[j].sheet) continue;
+      const overlap = planOverlapArea(triangles[i].plan, triangles[j].plan);
+      const sameHeights = triangles[i].heights.every((h) => triangles[j].heights.some((g) => Math.abs(h - g) < 1e-6));
+      assert.ok(overlap < 1e-6 || sameHeights, `triangles ${i} and ${j} of sheet ${triangles[i].sheet} overlap by ${overlap}`);
+    }
+  }
+}
+
+test("a tip move that would fold the child sheet over itself keeps the seam in place at the root's heights", () => {
+  const { sampler, cells } = seamFixture();
+  const root = { x: 2.1, y: 0.75 };
+  const parent = 0.1;
+  const seams = new Map();
+  const seamOf = (first, second) => {
+    const key = [first, second].map((p) => `${p.x},${p.y}`).sort().join("|");
+    if (!seams.has(key)) {
+      const x = (first.x + second.x) / 2;
+      const y = (first.y + second.y) / 2;
+      seams.set(key, {
+        x,
+        y,
+        heights: [parent],
+        own: [-0.3, 0.3],
+        tip: { rootKey: "root", distance: Math.hypot(x - root.x, y - root.y), side: y < root.y ? -1 : 1, gx: root.x, gy: root.y, heights: [parent] },
+      });
+    }
+    return seams.get(key);
+  };
+  const options = {
+    sampler,
+    seam: (first, second, period, rank) => {
+      const seam = seamOf(first, second);
+      return {
+        x: seam.x,
+        y: seam.y,
+        height: period === 2 && seam.own ? seam.own[rank] : seam.heights[0],
+        tip: seam.atTip,
+        from: seam.from,
+      };
+    },
+  };
+  surface.locateOrbitSurfaceSeams(cells, surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP, options);
+  surface.pickOrbitTipSnaps([...seams.values()]);
+  // Both seams 0.65 cells from the root, one each side, are picked to move.
+  assert.deepEqual([...seams.values()].filter((seam) => seam.from).map((seam) => [seam.from.x, seam.from.y]).sort(), [[1.5, 0.5], [1.5, 1]]);
+  const mesh = surface.buildOrbitSurface(cells, surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP, options);
+  assertMeshSound(mesh);
+  assertNoSheetOverlap(mesh);
+  const used = new Set(mesh.indices);
+  for (const rank of [0, 1]) {
+    assert.ok(
+      [...used].some((vertex) => mesh.periods[vertex] === 2 && mesh.ranks[vertex] === rank &&
+        Math.abs(mesh.positions[vertex * 3 + 2] - parent) < 1e-6),
+      `child rank ${rank} reaches the parent`,
+    );
+  }
+  const at = (vertex, x, y) => Math.abs(mesh.positions[vertex * 3] - x) < 1e-6 && Math.abs(mesh.positions[vertex * 3 + 1] - y) < 1e-6;
+  for (const [x, y] of [[1.5, 0.5], [1.5, 1]]) {
+    for (const rank of [0, 1]) {
+      const kept = [...used].filter((vertex) => mesh.periods[vertex] === 2 && mesh.ranks[vertex] === rank && at(vertex, x, y));
+      assert.ok(kept.length > 0, `child rank ${rank} keeps its seam vertex at (${x}, ${y})`);
+      for (const vertex of kept) {
+        assert.ok(Math.abs(mesh.positions[vertex * 3 + 2] - parent) < 1e-6, `rank ${rank} at (${x}, ${y}) carries the root's height`);
+      }
+    }
+  }
+  assert.ok(![...used].some((vertex) => at(vertex, root.x, root.y)), "no used vertex lies at the root");
+});

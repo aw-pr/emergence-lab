@@ -37,6 +37,11 @@ import {
 } from "./orbitRefineLevels.ts";
 import {
   buildOrbitSurface,
+  locateOrbitSurfaceSeams,
+  orbitChildSeamHeights,
+  orbitContactRoot,
+  pickOrbitTipSnaps,
+  type OrbitTipSeam,
   isOrbitSurfaceCloudBandSample,
   orbitSurfaceCurveContains,
   orbitSurfaceCloudRefinementOffsets,
@@ -46,6 +51,8 @@ import {
   type OrbitSurfaceDiagnosticMode,
   type OrbitSurfaceBoundaryPolyline,
   type OrbitSurfaceCurveProximity,
+  type OrbitSurfaceBuildOptions,
+  type OrbitSurfaceCells,
   type OrbitSurfaceMesh,
   type OrbitSurfaceRefinedCell,
   type OrbitSurfaceSample,
@@ -942,6 +949,8 @@ const SURFACE_EDGE_FIELD_TEXTURE_UNIT = 4;
 const SHEET_EDGE_MASK_SIGMA_CELLS = 0.85;
 /** The outline distance field is clamped to this many cells either side. */
 const SHEET_EDGE_FIELD_LIMIT_CELLS = 3;
+/** A root found further than this from its seam belongs to another contact. */
+const TIP_SEARCH_CELLS = 6;
 /**
  * A quad within the band of the outline, or beside a seam, is subdivided
  * until its bilinear heights sit within the budget of the exact cycle at the
@@ -3729,22 +3738,55 @@ export class Orbit3DPointCloud {
       return sample;
     };
 
-    /**
-     * A p to kp seam on one mesh edge. The seam is where the
-     * p-cycle's multiplier reaches modulus 1, found by bisection on the
-     * continued cycle; both sheets take the p-cycle's heights there, so the
-     * k sheets that split off meet the sheet they split from.
-     */
+    /** The kp sheet's sampled heights at the outer end of a seam edge. */
+    const outerSeamHeights = (
+      point: { x: number; y: number },
+      period: number,
+    ): number[] | null => {
+      if (Number.isInteger(point.x) && Number.isInteger(point.y)) {
+        const cell = point.y * sampleWidth + point.x;
+        if (periods[cell] !== period || escaped[cell] !== 0) return null;
+        return Array.from({ length: period }, (_, k) => samples[cell * sampleCount + k]);
+      }
+      const sample = sampleEdgePoint(point.x, point.y);
+      if (sample.period !== period || sample.escaped) return null;
+      const offset = Math.max(0, Math.floor(sample.sampleOffset ?? 0));
+      return Array.from({ length: period }, (_, k) => sample.samples[offset + k]);
+    };
+    /** Inverse of cellParameter, including the rows interpolated to the axis. */
+    const gridOfParameter = (cRe: number, cIm: number): [number, number] => {
+      const gx = ((cRe - RE_MIN) / (RE_MAX - RE_MIN)) * sampleWidth - 0.5;
+      const middle = Math.floor(sampleHeight / 2);
+      if (cIm === 0) return [gx, middle];
+      const side = cIm > 0 ? 1 : -1;
+      const fraction = cIm / gridImaginary(middle + side, sampleHeight);
+      if (fraction < 1) return [gx, middle + side * fraction];
+      return [gx, ((cIm - IM_MIN) / (IM_MAX - IM_MIN)) * sampleHeight - 0.5];
+    };
     const seamCache = new Map<
       string,
-      { x: number; y: number; heights: number[]; shift: number } | null
+      (OrbitTipSeam & { shift: number }) | null
     >();
+    /**
+     * A p to kp seam on one mesh edge. The seam is where the p-cycle's
+     * multiplier reaches modulus 1, found by bisection on the continued
+     * cycle. The p sheet takes the p-cycle's heights there; the kp sheet keeps
+     * its own continued cycle, phased to its outer vertex, so it does not
+     * stand a wall up to the parent across the edge. Only where that cycle
+     * cannot be continued does it fall back to the p-cycle's heights.
+     */
     const locateSeam = (
       first: { x: number; y: number; period: number },
       second: { x: number; y: number; period: number },
       period: number,
       rank: number,
-    ): { x: number; y: number; height: number } | null => {
+    ): {
+      x: number;
+      y: number;
+      height: number;
+      tip?: boolean;
+      from?: { x: number; y: number };
+    } | null => {
       const low = Math.min(first.period, second.period);
       const high = Math.max(first.period, second.period);
       if (low <= 0 || high === low || high % low !== 0) {
@@ -3829,7 +3871,30 @@ export class Orbit3DPointCloud {
                   shift = phase;
                 }
               }
-              seam = { x: point.x, y: point.y, heights, shift };
+              const [fromRe, fromIm] = cellParameter(
+                outerSeed % sampleWidth,
+                Math.floor(outerSeed / sampleWidth),
+              );
+              const own = orbitChildSeamHeights(
+                high, cycleRe[outerSeed], cycleIm[outerSeed], fromRe, fromIm,
+                point.cRe, point.cIm, outerSeamHeights(outer, high), SAMPLE_CLIP,
+              );
+              seam = { x: point.x, y: point.y, heights, shift, own };
+              const root = orbitContactRoot(
+                low, high / low, inside.re, inside.im, point.cRe, point.cIm, SAMPLE_CLIP,
+              );
+              if (root) {
+                const [gx, gy] = gridOfParameter(root.cRe, root.cIm);
+                const distance = Math.hypot(gx - point.x, gy - point.y);
+                if (distance <= TIP_SEARCH_CELLS) {
+                  const rootIm = Math.abs(root.cIm) < 5e-6 ? 0 : root.cIm;
+                  const rootKey = `${root.cRe.toFixed(5)},${rootIm.toFixed(5)}|${low}|${high}`;
+                  const nx = root.normalRe / ((RE_MAX - RE_MIN) / sampleWidth);
+                  const ny = root.normalIm / ((IM_MAX - IM_MIN) / sampleHeight);
+                  const side = Math.sign(nx * (point.y - gy) - ny * (point.x - gx)) || 1;
+                  seam.tip = { rootKey, distance, side, gx, gy, heights: root.heights };
+                }
+              }
             }
           }
         }
@@ -3841,7 +3906,11 @@ export class Orbit3DPointCloud {
       return {
         x: seam.x,
         y: seam.y,
-        height: seam.heights[(period === low ? rank : rank + seam.shift) % low],
+        height: period === high && seam.own
+          ? seam.own[rank]
+          : seam.heights[(period === low ? rank : rank + seam.shift) % low],
+        tip: seam.atTip,
+        from: seam.from,
       };
     };
 
@@ -4109,43 +4178,45 @@ export class Orbit3DPointCloud {
 
       let mesh: OrbitSurfaceMesh | null = null;
       try {
-        mesh = buildOrbitSurface(
-          {
-            width: sampleWidth,
-            height: sampleHeight,
-            sampleCount,
-            samples,
-            sampleCentres,
-            periods,
-            // The sheet shader reads sorted per-sample centres; interiors
-            // remains the column-mean fallback for legacy surface callers.
-            interiors: centres,
-            boundaries,
-            dissolves,
-            escaped,
+        const surfaceCells: OrbitSurfaceCells = {
+          width: sampleWidth,
+          height: sampleHeight,
+          sampleCount,
+          samples,
+          sampleCentres,
+          periods,
+          // The sheet shader reads sorted per-sample centres; interiors
+          // remains the column-mean fallback for legacy surface callers.
+          interiors: centres,
+          boundaries,
+          dissolves,
+          escaped,
+        };
+        const surfaceOptions: OrbitSurfaceBuildOptions = {
+          sampler: sampleEdgePoint,
+          refinedCells,
+          // The dilated cells carry no chaos to trim against: the outline
+          // is cut per fragment from the edge field.
+          skipChaosTrim: true,
+          // Sample k is one branch of the cycle across a whole component
+          // (prepareEdgeDilation), so the branches are meshed in the
+          // cycle's own phase order, not by height.
+          keepSampleOrder: true,
+          seam: locateSeam,
+          joinable: (a, b, c) => {
+            const ia = componentId[a];
+            const ib = componentId[b];
+            const ic = componentId[c];
+            return (ia === 0 || ib === 0 || ia === ib) &&
+              (ia === 0 || ic === 0 || ia === ic) &&
+              (ib === 0 || ic === 0 || ib === ic);
           },
-          ORBIT_SURFACE_MAX_HEIGHT_JUMP,
-          {
-            sampler: sampleEdgePoint,
-            refinedCells,
-            // The dilated cells carry no chaos to trim against: the outline
-            // is cut per fragment from the edge field.
-            skipChaosTrim: true,
-            // Sample k is one branch of the cycle across a whole component
-            // (prepareEdgeDilation), so the branches are meshed in the
-            // cycle's own phase order, not by height.
-            keepSampleOrder: true,
-            seam: locateSeam,
-            joinable: (a, b, c) => {
-              const ia = componentId[a];
-              const ib = componentId[b];
-              const ic = componentId[c];
-              return (ia === 0 || ib === 0 || ia === ib) &&
-                (ia === 0 || ic === 0 || ia === ic) &&
-                (ib === 0 || ic === 0 || ib === ic);
-            },
-          },
-        );
+        };
+        // Every seam is located before any is moved, so the tip snaps see
+        // each contact root's seams on both sides.
+        locateOrbitSurfaceSeams(surfaceCells, ORBIT_SURFACE_MAX_HEIGHT_JUMP, surfaceOptions);
+        pickOrbitTipSnaps([...seamCache.values()].filter((seam) => seam !== null));
+        mesh = buildOrbitSurface(surfaceCells, ORBIT_SURFACE_MAX_HEIGHT_JUMP, surfaceOptions);
       } catch {
         this.surfaceResourceFailed = true;
         this.surfaceFallback = "surface-allocation";
