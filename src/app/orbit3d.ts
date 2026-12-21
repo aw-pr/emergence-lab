@@ -389,8 +389,16 @@ void main() {
     return;
   }
 
+  float middleRow = floor(u_gridSize.y * 0.5);
+  float axisOffset = a_position.y - middleRow;
   float cIm = -1.0 + ((a_position.y + 0.5) / max(u_gridSize.y, 1.0)) * 2.0;
-  if (abs(a_position.y - floor(u_gridSize.y * 0.5)) < 0.25) cIm = 0.0;
+  // Rows beside the real-axis row interpolate to it, as the sampler does.
+  if (abs(axisOffset) < 1.0) {
+    float neighbourRow = middleRow + (axisOffset < 0.0 ? -1.0 : 1.0);
+    cIm = abs(axisOffset) < 0.001
+      ? 0.0
+      : abs(axisOffset) * (-1.0 + ((neighbourRow + 0.5) / max(u_gridSize.y, 1.0)) * 2.0);
+  }
   vec2 c = vec2(
     -2.0 + ((a_position.x + 0.5) / max(u_gridSize.x, 1.0)) * 3.0,
     cIm
@@ -3170,7 +3178,7 @@ export class Orbit3DPointCloud {
             ) {
               const key = surfacePointId(x, y);
               if (!pointSampleKeys.has(key)) {
-                const sample = sampleSurfacePoint(x, y);
+                const sample = sampleSurfacePoint(x, y, pointImaginary);
                 if (sample.period === 0 && !sample.escaped) {
                   pointSampleKeys.add(key);
                   bandSamples.push({ x, y, sample });
@@ -3199,7 +3207,7 @@ export class Orbit3DPointCloud {
           if (x >= 0 && x <= sampleWidth - 1 && y >= 0 && y <= sampleHeight - 1) {
             const key = surfacePointId(x, y);
             if (!pointSampleKeys.has(key)) {
-              const sample = sampleSurfacePoint(x, y);
+              const sample = sampleSurfacePoint(x, y, pointImaginary);
               if (sample.period === 0 && !sample.escaped) {
                 pointSampleKeys.add(key);
                 cloudSamples.push({ x, y, sample });
@@ -3402,9 +3410,7 @@ export class Orbit3DPointCloud {
 
     const cellParameter = (x: number, y: number): [number, number] => [
       gridCoordinate(RE_MIN, RE_MAX, x, sampleWidth),
-      y === Math.floor(sampleHeight / 2)
-        ? 0
-        : gridCoordinate(IM_MIN, IM_MAX, y, sampleHeight),
+      gridImaginary(y, sampleHeight),
     ];
 
     const cycleSampleValues = (
@@ -3978,16 +3984,18 @@ export class Orbit3DPointCloud {
       return null;
     };
 
-    const sampleSurfacePoint = (x: number, y: number): OrbitSurfaceSample => {
+    const sampleSurfacePoint = (
+      x: number,
+      y: number,
+      rowImaginary: (gridY: number, gridHeight: number) => number = gridImaginary,
+    ): OrbitSurfaceSample => {
       const prepared = lookupPreparedSample(x, y);
       if (prepared) return prepared;
       const values = new Float32Array(sampleCount);
       measure.interior = 1;
       measure.centre = 0;
       const cRe = gridCoordinate(RE_MIN, RE_MAX, x, sampleWidth);
-      const cIm = y === Math.floor(sampleHeight / 2)
-        ? 0
-        : gridCoordinate(IM_MIN, IM_MAX, y, sampleHeight);
+      const cIm = rowImaginary(y, sampleHeight);
       const result = sampleClassifiedCell(cRe, cIm, values, 0, measure);
       const sample: OrbitSurfaceSample = {
         samples: values,
@@ -3998,7 +4006,10 @@ export class Orbit3DPointCloud {
         dissolve: dissolveAtGrid(x, y),
         escaped: result === ESCAPED,
       };
-      adaptiveSamples.set(surfacePointId(x, y), sample);
+      // The sheet reads this cache, so keep only samples taken at its own c.
+      if (cIm === gridImaginary(y, sampleHeight)) {
+        adaptiveSamples.set(surfacePointId(x, y), sample);
+      }
       return sample;
     };
 
@@ -5570,6 +5581,30 @@ function measureCycleSpread(
   }
   measure.centre = mean;
   measure.spread = Math.sqrt(squares / Math.max(1, period));
+}
+
+/**
+ * Imaginary part of c at a fractional grid row. The middle row is sampled on
+ * the real axis, so the rows either side interpolate to it, keeping the map
+ * continuous and monotonic.
+ */
+function gridImaginary(gridY: number, gridHeight: number): number {
+  const middle = Math.floor(gridHeight / 2);
+  const offset = gridY - middle;
+  if (offset === 0) return 0;
+  if (Math.abs(offset) >= 1) return gridCoordinate(IM_MIN, IM_MAX, gridY, gridHeight);
+  return Math.abs(offset)
+    * gridCoordinate(IM_MIN, IM_MAX, middle + Math.sign(offset), gridHeight);
+}
+
+/**
+ * Imaginary part of c at a fractional grid row for points, which are placed
+ * and culled on the linear rows; only the sheet interpolates to the axis row.
+ */
+function pointImaginary(gridY: number, gridHeight: number): number {
+  return gridY === Math.floor(gridHeight / 2)
+    ? 0
+    : gridCoordinate(IM_MIN, IM_MAX, gridY, gridHeight);
 }
 
 function gridCoordinate(

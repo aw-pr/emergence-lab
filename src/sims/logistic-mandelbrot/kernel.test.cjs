@@ -107,6 +107,52 @@ function assertMeshSound(mesh) {
   }
 }
 
+// Every triangle has area and the builder's winding in the grid plane, every
+// edge is shared by at most two triangles in opposite directions, and no
+// vertex of a sheet lies inside an edge only one triangle uses (a T-junction).
+function assertMeshTopology(mesh) {
+  const positions = mesh.positions;
+  const sheet = (vertex) => `${mesh.periods[vertex]}|${mesh.ranks[vertex]}`;
+  const edges = new Map();
+  for (let offset = 0; offset < mesh.indices.length; offset += 3) {
+    const corners = [0, 1, 2].map((corner) => mesh.indices[offset + corner]);
+    const [a, b, c] = corners.map((vertex) => [positions[vertex * 3], positions[vertex * 3 + 1]]);
+    const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    assert.ok(area < -1e-9, `triangle ${offset / 3} has area ${area} in the grid plane`);
+    for (let corner = 0; corner < 3; corner += 1) {
+      const from = corners[corner];
+      const to = corners[(corner + 1) % 3];
+      const key = from < to ? `${from}:${to}` : `${to}:${from}`;
+      const uses = edges.get(key) ?? [];
+      uses.push(from < to ? 1 : -1);
+      edges.set(key, uses);
+    }
+  }
+  const vertexCount = positions.length / 3;
+  for (const [key, uses] of edges) {
+    assert.ok(uses.length <= 2, `edge ${key} used ${uses.length} times`);
+    if (uses.length === 2) {
+      assert.notEqual(uses[0], uses[1], `edge ${key} folds`);
+      continue;
+    }
+    const [from, to] = key.split(":").map(Number);
+    const dx = positions[to * 3] - positions[from * 3];
+    const dy = positions[to * 3 + 1] - positions[from * 3 + 1];
+    const lengthSquared = dx * dx + dy * dy;
+    for (let vertex = 0; vertex < vertexCount; vertex += 1) {
+      if (vertex === from || vertex === to || sheet(vertex) !== sheet(from)) continue;
+      const wx = positions[vertex * 3] - positions[from * 3];
+      const wy = positions[vertex * 3 + 1] - positions[from * 3 + 1];
+      const along = (wx * dx + wy * dy) / lengthSquared;
+      const across = Math.abs(wx * dy - wy * dx) / Math.sqrt(lengthSquared);
+      assert.ok(
+        !(along > 1e-9 && along < 1 - 1e-9 && across < 1e-9),
+        `vertex ${vertex} lies inside open edge ${key}`,
+      );
+    }
+  }
+}
+
 function analyticSurfaceCells(width, height, sampleCount, sampler) {
   const count = width * height;
   const samples = new Float32Array(count * sampleCount);
@@ -849,24 +895,24 @@ test("diagnostics-off hybrid geometry matches the regularised byte snapshot", ()
       Buffer.from(attribute.buffer, attribute.byteOffset, attribute.byteLength),
     );
   }
-  assert.equal(mesh.positions.length / 3, 194);
-  assert.equal(mesh.indices.length / 3, 249);
+  assert.equal(mesh.positions.length / 3, 195);
+  assert.equal(mesh.indices.length / 3, 283);
   assert.equal(
     digest.digest("hex"),
-    "63c1b8bfbd88c339bfb5477745a6bfa8f1bddb885206bdede56fd781221139f1",
+    "f43e79497b0a323d7d031daad094c4a805c923b0b16f238bfd0a7dbc58fb5a73",
   );
 });
 
-test("depth-two refinement keeps its coarse-grid interface geometrically conforming", () => {
+test("a coarser neighbour takes a depth-two refined quad's side points at their exact heights", () => {
   const cells = surfaceCells({
     width: 3,
     height: 2,
-    samples: [0, 0, 0, 1, 1, 1],
+    samples: [0, 0, 0, 0.3, 0.3, 0.3],
     periods: [1, 1, 1, 1, 1, 1],
     escaped: [0, 0, 0, 0, 0, 0],
   });
   const sampler = (x, y) => ({
-    samples: new Float32Array([y * y + x * 0.01]),
+    samples: new Float32Array([0.3 * y * y + x * 0.01]),
     period: 1,
     interior: 0.4,
     boundary: 0.2,
@@ -886,9 +932,48 @@ test("depth-two refinement keeps its coarse-grid interface geometrically conform
       Math.abs(mesh.positions[index * 3] - 1) < 1e-8 &&
       Math.abs(mesh.positions[index * 3 + 1] - y) < 1e-8);
     assert.notEqual(vertex, undefined);
-    assert.ok(Math.abs(mesh.positions[vertex * 3 + 2] - y) < 1e-6);
+    assert.ok(Math.abs(mesh.positions[vertex * 3 + 2] - (0.3 * y * y + 0.01)) < 1e-6);
+    let usedByCoarseNeighbour = false;
+    for (let offset = 0; offset < mesh.indices.length; offset += 3) {
+      const corners = [0, 1, 2].map((corner) => mesh.indices[offset + corner]);
+      if (
+        corners.includes(vertex) &&
+        corners.some((corner) => mesh.positions[corner * 3] > 1 + 1e-8)
+      ) {
+        usedByCoarseNeighbour = true;
+      }
+    }
+    assert.ok(usedByCoarseNeighbour, `side point at y ${y} is shared across the side`);
   }
   assertMeshSound(mesh);
+  assertMeshTopology(mesh);
+});
+
+test("an unlocated seam beside a refined quad stands no wall up from its side points", () => {
+  const sampler = (x, y) => x >= 1.9
+    ? {
+        samples: new Float32Array([-0.2, 0.2]),
+        period: 2,
+        interior: 0.4,
+        boundary: 0.2,
+        escaped: false,
+      }
+    : {
+        samples: new Float32Array([0.1 + y * 0.3, 0]),
+        period: 1,
+        interior: 0.4,
+        boundary: 0.2,
+        escaped: false,
+      };
+  const cells = analyticSurfaceCells(3, 2, 2, sampler);
+  const mesh = surface.buildOrbitSurface(
+    cells,
+    surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP,
+    { sampler, seam: () => null, refinedCells: [{ x: 0, y: 0, depth: 2 }] },
+  );
+  assert.ok(mesh.indices.length > 0);
+  assertMeshSound(mesh);
+  assertMeshTopology(mesh);
 });
 
 test("surface builder gives an isolated vertex an up-facing normal", () => {

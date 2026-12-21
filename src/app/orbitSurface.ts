@@ -753,7 +753,6 @@ export function buildOrbitSurface(
   const indices: number[] = [];
   const sampler = options.sampler;
   const boundaryCurves = options.boundaryCurves ?? [];
-  const refinedCoarseCells = new Set<string>();
   const refinedLeaves = new Map<string, OrbitSurfaceRefinedCell[]>();
   if (sampler) {
     for (const cell of options.refinedCells ?? []) {
@@ -763,7 +762,6 @@ export function buildOrbitSurface(
       if (x < 0 || y < 0 || x + 1 >= width || y + 1 >= height) continue;
       if (depth <= 0 && cell.size !== 1) continue;
       const key = pointKey(x, y);
-      refinedCoarseCells.add(key);
       const leaves = refinedLeaves.get(key) ?? [];
       if (typeof cell.size === "number" && Number.isFinite(cell.size) && cell.size > 0) {
         leaves.push({ x: cell.x, y: cell.y, depth, size: cell.size });
@@ -787,6 +785,14 @@ export function buildOrbitSurface(
       leaves.sort((left, right) =>
         left.y - right.y || left.x - right.x || left.depth - right.depth);
     }
+  }
+  const quadDivisions = new Uint16Array(Math.max(0, (width - 1) * (height - 1)));
+  quadDivisions.fill(1);
+  for (const [key, leaves] of refinedLeaves) {
+    if (leaves.length === 0) continue;
+    const [quadX, quadY] = key.split(",").map(Number);
+    const size = leaves[0].size ?? 1 / 2 ** leaves[0].depth;
+    quadDivisions[quadY * (width - 1) + quadX] = Math.max(1, Math.round(1 / size));
   }
 
   const sampledPoints = new Map<string, PreparedSurfacePoint>();
@@ -853,7 +859,195 @@ export function buildOrbitSurface(
     appendBaseTriangle(topRight, bottomLeft, bottomRight);
   }
 
+  function divisionsAt(x: number, y: number): number {
+    if (x < 0 || y < 0 || x + 1 >= width || y + 1 >= height) return 1;
+    return quadDivisions[y * (width - 1) + x];
+  }
+
+  /**
+   * Leaf count along an axis-aligned side lying on a grid line: that of the
+   * finer of the two coarse quads it separates. Zero off a grid line.
+   */
+  function sideDivisions(x0: number, y0: number, x1: number, y1: number): number {
+    if (y0 === y1 && Number.isInteger(y0)) {
+      const column = Math.floor(Math.min(x0, x1));
+      return Math.max(divisionsAt(column, y0 - 1), divisionsAt(column, y0));
+    }
+    if (x0 === x1 && Number.isInteger(x0)) {
+      const row = Math.floor(Math.min(y0, y1));
+      return Math.max(divisionsAt(x0 - 1, row), divisionsAt(x0, row));
+    }
+    return 0;
+  }
+
+  /** The finer neighbour's points strictly between two corners, in order. */
+  function sidePoints(
+    from: PreparedSurfacePoint,
+    to: PreparedSurfacePoint,
+  ): PreparedSurfacePoint[] {
+    const divisions = sideDivisions(from.x, from.y, to.x, to.y);
+    if (divisions <= 1) return [];
+    const horizontal = from.y === to.y;
+    const start = horizontal ? from.x : from.y;
+    const end = horizontal ? to.x : to.y;
+    const step = 1 / divisions;
+    const length = Math.abs(end - start);
+    const direction = Math.sign(end - start);
+    const points: PreparedSurfacePoint[] = [];
+    for (let k = 1; k * step < length - 1e-9; k += 1) {
+      const along = start + direction * k * step;
+      points.push(horizontal ? pointAt(along, from.y) : pointAt(from.x, along));
+    }
+    return points;
+  }
+
+  function baseSidesNeedPoints(a: number, b: number, c: number): boolean {
+    const corners = [a, b, c];
+    for (let index = 0; index < 3; index += 1) {
+      const first = corners[index];
+      const second = corners[(index + 1) % 3];
+      const firstX = first % width;
+      const secondX = second % width;
+      if (sideDivisions(
+        firstX,
+        (first - firstX) / width,
+        secondX,
+        (second - secondX) / width,
+      ) > 1) return true;
+    }
+    return false;
+  }
+
+  /**
+   * A triangle beside a finer refined quad takes that quad's points on the
+   * shared side, so both sides of every edge carry the same exact vertices
+   * and neither has to be bent onto the other. False when no side needs it.
+   */
+  function appendConformingTriangle(
+    a: PreparedSurfacePoint,
+    b: PreparedSurfacePoint,
+    c: PreparedSurfacePoint,
+  ): boolean {
+    const sides = [sidePoints(a, b), sidePoints(b, c), sidePoints(c, a)];
+    const filled = sides.map((side) => side.length > 0);
+    const filledCount = filled.filter(Boolean).length;
+    if (filledCount === 0) return false;
+    if (indices.length >= ORBIT_SURFACE_TRIANGLE_LIMIT * 3) return true;
+    // With one side carrying points, the opposite corner sees all of them.
+    const apex = filledCount === 1 ? [c, a, b][filled.indexOf(true)] : null;
+    const ring = apex === b
+      ? [b, ...sides[1], c, ...sides[2], a, ...sides[0]]
+      : apex === c
+        ? [c, ...sides[2], a, ...sides[0], b, ...sides[1]]
+        : [a, ...sides[0], b, ...sides[1], c, ...sides[2]];
+    if (ring.every((point) => point.period > 0 && point.period === a.period)) {
+      if (
+        options.joinable &&
+        !options.joinable(nearestCell(a), nearestCell(b), nearestCell(c))
+      ) {
+        return true;
+      }
+      for (let rank = 0; rank < a.period; rank += 1) {
+        const vertices = ring.map((point) => vertexAtPoint(point, a.period, rank));
+        if (apex) {
+          for (let index = 1; index + 1 < vertices.length; index += 1) {
+            appendAcceptedTriangle(vertices[0], vertices[index], vertices[index + 1]);
+          }
+        } else {
+          appendCentredFan(vertices);
+        }
+      }
+      return true;
+    }
+    if (!sampler) return true;
+    if (options.skipChaosTrim && ring.some((point) => point.period === 0)) return true;
+    const periods = Array.from(new Set(ring.map((point) => point.period)))
+      .filter((period) => period > 0)
+      .sort((left, right) => left - right);
+    for (const period of periods) {
+      const polygon: Array<
+        | { kind: "point"; point: PreparedSurfacePoint }
+        | { kind: "edge"; from: PreparedSurfacePoint; to: PreparedSurfacePoint }
+      > = [];
+      for (let corner = 0; corner < ring.length; corner += 1) {
+        const current = ring[corner];
+        const next = ring[(corner + 1) % ring.length];
+        const currentInside = current.period === period;
+        const nextInside = next.period === period;
+        if (currentInside) polygon.push({ kind: "point", point: current });
+        if (currentInside !== nextInside) {
+          polygon.push({ kind: "edge", from: current, to: next });
+        }
+      }
+      if (polygon.length < 3) continue;
+      for (let rank = 0; rank < period; rank += 1) {
+        appendCentredFan(polygon.map((vertex) =>
+          vertex.kind === "point"
+            ? vertexAtPoint(vertex.point, period, rank)
+            : vertexAtTransition(vertex.from, vertex.to, period, rank)));
+      }
+    }
+    return true;
+  }
+
+  /** Fan a convex ring from a vertex added at its mean, keeping its winding. */
+  function appendCentredFan(ringVertices: number[]): void {
+    const ring = ringVertices.filter((vertex) => vertex >= 0);
+    if (ring.length < 3) return;
+    // A seam that could not be located leaves only one side's points, all on
+    // one grid line: fanning them would stand a wall up out of the sheet.
+    const originX = positionValues[ring[0] * 3];
+    const originY = positionValues[ring[0] * 3 + 1];
+    let twiceArea = 0;
+    for (let index = 1; index + 1 < ring.length; index += 1) {
+      const from = ring[index] * 3;
+      const to = ring[index + 1] * 3;
+      twiceArea += (positionValues[from] - originX) * (positionValues[to + 1] - originY)
+        - (positionValues[to] - originX) * (positionValues[from + 1] - originY);
+    }
+    if (Math.abs(twiceArea) < 1e-9) return;
+    if (ring.length === 3) {
+      appendAcceptedTriangle(ring[0], ring[1], ring[2]);
+      return;
+    }
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    let interior = 0;
+    let boundary = 0;
+    let dissolve = 0;
+    for (const vertex of ring) {
+      x += positionValues[vertex * 3];
+      y += positionValues[vertex * 3 + 1];
+      z += positionValues[vertex * 3 + 2];
+      interior += interiorValues[vertex];
+      boundary += boundaryValues[vertex];
+      dissolve += dissolveValues[vertex];
+    }
+    const count = ring.length;
+    const centre = periodValues.length;
+    positionValues.push(x / count, y / count, z / count);
+    periodValues.push(periodValues[ring[0]]);
+    interiorValues.push(interior / count);
+    boundaryValues.push(boundary / count);
+    rankValues.push(rankValues[ring[0]]);
+    dissolveValues.push(dissolve / count);
+    for (let index = 0; index < count; index += 1) {
+      appendAcceptedTriangle(centre, ring[index], ring[(index + 1) % count]);
+    }
+  }
+
   function appendBaseTriangle(a: number, b: number, c: number): void {
+    if (sampler && baseSidesNeedPoints(a, b, c)) {
+      const ax = a % width;
+      const bx = b % width;
+      const cx = c % width;
+      if (appendConformingTriangle(
+        pointAt(ax, (a - ax) / width),
+        pointAt(bx, (b - bx) / width),
+        pointAt(cx, (c - cx) / width),
+      )) return;
+    }
     const period = validPeriods[a];
     if (period > 0 && validPeriods[b] === period && validPeriods[c] === period) {
       if (options.joinable && !options.joinable(a, b, c)) return;
@@ -881,6 +1075,7 @@ export function buildOrbitSurface(
     c: PreparedSurfacePoint,
   ): void {
     if (indices.length >= ORBIT_SURFACE_TRIANGLE_LIMIT * 3) return;
+    if (sampler && appendConformingTriangle(a, b, c)) return;
     if (a.period > 0 && a.period === b.period && a.period === c.period) {
       if (
         options.joinable &&
@@ -1035,12 +1230,7 @@ export function buildOrbitSurface(
       sample,
       period,
       centres: sorted.centres,
-      heights: conformingSurfaceHeights(
-        x,
-        y,
-        period,
-        sorted.heights,
-      ),
+      heights: sorted.heights,
     };
     sampledPoints.set(key, point);
     return point;
@@ -1152,70 +1342,6 @@ export function buildOrbitSurface(
       heights: order.map((rank) => sample.samples[offset + rank]),
       centres: order.map((rank) => sample.sampleCentres?.[offset + rank] ?? sample.interior),
     };
-  }
-
-  function conformingSurfaceHeights(
-    x: number,
-    y: number,
-    period: number,
-    sampledHeights: number[],
-  ): number[] {
-    if (period <= 0) return sampledHeights;
-    if (Number.isInteger(x) && !Number.isInteger(y)) {
-      const row = Math.floor(y);
-      const leftRefined = x > 0 && refinedCoarseCells.has(pointKey(x - 1, row));
-      const rightRefined = x + 1 < width && refinedCoarseCells.has(pointKey(x, row));
-      if (leftRefined !== rightRefined) {
-        return interpolateBaseEdge(
-          row * width + x,
-          (row + 1) * width + x,
-          y - row,
-          period,
-          sampledHeights,
-        );
-      }
-    }
-    if (!Number.isInteger(x) && Number.isInteger(y)) {
-      const column = Math.floor(x);
-      const topRefined = y > 0 && refinedCoarseCells.has(pointKey(column, y - 1));
-      const bottomRefined = y + 1 < height && refinedCoarseCells.has(pointKey(column, y));
-      if (topRefined !== bottomRefined) {
-        return interpolateBaseEdge(
-          y * width + column,
-          y * width + column + 1,
-          x - column,
-          period,
-          sampledHeights,
-        );
-      }
-    }
-    return sampledHeights;
-  }
-
-  function interpolateBaseEdge(
-    firstCell: number,
-    secondCell: number,
-    amount: number,
-    period: number,
-    fallback: number[],
-  ): number[] {
-    if (
-      firstCell < 0 ||
-      secondCell < 0 ||
-      firstCell >= cellCount ||
-      secondCell >= cellCount ||
-      validPeriods[firstCell] !== period ||
-      validPeriods[secondCell] !== period
-    ) {
-      return fallback;
-    }
-    const interpolated = new Array<number>(period);
-    for (let rank = 0; rank < period; rank += 1) {
-      const firstHeight = positionValues[(offsets[firstCell] + rank) * 3 + 2];
-      const secondHeight = positionValues[(offsets[secondCell] + rank) * 3 + 2];
-      interpolated[rank] = firstHeight * (1 - amount) + secondHeight * amount;
-    }
-    return interpolated;
   }
 }
 
