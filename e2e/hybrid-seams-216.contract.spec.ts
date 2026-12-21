@@ -519,6 +519,7 @@ test.describe("216 hybrid seams", () => {
     const counters: Record<string, unknown>[] = [];
     const reads: Record<Tier, string[]> = { desktop: [], tablet: [] };
     const pictures: ReturnType<typeof compare>[] = [];
+    const ridges: { key: string; camera: { azimuth?: string; distance?: string } }[] = [];
     for (const [tier, options] of TIERS) {
       for (let load = 1; load <= HYBRID_HASH_LOADS; load += 1) {
         const session = await openSim(browser, options, { geometryMode: "hybrid" });
@@ -535,14 +536,19 @@ test.describe("216 hybrid seams", () => {
             await goTo(session.page, session.canvas, id);
             pictures.push(compare(`${tier}-${id}`, await shoot(session.canvas, join(dir, `${tier}-${id}.png`))));
           }
+          const key = `${tier}-ridge`;
+          const camera = await goToRoot(session.page, session.canvas, key);
+          await shoot(session.canvas, join(dir, `${key}.png`));
+          ridges.push({ key, camera });
         }
         expect(session.errors, `${tier} hybrid page errors on load ${load}`).toEqual([]);
         await session.context.close();
         if (reads[tier].includes(HYBRID_OPENING_SHA[tier])) break;
       }
     }
-    console.log(JSON.stringify({ case: "hybrid-cold", counters, reads, pictures }));
+    console.log(JSON.stringify({ case: "hybrid-cold", counters, reads, pictures, ridges }));
     for (const row of counters as { tier: Tier; layout: Layout; drawn: Drawn }[]) {
+      expect.soft(row.layout.points, `${row.tier} data-orbit3d-points`).toBe(HYBRID_LAYOUT[row.tier].points);
       expect.soft(row.layout, `${row.tier} hybrid layout counters`).toEqual(HYBRID_LAYOUT[row.tier]);
       expect.soft(row.drawn, `${row.tier} hybrid drawn points, triangles, cloud points and band points`).toEqual(HYBRID_DRAWN[row.tier]);
       expect.soft(Number(row.layout.mainBoundBytes) + Number(row.layout.detailBoundBytes), `${row.tier} main plus detail bound bytes against points times ${BYTES_PER_POINT}`)
@@ -550,6 +556,7 @@ test.describe("216 hybrid seams", () => {
     }
     expect(counters.length, "tiers read").toBe(2);
     for (const [tier] of TIERS) {
+      expect.soft(reads[tier].length, `${tier} cold loads read`).toBeGreaterThan(0);
       expect.soft(reads[tier].length, `${tier} cold loads read`).toBeLessThanOrEqual(HYBRID_HASH_LOADS);
       expect.soft(reads[tier], `${tier} hybrid opening frame sha256 on any of up to ${HYBRID_HASH_LOADS} cold loads`).toContain(HYBRID_OPENING_SHA[tier]);
     }
@@ -563,6 +570,8 @@ test.describe("216 hybrid seams", () => {
       expect.soft(row.sparkleRatio, `${row.key} sparkle share ratio to landed hybrid`).toBeGreaterThanOrEqual(SPARKLE_RATIO[0]);
       expect.soft(row.sparkleRatio, `${row.key} sparkle share ratio to landed hybrid`).toBeLessThanOrEqual(SPARKLE_RATIO[1]);
     }
+    expect(ridges.length, "lit ridge frames").toBe(2);
+    for (const { key, camera } of ridges) expectPose(key, camera);
   });
 
   contract("case 6: cloud mode is unchanged, frames and layout counters", async ({ browser }) => {
@@ -594,7 +603,14 @@ test.describe("216 hybrid seams", () => {
     const toCloud = await setGeometry(session.page, "cloud");
     await waitBuilt(session.page, "cloud");
     await session.page.waitForTimeout(1500);
+    const cloudGeometry = await session.canvas.getAttribute("data-orbit3d-geometry");
     const cloudLayout = (await readLayout(session.canvas)) as Layout;
+    const cloudHybridOnly = await session.canvas.evaluate((el) => ({
+      hybridDrawnPoints: el.dataset.orbit3dHybridDrawnPoints ?? null, bandPoints: el.dataset.orbit3dBandPoints ?? null,
+      hybridCloudPoints: el.dataset.orbit3dHybridCloudPoints ?? null, hybridCloudPointsBefore: el.dataset.orbit3dHybridCloudPointsBefore ?? null,
+    }));
+    await goTo(session.page, session.canvas, "opening");
+    const cloudFrame = await shoot(session.canvas, join(lookDir("cloud"), "desktop-opening-after-switch.png"));
     const toHybrid = await setGeometry(session.page, "hybrid");
     await waitBuilt(session.page, "hybrid");
     await session.page.waitForTimeout(1500);
@@ -603,10 +619,15 @@ test.describe("216 hybrid seams", () => {
     await goTo(session.page, session.canvas, "opening");
     const backFrame = await shoot(session.canvas, join(dir, "desktop-opening-after-round-trip.png"));
     const roundTripPixels = differingPixels(coldHybrid, backFrame);
-    console.log(JSON.stringify({ case: "geometry-switch", toCloud, toHybrid, cloudLayout, hybridLayout, hybridDrawn, roundTripPixels }));
+    console.log(JSON.stringify({ case: "geometry-switch", toCloud, toHybrid, cloudGeometry, cloudLayout, cloudHybridOnly, cloudFrame: sha(cloudFrame), hybridLayout, hybridDrawn, roundTripPixels }));
     expect(toCloud.ok && toCloud.after === "cloud", "the Geometry control took the value cloud").toBe(true);
+    expect(cloudGeometry, "data-orbit3d-geometry after switching to cloud").toBe("cloud");
     expect(cloudLayout, "cloud layout counters after switching to cloud").toEqual(CLOUD_LAYOUT.desktop);
+    expect(cloudHybridOnly, "hybrid-only attributes (drawn points, band points, hybrid cloud points before and after) in cloud mode")
+      .toEqual({ hybridDrawnPoints: null, bandPoints: null, hybridCloudPoints: null, hybridCloudPointsBefore: null });
+    expect(sha(cloudFrame), "cloud opening frame sha256 after switching to cloud").toBe(CLOUD_SHA.opening);
     expect(toHybrid.ok && toHybrid.after === "hybrid", "the Geometry control took the value hybrid").toBe(true);
+    expect.soft(hybridLayout.points, "data-orbit3d-points after switching back to hybrid").toBe(HYBRID_LAYOUT.desktop.points);
     expect.soft(hybridLayout, "hybrid layout counters after switching back to hybrid").toEqual(HYBRID_LAYOUT.desktop);
     expect.soft(hybridDrawn, "hybrid drawn counters after switching back to hybrid").toEqual(HYBRID_DRAWN.desktop);
     expect.soft(roundTripPixels, "opening pixels that differ after a hybrid to cloud to hybrid round trip").toBeLessThanOrEqual(ROUND_TRIP_PIXELS);
