@@ -151,7 +151,7 @@ const JUDGED: Record<Tier, PoseId[]> = { desktop: ["opening", "cusp6x", "cusp11x
 // Bands around the reference build's readings over the six poses: mean ratio
 // 0.9930 to 1.0002, lowest tile 0.9277 to 0.9999, highest tile 1.0000 to
 // 1.0299 (tablet cusp 6x), sparkle 0.9869 to 1.0120.
-const MEAN_LUMA_RATIO = [0.985, 1.006];
+const MEAN_LUMA_RATIO = [0.985, 1.003];
 const TILE_FLOOR_LUMA = 2.0;
 const TILE_RATIO = [0.9, 1.04];
 const SPARKLE_RATIO = [0.97, 1.04];
