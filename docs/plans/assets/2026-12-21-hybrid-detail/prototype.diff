@@ -42,10 +42,10 @@
 -  float edge = 1.0 - clamp(a_boundary, 0.0, 1.0);
 +  float edge = 1.0 - clamp(boundaryValue, 0.0, 1.0);
    v_selfGlow += u_edgeGlow * edge * edge * edge;
- 
+
    v_sliceGlow = 1.0 - smoothstep(0.0, 0.025, abs(position.y));
 @@ -603,7 +609,7 @@
- 
+
  void main() {
    vec3 normal = normalize(v_normal);
 -  float coverage = edgeCutCoverage();
@@ -65,10 +65,10 @@
 @@ -4513,8 +4521,238 @@
                if (resolvedCloud.weights[point] > 0) drawnPoints += 1;
              }
- 
+
 -            const uploadCloud = withoutIdleDarkSlots(replacement);
 -
-+            
++
 +            const mode=new URLSearchParams(location.search).get("mode");
 +            let uploadCloud:OrbitCloudBuffers;
 +            if(mode==='base'){
@@ -93,7 +93,7 @@
 +            for(let k=0;k<slots.length;k++){
 +              const i=slots[k],key=resolvedCloud.weights[i].toFixed(2)+(xy[2*k+1]===0?" axis":" off");
 +              const g=stats[key]??={count:0,escape:0,periodic:0,unknown:0};g.count++;
-+              
++
 +              settled[i]=1;const q=test.periods[k], coarse=coarseCellOfPoint(i);
 +              if (!test.escaped[k]&&!q) continue;
 +              const cover=q>0 && meshPeriods && meshPeriods[coarse]===q && sheetCoverage
@@ -183,7 +183,7 @@
 +                }
 +              }
 +            }
-+            
++
 +            if(check && !new URLSearchParams(location.search).has("grid")){
 +              const indexes=[],offsets=[];
 +              for(let k=0;k<original;k++){
@@ -246,7 +246,7 @@
 +            uploadCloud = compress({check,jobs,extraCounts,input,phases,original,limit,bySlot,stats2});
 +            const packedMs=performance.now()-t0;
 +            (window as any).report={ms,done,packedMs,histogram,escapedLate,covered,dup,partial,slots:slots.length,uploaded:uploadCloud.slotCount,detailBase:uploadCloud.boundaryDetailBaseSlots,sampleCount,drawnPoints,warmupIterations};
-+            
++
 +            }
 +            function compress({check,jobs,extraCounts,input,phases,original,limit,bySlot,stats2}){
 +              const d=resolvedCloud.boundaryDetailBaseSlots || liveSlotCount;
@@ -316,7 +316,7 @@
 +++ b/src/app/orbitSurface.ts
 @@ -1481,7 +1481,7 @@
  }
- 
+
  /** Area-weighted smooth normals over the accepted half-quad faces. */
 -function surfaceNormals(
 +export function surfaceNormals(
@@ -344,7 +344,7 @@
 --- a/src/app/orbitSampler.ts
 +++ b/src/app/orbitSampler.ts
 @@ -1511,6 +1511,7 @@
- 
+
    // Each stored cell writes its distinct points down its slot: rows
    // firstRow..firstRow+rows-1 carry orbit samples 0..rows-1 in order.
 +  const checkCoords = new Float64Array(slotCount*2);
@@ -364,7 +364,7 @@
 @@ -1576,6 +1580,7 @@
      boundaryDetailPointWeight,
    );
- 
+
 +  (window as any).checkCoords=checkCoords;
    const buildBytes = positions.byteLength
      + periods.byteLength
