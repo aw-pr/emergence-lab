@@ -13,7 +13,7 @@ export default defineConfig({
   testMatch: /hybrid-roots-219\.contract\.spec\.ts/,
   workers: 1,
   outputDir: "../test-results/hybrid-roots-219",
-  timeout: 1_500_000,
+  timeout: 600_000,
   expect: { timeout: 30_000 },
   use: {
     ...base.use,

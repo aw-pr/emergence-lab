@@ -452,6 +452,467 @@ const readDrawn = (canvas: Locator) => canvas.evaluate((el) => ({
   hybridCloudPoints: el.dataset.orbit3dHybridCloudPoints, bandPoints: el.dataset.orbit3dBandPoints,
 }));
 
+
+async function reset(page: Page, canvas: Locator) {
+  await canvas.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: r.left + 700, clientY: r.top + 450 }));
+  });
+  await settle(page, canvas);
+}
+
+async function wheelAt(page: Page, canvas: Locator, x: number | "centre", y: number | "centre", steps: number) {
+  await canvas.evaluate((el, { x, y, steps }) => {
+    const r = el.getBoundingClientRect();
+    const cx = x === "centre" ? r.left + r.width / 2 : r.left + x, cy = y === "centre" ? r.top + r.height / 2 : r.top + y;
+    for (let i = 0; i < steps; i += 1) {
+      el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: cx, clientY: cy, deltaY: -100 }));
+    }
+  }, { x, y, steps });
+  await settle(page, canvas);
+}
+
+type Drag = { x: number; y: number; dx: number; dy: number };
+async function drag(page: Page, canvas: Locator, d: Drag, shift: boolean) {
+  const box = await canvas.boundingBox();
+  expect(box, "canvas bounding box").not.toBeNull();
+  if (shift) await page.keyboard.down("Shift");
+  await page.mouse.move(box!.x + d.x, box!.y + d.y);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + d.x + d.dx, box!.y + d.y + d.dy, { steps: 30 });
+  await page.mouse.up();
+  if (shift) await page.keyboard.up("Shift");
+  await settle(page, canvas);
+}
+
+// Poses from above, as card 215 replays them: double-click reset, then
+// pointer-centred wheel notches (deltaY -100) at an anchor in CSS pixels of the
+// 1440 by 900 canvas; on the tablet the anchor is the same fraction.
+const POSES = {
+  opening: { anchor: null, steps: 0 },
+  cusp6x: { anchor: { x: 540, y: 455 }, steps: 12 },
+  cusp11x: { anchor: { x: 540, y: 455 }, steps: 16 },
+  fork14x: { anchor: { x: 759, y: 512 }, steps: 20 },
+  bulb6x: { anchor: { x: 839, y: 357 }, steps: 12 },
+} as const;
+type PoseId = keyof typeof POSES;
+async function goTo(page: Page, canvas: Locator, id: PoseId) {
+  const pose = POSES[id];
+  await reset(page, canvas);
+  if (pose.anchor && pose.steps > 0) {
+    const r = await canvas.boundingBox();
+    await wheelAt(page, canvas, (pose.anchor.x / 1440) * r!.width, (pose.anchor.y / 900) * r!.height, pose.steps);
+  }
+}
+
+// Root poses, reached from the double-click reset by real input only, in CSS
+// pixels of each tier's canvas: wheel notches at a point ("centre" is the
+// canvas centre), orbit drags (dx turns the azimuth by -dx / width * 2 PI, dy
+// the elevation by dy / height * PI) and Shift-drag pans. The ridge and
+// root125 poses are card 216's (the c = -0.75 ridge and the c = -1.25 root
+// from the cardioid side, closest zoom); tablet-root125 is card 216's
+// desktop-root125 scaled to the tablet canvas, its second wheel at the same
+// point of the plane. p3stem looks along +Im at the period-3 bulb hanging below
+// the cardioid's 1/3 root, just under the sheets: pan, orbit, pan, wheel to the
+// closest zoom, pan. Azimuth and distance are read back; elevation and the
+// pans are not exposed, so every judged frame carries a landmark witness.
+type Step = { wheel: { x: number | "centre"; y: number | "centre"; steps: number } } | { orbit: Drag } | { pan: Drag };
+type RootPose = { steps: Step[]; azimuth: number; distance: string };
+const ROOT_POSES: Record<string, RootPose> = {
+  "desktop-ridge": {
+    steps: [{ wheel: { x: 1240, y: 140, steps: 1 } }, { orbit: { x: 1100, y: 620, dx: 205, dy: -182 } }, { wheel: { x: 682.4, y: 577.9, steps: 20 } }, { pan: { x: 1100, y: 650, dx: 0, dy: -220 } }],
+    azimuth: 1.5689921041936539, distance: "0.35",
+  },
+  "tablet-ridge": {
+    steps: [{ wheel: { x: 1176.28, y: 159.29, steps: 1 } }, { orbit: { x: 1043, y: 705, dx: 194.5, dy: -207.1 } }, { wheel: { x: 650.8, y: 658.8, steps: 20 } }, { pan: { x: 1043, y: 740, dx: 0, dy: -250 } }],
+    azimuth: 1.5688323925124654, distance: "0.35",
+  },
+  "desktop-root125": {
+    steps: [{ wheel: { x: 1340, y: 240, steps: 2 } }, { orbit: { x: 1100, y: 620, dx: 205, dy: -182 } }, { wheel: { x: 604.2, y: 761.5, steps: 20 } }, { pan: { x: 1100, y: 700, dx: 0, dy: -250 } }],
+    azimuth: 1.5689921041936539, distance: "0.35",
+  },
+  "tablet-root125": {
+    steps: [{ wheel: { x: 1271.1, y: 273.1, steps: 2 } }, { orbit: { x: 1043, y: 705, dx: 194.5, dy: -207.1 } }, { wheel: { x: 580.1, y: 865.6, steps: 20 } }, { pan: { x: 1043, y: 796, dx: 0, dy: -284 } }],
+    azimuth: 1.5688323925124654, distance: "0.35",
+  },
+  "desktop-p3stem": {
+    steps: [{ pan: { x: 755, y: 246, dx: -69, dy: 408 } }, { orbit: { x: 798, y: 530, dx: -155, dy: -159 } }, { pan: { x: 602, y: 663, dx: 237, dy: -425 } }, { wheel: { x: "centre", y: "centre", steps: 24 } }, { pan: { x: 720, y: 550, dx: 0, dy: -200 } }],
+    azimuth: 3.1397884309885526, distance: "0.35",
+  },
+};
+const AZIMUTH_TOLERANCE = 1e-6;
+
+// Returns the camera readout after the pose.
+async function goToRoot(page: Page, canvas: Locator, key: string) {
+  await reset(page, canvas);
+  for (const step of ROOT_POSES[key].steps) {
+    if ("wheel" in step) await wheelAt(page, canvas, step.wheel.x, step.wheel.y, step.wheel.steps);
+    else if ("orbit" in step) await drag(page, canvas, step.orbit, false);
+    else await drag(page, canvas, step.pan, true);
+  }
+  return canvas.evaluate((el) => ({ azimuth: el.dataset.orbit3dCameraAzimuth, distance: el.dataset.orbit3dCameraDistance }));
+}
+
+function lookDir(kind: string) {
+  const dir = join(test.info().project.outputDir, "hybrid-219-frames", kind);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+async function shoot(canvas: Locator, file: string) {
+  return decodePng(await canvas.screenshot({ path: file }));
+}
+const sha = (image: DecodedImage) => createHash("sha256").update(image.rgba).digest("hex");
+const lumaAt = (image: DecodedImage, x: number, y: number) => {
+  const i = (y * image.width + x) * 4;
+  return 0.2126 * image.rgba[i] + 0.7152 * image.rgba[i + 1] + 0.0722 * image.rgba[i + 2];
+};
+
+// ------------------------------------------------- case 2: the column is gone
+// Flat diagnostic (?surfaceDiagnostic=flat): one sheet layer reads luma about
+// 150, two about 190, the background and the point specks below 35. A column
+// box is a device-pixel box where today's build stands a wall of the child
+// sheet between the two sheets and the reference shows the background through
+// it, clear of the accepted hooks beside each root; a pixel of luma at least
+// COLUMN_SHEET_LUMA there is sheet.
+type Box = { x0: number; y0: number; x1: number; y1: number };
+const COLUMN_SHEET_LUMA = 100;
+const COLUMN_BOXES: Record<string, Box[]> = {
+  "desktop-ridge": [{ x0: 948, y0: 432, x1: 1236, y1: 952 }, { x0: 1542, y0: 432, x1: 1810, y1: 992 }],
+  "desktop-root125": [{ x0: 1036, y0: 772, x1: 1136, y1: 868 }],
+  "tablet-root125": [{ x0: 976, y0: 1096, x1: 1100, y1: 1172 }, { x0: 1304, y0: 1096, x1: 1336, y1: 1236 }],
+};
+const MAX_COLUMN_SHARE = 0.02;
+// Card 216's slab measure, carried forward unchanged on its own boxes: pixels
+// brighter than the box's modal flat luma by more than SLAB_LIFT.
+const FLAT_BOX: Record<string, Box> = {
+  "desktop-ridge": { x0: 1250, y0: 650, x1: 1550, y1: 1150 },
+  "tablet-ridge": { x0: 1200, y0: 1050, x1: 1500, y1: 1650 },
+};
+const SLAB_LIFT = 30;
+const SLIVER_LUMA = 25;
+const MAX_SLAB_PIXELS: Record<string, number> = { "desktop-ridge": 600, "tablet-ridge": 1500 };
+// Landmarks unchanged by the fix: on `row` of the flat frame, the run of sheet
+// pixels through `x` ends at the background on both sides at `left` and
+// `right` (moved by a skipped orbit or pan); on `column` the first background
+// pixel from the top is on row `top` (moved by a skipped pan or wheel).
+type Witness = { row: number; x: number; left: number; right: number; column: number; top: number };
+const WITNESS: Record<string, Witness> = {
+  "desktop-ridge": { row: 1500, x: 1440, left: 914, right: 1841, column: 400, top: 387 },
+  "tablet-ridge": { row: 1750, x: 1366, left: 815, right: 1843, column: 400, top: 574 },
+  "desktop-root125": { row: 1300, x: 1300, left: 751, right: 1697, column: 400, top: 687 },
+  "tablet-root125": { row: 1700, x: 1200, left: 728, right: 1630, column: 400, top: 1017 },
+  "desktop-p3stem": { row: 1400, x: 1300, left: 961, right: 1629, column: 2000, top: 255 },
+};
+const WITNESS_TOLERANCE = 12;
+
+function columnPixels(image: DecodedImage, boxes: Box[]) {
+  let sheet = 0, pixels = 0;
+  for (const b of boxes) for (let y = b.y0; y < b.y1; y += 1) for (let x = b.x0; x < b.x1; x += 1) {
+    pixels += 1;
+    if (lumaAt(image, x, y) >= COLUMN_SHEET_LUMA) sheet += 1;
+  }
+  return { pixels, sheet, share: sheet / pixels };
+}
+function flatStats(image: DecodedImage, box: Box) {
+  const hist = new Map<number, number>();
+  for (let y = box.y0; y < box.y1; y += 1) for (let x = box.x0; x < box.x1; x += 1) {
+    const l = Math.round(lumaAt(image, x, y));
+    hist.set(l, (hist.get(l) ?? 0) + 1);
+  }
+  const mode = [...hist].sort((a, b) => b[1] - a[1])[0][0];
+  let slab = 0;
+  for (let y = box.y0; y < box.y1; y += 1) for (let x = box.x0; x < box.x1; x += 1) if (lumaAt(image, x, y) > mode + SLAB_LIFT) slab += 1;
+  return { mode, slab };
+}
+function firstBackgroundRow(image: DecodedImage, column: number) {
+  for (let y = 0; y < image.height; y += 1) if (lumaAt(image, column, y) < SLIVER_LUMA) return y;
+  return -1;
+}
+function neck(image: DecodedImage, row: number, x: number) {
+  let left = x, right = x;
+  while (left > 0 && lumaAt(image, left - 1, row) >= SLIVER_LUMA) left -= 1;
+  while (right < image.width - 1 && lumaAt(image, right + 1, row) >= SLIVER_LUMA) right += 1;
+  return { centre: lumaAt(image, x, row), left, right };
+}
+function expectPose(key: string, camera: { azimuth?: string; distance?: string }) {
+  expect(Math.abs(Number(camera.azimuth) - ROOT_POSES[key].azimuth), `${key} data-orbit3d-camera-azimuth ${camera.azimuth} against ${ROOT_POSES[key].azimuth}`).toBeLessThanOrEqual(AZIMUTH_TOLERANCE);
+  expect(camera.distance, `${key} data-orbit3d-camera-distance`).toBe(ROOT_POSES[key].distance);
+}
+function witnessReading(key: string, image: DecodedImage) {
+  const w = WITNESS[key];
+  return { ...neck(image, w.row, w.x), top: firstBackgroundRow(image, w.column) };
+}
+function expectFlatWitness(key: string, image: DecodedImage) {
+  const w = WITNESS[key], n = witnessReading(key, image);
+  expect.soft(n.centre, `${key} flat witness: sheet luma at (${w.x}, ${w.row})`).toBeGreaterThanOrEqual(SLIVER_LUMA);
+  expect.soft(Math.abs(n.left - w.left), `${key} flat witness: left end of the sheet on row ${w.row} at ${n.left}, expected ${w.left}`).toBeLessThanOrEqual(WITNESS_TOLERANCE);
+  expect.soft(Math.abs(n.right - w.right), `${key} flat witness: right end of the sheet on row ${w.row} at ${n.right}, expected ${w.right}`).toBeLessThanOrEqual(WITNESS_TOLERANCE);
+  expect.soft(Math.abs(n.top - w.top), `${key} flat witness: first background row on column ${w.column} at ${n.top}, expected ${w.top}`).toBeLessThanOrEqual(WITNESS_TOLERANCE);
+}
+
+// ---------------------------------------------- case 3: the tip in the picture
+// At the p3stem pose the child sheet hangs from the parent's outline as a
+// needle. On each row of STEM_ROWS, the run of pixels brighter than STEM_LUMA
+// in x STEM_SPAN whose centre is nearest STEM_CENTRE is the stem; its width in
+// device pixels must reach STEM_MIN_WIDTH (the child reaches the parent) and
+// stay within STEM_MAX_WIDTH (no column).
+const STEM_ROWS = [320, 360];
+const STEM_LUMA = 90;
+const STEM_SPAN = [1300, 1560];
+const STEM_CENTRE = 1416;
+const STEM_MIN_WIDTH: Record<number, number> = { 320: 8, 360: 11 };
+const STEM_MAX_WIDTH = 60;
+function stemWidth(image: DecodedImage, y: number) {
+  const xs: number[] = [];
+  for (let x = STEM_SPAN[0]; x < STEM_SPAN[1]; x += 1) if (lumaAt(image, x, y) > STEM_LUMA) xs.push(x);
+  if (xs.length === 0) return { width: 0, at: -1 };
+  const runs: [number, number][] = [];
+  let start = xs[0], previous = xs[0];
+  for (const x of xs.slice(1)) { if (x !== previous + 1) { runs.push([start, previous]); start = x; } previous = x; }
+  runs.push([start, previous]);
+  const run = runs.reduce((a, b) => (Math.abs((a[0] + a[1]) / 2 - STEM_CENTRE) <= Math.abs((b[0] + b[1]) / 2 - STEM_CENTRE) ? a : b));
+  return { width: run[1] - run[0] + 1, at: run[0] };
+}
+
+// ------------------------------------- case 4: the hybrid picture elsewhere
+// Landed hybrid fingerprints (card 215's literals): whole-frame mean luma, the
+// 6 by 6 tile mean lumas (row-major from the top left) and the sparkle share.
+type Fingerprint = { mean: number; sparkle: number; tiles: number[] };
+const LANDED_HYBRID: Record<string, Fingerprint> = {
+  "desktop-opening": { mean: 9.6392, sparkle: 0.008921, tiles: [5.735, 1.144, 1.144, 1.235, 1.144, 1.78, 5.735, 1.144, 1.154, 2.999, 1.144, 1.144, 5.779, 1.144, 29.145, 40.642, 1.144, 1.144, 5.78, 1.144, 76.484, 66.39, 1.144, 1.144, 5.742, 3.339, 15.71, 23.533, 3.266, 1.144, 9.981, 3.285, 14.031, 8.102, 1.144, 1.144] },
+  "desktop-cusp6x": { mean: 29.5433, sparkle: 0.012993, tiles: [6.131, 12.203, 18.074, 5.552, 10.728, 10.352, 5.741, 23.584, 54.885, 31.507, 42.302, 14.668, 5.779, 39.112, 87.418, 66.08, 59.245, 17.056, 5.78, 25.109, 33.888, 57.582, 97.484, 69.184, 5.742, 13.326, 45.189, 14.845, 21.411, 81.608, 9.981, 13.508, 13.771, 5.794, 13.066, 25.876] },
+  "desktop-cusp11x": { mean: 37.0712, sparkle: 0.009419, tiles: [16.441, 27.095, 41.705, 51.867, 32.562, 36.668, 35.394, 48.445, 59.722, 49.073, 42.203, 44.91, 18.896, 60.282, 77.295, 73.502, 52.1, 49.223, 11.076, 38.576, 25.005, 41.52, 73.883, 95.405, 9.51, 31.622, 24.838, 30.945, 22.332, 17.186, 12.438, 22.719, 21.778, 6.038, 12.444, 19.864] },
+  "desktop-bulb6x": { mean: 16.4318, sparkle: 0.006816, tiles: [5.738, 1.149, 1.147, 1.145, 1.94, 1.934, 5.739, 1.164, 1.19, 3.786, 1.864, 1.216, 5.791, 2.452, 10.448, 27.313, 2.327, 1.147, 7.433, 7.044, 69.294, 50.192, 4.055, 1.144, 19.639, 25.737, 72.361, 70.845, 2.202, 1.144, 38.008, 37.076, 74.618, 29.501, 2.617, 1.144] },
+  "tablet-opening": { mean: 9.74, sparkle: 0.010744, tiles: [5.987, 1.144, 1.144, 1.144, 1.208, 1.733, 5.987, 1.144, 1.15, 1.872, 1.578, 1.144, 6.028, 2.614, 25.871, 38.302, 1.344, 1.144, 6.036, 2.298, 73.019, 65.563, 1.173, 1.144, 5.987, 5.416, 16.471, 24.094, 6.006, 1.144, 9.633, 5.39, 14.878, 9.333, 1.322, 1.144] },
+  "tablet-cusp6x": { mean: 33.2081, sparkle: 0.014915, tiles: [23.417, 9.895, 4.575, 14.882, 2.433, 1.764, 33.138, 35.38, 53.459, 37.649, 18.713, 3.407, 57.259, 72.301, 70.458, 54.194, 19.393, 13.416, 36.94, 24.487, 38.004, 76.737, 74.622, 27.005, 20.768, 28.221, 30.466, 24.005, 58.238, 88.859, 22.029, 17.202, 1.929, 5.967, 37.738, 56.475] },
+};
+const JUDGED: Record<Tier, PoseId[]> = { desktop: ["opening", "cusp6x", "cusp11x", "bulb6x"], tablet: ["opening", "cusp6x"] };
+// Lit frames at the root poses for the look pack; only their poses are judged.
+const LIT_ROOT_KEYS: Record<Tier, string[]> = { desktop: ["desktop-ridge", "desktop-root125", "desktop-p3stem"], tablet: ["tablet-ridge", "tablet-root125"] };
+const MEAN_LUMA_RATIO = [0.985, 1.003];
+const TILE_FLOOR_LUMA = 2.0;
+const TILE_RATIO = [0.9, 1.04];
+// Card 216's tile band, widened only at the three poses whose tiles cover a
+// root the column stood on: with the column gone the background or the sheet
+// behind it shows through. Each bound is the reference's reading with about
+// 0.02 room, rounded outward to 0.01.
+const TILE_RATIO_AT: Record<string, number[]> = {
+  "desktop-cusp6x": [0.83, 1.07],
+  "desktop-cusp11x": [0.9, 1.07],
+  "tablet-cusp6x": [0.88, 1.12],
+};
+const SPARKLE_RATIO = [0.97, 1.04];
+const SPARKLE_LIFT = 25;
+function fingerprint(image: DecodedImage): Fingerprint {
+  const { width: w, height: h } = image;
+  const luma = new Float64Array(w * h);
+  for (let p = 0; p < luma.length; p += 1) luma[p] = 0.2126 * image.rgba[p * 4] + 0.7152 * image.rgba[p * 4 + 1] + 0.0722 * image.rgba[p * 4 + 2];
+  const sat = new Float64Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y += 1) {
+    let row = 0;
+    for (let x = 0; x < w; x += 1) {
+      row += luma[y * w + x];
+      sat[(y + 1) * (w + 1) + x + 1] = sat[y * (w + 1) + x + 1] + row;
+    }
+  }
+  const box = (x0: number, y0: number, x1: number, y1: number) =>
+    sat[y1 * (w + 1) + x1] - sat[y0 * (w + 1) + x1] - sat[y1 * (w + 1) + x0] + sat[y0 * (w + 1) + x0];
+  const tiles: number[] = [];
+  for (let ty = 0; ty < 6; ty += 1) {
+    for (let tx = 0; tx < 6; tx += 1) {
+      const x0 = Math.floor((tx * w) / 6), x1 = Math.floor(((tx + 1) * w) / 6);
+      const y0 = Math.floor((ty * h) / 6), y1 = Math.floor(((ty + 1) * h) / 6);
+      tiles.push(box(x0, y0, x1, y1) / ((x1 - x0) * (y1 - y0)));
+    }
+  }
+  let sparkles = 0;
+  for (let y = 3; y < h - 3; y += 1) {
+    for (let x = 3; x < w - 3; x += 1) {
+      if (luma[y * w + x] - box(x - 3, y - 3, x + 4, y + 4) / 49 > SPARKLE_LIFT) sparkles += 1;
+    }
+  }
+  return { mean: box(0, 0, w, h) / (w * h), sparkle: sparkles / ((w - 6) * (h - 6)), tiles };
+}
+function compare(key: string, image: DecodedImage) {
+  const landed = LANDED_HYBRID[key];
+  const now = fingerprint(image);
+  const ratios = landed.tiles.map((t, k) => (t >= TILE_FLOOR_LUMA ? { k, r: now.tiles[k] / t } : null)).filter((r): r is { k: number; r: number } => r !== null);
+  const low = ratios.reduce((a, b) => (b.r < a.r ? b : a)), high = ratios.reduce((a, b) => (b.r > a.r ? b : a));
+  return { key, meanRatio: now.mean / landed.mean, tileMin: low.r, tileMinAt: low.k, tileMax: high.r, tileMaxAt: high.k, tilesJudged: ratios.length, sparkleRatio: now.sparkle / landed.sparkle };
+}
+
+// ------------------------------------------------------ case 5: rim roughness
+// Card 211's measure, verbatim: edge rectangles in device pixels [x, y, w, h]
+// judged on the flat diagnostic, each with its roughness ceiling. Card 211
+// read bulb6x against 1.1; this card's reference reads 1.12819 there (the
+// child's own outline now shows where the column hid it), so that row moves.
+const BULB6X_ROUGHNESS_CEILING = 1.14;
+const EDGE_RECTS: [PoseId, string, [number, number, number, number], number][] = [
+  ["cusp6x", "zigzag-seams", [650, 600, 700, 360], 1.24],
+  ["cusp11x", "11x-view", [200, 300, 1200, 800], 1.16],
+  ["fork14x", "upper-edge", [1050, 450, 500, 400], 1.12],
+  ["bulb6x", "rim-zigzag", [820, 1000, 300, 300], BULB6X_ROUGHNESS_CEILING],
+];
+// Flat-diagnostic levels: background and point specks sit below 100; one sheet
+// layer about 140, two about 185, three or more above 205.
+const LEVELS = [100, 165, 205];
+const SPECK_RADIUS = 1;
+const SMOOTH_RADIUS = 4;
+const ALL: PoseId[] = ["opening", "cusp6x", "cusp11x", "fork14x", "bulb6x"];
+function lumaPlane(image: DecodedImage, [x0, y0, w, h]: [number, number, number, number]) {
+  const plane = new Float32Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const i = ((y0 + y) * image.width + x0 + x) * 4;
+      plane[y * w + x] = 0.2126 * image.rgba[i] + 0.7152 * image.rgba[i + 1] + 0.0722 * image.rgba[i + 2];
+    }
+  }
+  return plane;
+}
+function perimeter(mask: Uint8Array, w: number, h: number) {
+  let edges = 0;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const v = mask[y * w + x];
+      if (x + 1 < w && mask[y * w + x + 1] !== v) edges += 1;
+      if (y + 1 < h && mask[(y + 1) * w + x] !== v) edges += 1;
+    }
+  }
+  return edges;
+}
+function morph(mask: Uint8Array, w: number, h: number, r: number, erode: boolean) {
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      let v = erode ? 1 : 0;
+      for (let dy = -r; dy <= r; dy += 1) {
+        for (let dx = -r; dx <= r; dx += 1) {
+          const m = mask[Math.min(h - 1, Math.max(0, y + dy)) * w + Math.min(w - 1, Math.max(0, x + dx))];
+          if (erode && !m) v = 0;
+          if (!erode && m) v = 1;
+        }
+      }
+      out[y * w + x] = v;
+    }
+  }
+  return out;
+}
+function boxMajority(mask: Uint8Array, w: number, h: number, r: number) {
+  const integral = new Float64Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      integral[(y + 1) * (w + 1) + x + 1] = mask[y * w + x] + integral[y * (w + 1) + x + 1] + integral[(y + 1) * (w + 1) + x] - integral[y * (w + 1) + x];
+    }
+  }
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const a = Math.max(0, x - r), b = Math.max(0, y - r), c = Math.min(w, x + r + 1), d = Math.min(h, y + r + 1);
+      const sum = integral[d * (w + 1) + c] - integral[b * (w + 1) + c] - integral[d * (w + 1) + a] + integral[b * (w + 1) + a];
+      out[y * w + x] = sum / ((c - a) * (d - b)) > 0.5 ? 1 : 0;
+    }
+  }
+  return out;
+}
+// Outline length of each level set (point specks removed) over its length after
+// a box-majority smoothing: 1 for smooth outlines, higher where teeth add length.
+function roughness(image: DecodedImage, rect: [number, number, number, number]) {
+  const [, , w, h] = rect;
+  const plane = lumaPlane(image, rect);
+  let raw = 0;
+  let smooth = 0;
+  for (const level of LEVELS) {
+    const mask = new Uint8Array(w * h);
+    for (let k = 0; k < w * h; k += 1) mask[k] = plane[k] > level ? 1 : 0;
+    const clean = morph(morph(mask, w, h, SPECK_RADIUS, true), w, h, SPECK_RADIUS, false);
+    raw += perimeter(clean, w, h);
+    smooth += perimeter(boxMajority(clean, w, h, SMOOTH_RADIUS), w, h);
+  }
+  expect(smooth, `roughness: smoothed outline length in [${rect.join(", ")}]`).toBeGreaterThan(500);
+  return raw / smooth;
+}
+
+// ----------------------------------------------------- cases 6, 7 and 8
+// Card 215's cloud literals, unchanged by this card.
+const CLOUD_POSES: PoseId[] = ["opening", "cusp6x", "cusp11x", "fork14x", "bulb6x"];
+const CLOUD_SHA: Record<PoseId, string> = {
+  opening: "010e42edb5c9ce317d535bb7bfe3d7e77771f70c40805330873c1c7d0412d1db",
+  cusp6x: "9afb684f756713d947aafde71e585020952db08132f325719be99934390e1de6",
+  cusp11x: "eae7c85a7ee7d78082ca761e2196f2ecf17f093374c728c8afe2af13d606a27d",
+  fork14x: "5e786cfb1231788aa5670b3761838ec9b9295f61efa70210f7f8d28242ceb64a",
+  bulb6x: "100fb36e85a1e9c23759a57cdf3b9f387c595a6f68bd090ecfb1ede5d07750a3",
+};
+const ROUND_TRIP_PIXELS = 2000;
+function differingPixels(a: DecodedImage, b: DecodedImage) {
+  expect(b.width, "frame width").toBe(a.width);
+  expect(b.height, "frame height").toBe(a.height);
+  let count = 0;
+  for (let i = 0; i < a.rgba.length; i += 4) {
+    if (a.rgba[i] !== b.rgba[i] || a.rgba[i + 1] !== b.rgba[i + 1] || a.rgba[i + 2] !== b.rgba[i + 2]) count += 1;
+  }
+  return count;
+}
+async function setGeometry(page: Page, value: "cloud" | "hybrid") {
+  return page.evaluate((v) => {
+    const label = [...document.querySelectorAll("label")].find((l) => (l.textContent ?? "").trim().startsWith("Geometry"));
+    const control = label?.querySelector<HTMLSelectElement | HTMLInputElement>("select, input");
+    if (!control) return { ok: false, before: "", after: "" };
+    const proto = control.tagName === "SELECT" ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    const before = control.value;
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(control, v);
+    control.dispatchEvent(new Event("input", { bubbles: true }));
+    control.dispatchEvent(new Event("change", { bubbles: true }));
+    return { ok: true, before, after: control.value };
+  }, value);
+}
+// The reference build's frames, sha256 of the decoded RGBA canvas screenshot:
+// the hybrid opening on both tiers, card 217's grazing pose just above the
+// plane and the opening with opaque sheets. A hash passes when any of up to
+// HYBRID_HASH_LOADS cold loads matches it (five cold loads of each on the
+// reference read one hash each).
+const HYBRID_OPENING_SHA: Record<Tier, string> = {
+  desktop: "6549df6768a6718c3d2647d0168ea986556babad115c9ceee26b8c8fbd8097bd",
+  tablet: "98f807fd6ac5fd9c69ba4259cac80e1535d0cc4a9b4be099ad9b9da8f6162de4",
+};
+const HYBRID_JUST_ABOVE_SHA = "a180b51cc1c013b67db0e6a61fcc1a244a6c9cb8fb60ea9feb22f8840cd339b4";
+const HYBRID_OPAQUE_OPENING_SHA = "90d92b5ba6722f8d58c58307d9aafe7cf983786caafaa2edbd69143a6c945216";
+const HYBRID_HASH_LOADS = 3;
+// Card 217's grazing pose: from the opening (elevation asin(2.15 / |eye|)) a
+// vertical mouse drag at x = 1250 CSS px turns the elevation by dy / canvas
+// CSS height * PI, to -0.15.
+const OPENING_ELEVATION = Math.asin(2.15 / Math.hypot(2.9, 2.15, -3.6));
+const JUST_ABOVE_ELEVATION = -0.15;
+const TILT_DRAG_X = 1250;
+async function tilt(page: Page, canvas: Locator, elevation: number) {
+  await reset(page, canvas);
+  const box = await canvas.boundingBox();
+  expect(box, "canvas bounding box").not.toBeNull();
+  const dy = ((elevation - OPENING_ELEVATION) / Math.PI) * box!.height;
+  const x = box!.x + TILT_DRAG_X;
+  const y0 = box!.y + box!.height / 2 - dy / 2;
+  await page.mouse.move(x, y0);
+  await page.mouse.down();
+  await page.mouse.move(x, y0 + dy, { steps: 30 });
+  await page.mouse.up();
+  await settle(page, canvas);
+}
+type HashTarget = { key: string; literal: string; pose: (page: Page, canvas: Locator) => Promise<void> };
+async function hashesOverLoads(browser: Browser, options: BrowserContextOptions, values: Record<string, unknown>, targets: HashTarget[]) {
+  const reads: Record<string, string[]> = Object.fromEntries(targets.map((t) => [t.key, [] as string[]]));
+  for (let load = 1; load <= HYBRID_HASH_LOADS; load += 1) {
+    const pending = targets.filter((t) => !reads[t.key].includes(t.literal));
+    if (pending.length === 0) break;
+    const session = await openSim(browser, options, values);
+    for (const target of pending) {
+      await target.pose(session.page, session.canvas);
+      reads[target.key].push(sha(await shoot(session.canvas, join(lookDir("hybrid"), `${target.key}-load${load}.png`))));
+    }
+    expect(session.errors, `hybrid page errors on load ${load}`).toEqual([]);
+    await session.context.close();
+  }
+  return reads;
+}
+
 test.describe("219 hybrid roots", () => {
   contract("case 1: mesh truth at the roots, desktop and tablet: seams carry the child's own cycle, the child reaches the parent at each root, normals point up, the topology stays whole, and the cold-load counters", async ({ browser }) => {
     // The solver against known values, then every listed root refined by it.
@@ -521,6 +982,183 @@ test.describe("219 hybrid roots", () => {
     }
     console.log(JSON.stringify({ case: "mesh", tiers: rows.length }));
     expect(rows.length, "tiers read").toBe(2);
+  });
+
+  contract("case 2: flat diagnostic, the column is gone at the c = -0.75 and c = -1.25 roots (desktop) and the c = -1.25 root (tablet), and card 216's slab limits hold at the ridge", async ({ browser }) => {
+    const KEYS: Record<Tier, string[]> = { desktop: ["desktop-ridge", "desktop-root125"], tablet: ["tablet-ridge", "tablet-root125"] };
+    const rows: Record<string, unknown>[] = [];
+    for (const [tier, options] of TIERS) {
+      const session = await openSim(browser, options, { geometryMode: "hybrid" }, "?surfaceDiagnostic=flat");
+      expect(await session.canvas.getAttribute("data-orbit3d-surface-diagnostic"), `${tier} data-orbit3d-surface-diagnostic`).toBe("flat");
+      for (const key of KEYS[tier]) {
+        const camera = await goToRoot(session.page, session.canvas, key);
+        const image = await shoot(session.canvas, join(lookDir("flat"), `${key}.png`));
+        const column = key in COLUMN_BOXES ? columnPixels(image, COLUMN_BOXES[key]) : null;
+        const slab = key in FLAT_BOX ? flatStats(image, FLAT_BOX[key]) : null;
+        rows.push({ key, camera, column, slab, witness: witnessReading(key, image) });
+        console.log(JSON.stringify({ case: "column-row", ...rows[rows.length - 1] }));
+        expectPose(key, camera);
+        expectFlatWitness(key, image);
+        if (column) expect.soft(column.share, `${key} flat: share of the column boxes' ${column.pixels} pixels that show sheet (luma >= ${COLUMN_SHEET_LUMA}), ${column.sheet} pixels`).toBeLessThanOrEqual(MAX_COLUMN_SHARE);
+        if (slab) expect.soft(slab.slab, `${key} flat: slab pixels (over the modal luma ${slab.mode} by ${SLAB_LIFT}) in the ridge box`).toBeLessThanOrEqual(MAX_SLAB_PIXELS[key]);
+      }
+      expect(session.errors, `${tier} flat page errors`).toEqual([]);
+      await session.context.close();
+    }
+    console.log(JSON.stringify({ case: "column", rows: rows.length }));
+    expect(rows.length, "root poses judged").toBe(4);
+  });
+
+  contract("case 3: flat diagnostic, the period-3 sheet hangs from its parent as a needle that reaches it (desktop)", async ({ browser }) => {
+    const key = "desktop-p3stem";
+    const session = await openSim(browser, DESKTOP, { geometryMode: "hybrid" }, "?surfaceDiagnostic=flat");
+    expect(await session.canvas.getAttribute("data-orbit3d-surface-diagnostic"), "desktop data-orbit3d-surface-diagnostic").toBe("flat");
+    const camera = await goToRoot(session.page, session.canvas, key);
+    const image = await shoot(session.canvas, join(lookDir("flat"), `${key}.png`));
+    const widths = STEM_ROWS.map((y) => ({ y, ...stemWidth(image, y) }));
+    console.log(JSON.stringify({ case: "stem", key, camera, widths, witness: witnessReading(key, image) }));
+    expectPose(key, camera);
+    expectFlatWitness(key, image);
+    for (const w of widths) {
+      expect.soft(w.width, `${key} flat: stem width on row ${w.y} (the child reaches its parent)`).toBeGreaterThanOrEqual(STEM_MIN_WIDTH[w.y]);
+      expect.soft(w.width, `${key} flat: stem width on row ${w.y} (no column)`).toBeLessThanOrEqual(STEM_MAX_WIDTH);
+    }
+    expect(session.errors, "desktop flat page errors").toEqual([]);
+    await session.context.close();
+  });
+
+  contract("case 4: the hybrid picture elsewhere stays within the stated tolerance of landed hybrid", async ({ browser }) => {
+    const pictures: ReturnType<typeof compare>[] = [];
+    const litRoots: { key: string; camera: { azimuth?: string; distance?: string } }[] = [];
+    for (const [tier, options] of TIERS) {
+      const session = await openSim(browser, options, { geometryMode: "hybrid" });
+      for (const id of JUDGED[tier]) {
+        await goTo(session.page, session.canvas, id);
+        pictures.push(compare(`${tier}-${id}`, await shoot(session.canvas, join(lookDir("hybrid"), `${tier}-${id}.png`))));
+      }
+      for (const key of LIT_ROOT_KEYS[tier]) {
+        const camera = await goToRoot(session.page, session.canvas, key);
+        await shoot(session.canvas, join(lookDir("hybrid"), `${key}.png`));
+        litRoots.push({ key, camera });
+      }
+      expect(session.errors, `${tier} hybrid page errors`).toEqual([]);
+      await session.context.close();
+    }
+    console.log(JSON.stringify({ case: "picture", pictures, litRoots }));
+    expect(litRoots.length, "lit root frames").toBe(LIT_ROOT_KEYS.desktop.length + LIT_ROOT_KEYS.tablet.length);
+    for (const { key, camera } of litRoots) expectPose(key, camera);
+    expect(pictures.length, "judged poses").toBe(JUDGED.desktop.length + JUDGED.tablet.length);
+    for (const row of pictures) {
+      expect.soft(row.tilesJudged, `${row.key} tiles at or above the luma floor`).toBeGreaterThan(0);
+      expect.soft(row.meanRatio, `${row.key} mean luma ratio to landed hybrid`).toBeGreaterThanOrEqual(MEAN_LUMA_RATIO[0]);
+      expect.soft(row.meanRatio, `${row.key} mean luma ratio to landed hybrid`).toBeLessThanOrEqual(MEAN_LUMA_RATIO[1]);
+      const band = TILE_RATIO_AT[row.key] ?? TILE_RATIO;
+      expect.soft(row.tileMin, `${row.key} lowest tile luma ratio to landed hybrid (tile ${row.tileMinAt})`).toBeGreaterThanOrEqual(band[0]);
+      expect.soft(row.tileMax, `${row.key} highest tile luma ratio to landed hybrid (tile ${row.tileMaxAt})`).toBeLessThanOrEqual(band[1]);
+      expect.soft(row.sparkleRatio, `${row.key} sparkle share ratio to landed hybrid`).toBeGreaterThanOrEqual(SPARKLE_RATIO[0]);
+      expect.soft(row.sparkleRatio, `${row.key} sparkle share ratio to landed hybrid`).toBeLessThanOrEqual(SPARKLE_RATIO[1]);
+    }
+  });
+
+  contract("case 5: sheet outlines in the flat diagnostic are smooth at the cusp end 6x and 11x, the fork and the bulb rim (card 211's measure)", async ({ browser }) => {
+    const dir = lookDir("rough");
+    const session = await openSim(browser, DESKTOP, { geometryMode: "hybrid" }, "?surfaceDiagnostic=flat");
+    const frames = {} as Record<PoseId, DecodedImage>;
+    for (const id of ALL) {
+      await goTo(session.page, session.canvas, id);
+      frames[id] = decodePng(await session.canvas.screenshot({ path: join(dir, `${id}.png`) }));
+      expect(frames[id].width, `${id} flat frame width`).toBe(2880);
+      expect(frames[id].height, `${id} flat frame height`).toBe(1800);
+    }
+    expect(session.errors, "desktop flat page errors").toEqual([]);
+    await session.context.close();
+    const rows = EDGE_RECTS.map(([pose, name, rect, ceiling]) => ({ pose, name, ceiling, roughness: roughness(frames[pose], rect) }));
+    console.log(JSON.stringify({ case: "edge-roughness", rows }));
+    expect(rows.length, "edge rectangles judged").toBe(4);
+    for (const row of rows) expect.soft(row.roughness, `${row.pose} ${row.name} roughness`).toBeLessThanOrEqual(row.ceiling);
+  });
+
+  contract("case 6: cloud mode is unchanged, frames and layout counters", async ({ browser }) => {
+    const dir = lookDir("cloud");
+    const frames: Record<string, string> = {};
+    const layouts: Record<string, Layout> = {};
+    for (const [tier, options] of TIERS) {
+      const session = await openSim(browser, options, { geometryMode: "cloud" });
+      layouts[tier] = (await readLayout(session.canvas)) as Layout;
+      if (tier === "desktop") {
+        for (const id of CLOUD_POSES) {
+          await goTo(session.page, session.canvas, id);
+          frames[id] = sha(await shoot(session.canvas, join(dir, `${tier}-${id}.png`)));
+        }
+      }
+      expect(session.errors, `${tier} cloud page errors`).toEqual([]);
+      await session.context.close();
+    }
+    console.log(JSON.stringify({ case: "cloud", frames, layouts }));
+    for (const id of CLOUD_POSES) expect.soft(frames[id], `desktop cloud ${id} frame sha256`).toBe(CLOUD_SHA[id]);
+    for (const [tier] of TIERS) expect.soft(layouts[tier], `${tier} cloud layout counters`).toEqual(CLOUD_LAYOUT[tier]);
+  });
+
+  contract("case 7: switching Geometry in the panel without a reload rebuilds hybrid as a cold load does", async ({ browser }) => {
+    const dir = lookDir("hybrid");
+    const session = await openSim(browser, DESKTOP, { geometryMode: "hybrid" });
+    await goTo(session.page, session.canvas, "opening");
+    const coldHybrid = await shoot(session.canvas, join(dir, "desktop-opening-before-switch.png"));
+    const toCloud = await setGeometry(session.page, "cloud");
+    await waitBuilt(session.page, "cloud");
+    await session.page.waitForTimeout(1500);
+    const cloudGeometry = await session.canvas.getAttribute("data-orbit3d-geometry");
+    const cloudLayout = (await readLayout(session.canvas)) as Layout;
+    const cloudHybridOnly = await session.canvas.evaluate((el) => ({
+      hybridDrawnPoints: el.dataset.orbit3dHybridDrawnPoints ?? null, bandPoints: el.dataset.orbit3dBandPoints ?? null,
+      hybridCloudPoints: el.dataset.orbit3dHybridCloudPoints ?? null, hybridCloudPointsBefore: el.dataset.orbit3dHybridCloudPointsBefore ?? null,
+    }));
+    await goTo(session.page, session.canvas, "opening");
+    const cloudFrame = await shoot(session.canvas, join(lookDir("cloud"), "desktop-opening-after-switch.png"));
+    const toHybrid = await setGeometry(session.page, "hybrid");
+    await waitBuilt(session.page, "hybrid");
+    await session.page.waitForTimeout(1500);
+    const hybridLayout = (await readLayout(session.canvas)) as Layout;
+    const hybridDrawn = (await readDrawn(session.canvas)) as Drawn;
+    await goTo(session.page, session.canvas, "opening");
+    const backFrame = await shoot(session.canvas, join(dir, "desktop-opening-after-round-trip.png"));
+    const roundTripPixels = differingPixels(coldHybrid, backFrame);
+    console.log(JSON.stringify({ case: "geometry-switch", toCloud, toHybrid, cloudGeometry, cloudLayout, cloudHybridOnly, cloudFrame: sha(cloudFrame), hybridLayout, hybridDrawn, roundTripPixels }));
+    expect(toCloud.ok && toCloud.after === "cloud", "the Geometry control took the value cloud").toBe(true);
+    expect(cloudGeometry, "data-orbit3d-geometry after switching to cloud").toBe("cloud");
+    expect(cloudLayout, "cloud layout counters after switching to cloud").toEqual(CLOUD_LAYOUT.desktop);
+    expect(cloudHybridOnly, "hybrid-only attributes (drawn points, band points, hybrid cloud points before and after) in cloud mode")
+      .toEqual({ hybridDrawnPoints: null, bandPoints: null, hybridCloudPoints: null, hybridCloudPointsBefore: null });
+    expect(sha(cloudFrame), "cloud opening frame sha256 after switching to cloud").toBe(CLOUD_SHA.opening);
+    expect(toHybrid.ok && toHybrid.after === "hybrid", "the Geometry control took the value hybrid").toBe(true);
+    expect.soft(hybridLayout.points, "data-orbit3d-points after switching back to hybrid").toBe(HYBRID_LAYOUT.desktop.points);
+    expect.soft(hybridLayout, "hybrid layout counters after switching back to hybrid").toEqual(HYBRID_LAYOUT.desktop);
+    expect.soft(hybridDrawn, "hybrid drawn counters after switching back to hybrid").toEqual(HYBRID_DRAWN.desktop);
+    expect.soft(roundTripPixels, "opening pixels that differ after a hybrid to cloud to hybrid round trip").toBeLessThanOrEqual(ROUND_TRIP_PIXELS);
+    expect(session.errors, "page errors").toEqual([]);
+    await session.context.close();
+  });
+
+  contract("case 8: the hybrid opening on both tiers and, from card 217, the grazing pose just above the plane and the opaque-sheet opening, each matched on any of up to three cold loads", async ({ browser }) => {
+    const desktop = await hashesOverLoads(browser, DESKTOP, { geometryMode: "hybrid" }, [
+      { key: "desktop-opening", literal: HYBRID_OPENING_SHA.desktop, pose: async (page, canvas) => goTo(page, canvas, "opening") },
+    ]);
+    const tablet = await hashesOverLoads(browser, TABLET, { geometryMode: "hybrid" }, [
+      { key: "tablet-opening", literal: HYBRID_OPENING_SHA.tablet, pose: async (page, canvas) => goTo(page, canvas, "opening") },
+    ]);
+    const grazing = await hashesOverLoads(browser, DESKTOP, { geometryMode: "hybrid" }, [
+      { key: "desktop-justAbove", literal: HYBRID_JUST_ABOVE_SHA, pose: async (page, canvas) => tilt(page, canvas, JUST_ABOVE_ELEVATION) },
+    ]);
+    const opaque = await hashesOverLoads(browser, DESKTOP, { geometryMode: "hybrid", surfaceOpacity: 1 }, [
+      { key: "desktop-opening-opaque", literal: HYBRID_OPAQUE_OPENING_SHA, pose: async (page, canvas) => goTo(page, canvas, "opening") },
+    ]);
+    const reads = { ...desktop, ...tablet, ...grazing, ...opaque };
+    console.log(JSON.stringify({ case: "frames-over-loads", reads }));
+    for (const [key, literal] of [["desktop-opening", HYBRID_OPENING_SHA.desktop], ["tablet-opening", HYBRID_OPENING_SHA.tablet], ["desktop-justAbove", HYBRID_JUST_ABOVE_SHA], ["desktop-opening-opaque", HYBRID_OPAQUE_OPENING_SHA]]) {
+      expect(reads[key].length, `${key} cold loads read`).toBeGreaterThan(0);
+      expect(reads[key].length, `${key} cold loads read`).toBeLessThanOrEqual(HYBRID_HASH_LOADS);
+      expect.soft(reads[key], `${key} frame sha256 on any of up to ${HYBRID_HASH_LOADS} cold loads`).toContain(literal);
+    }
   });
 });
 // AUTOMETTA-CONTRACT-END
