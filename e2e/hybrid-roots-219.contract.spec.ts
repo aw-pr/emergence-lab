@@ -147,26 +147,50 @@ const ROOT_LITERAL_TOLERANCE = 2e-6;
 const SOLVER_CHECKS = { fixedAtZero: [0], twoCycleAtMinusOne: [-1, 0], twoCycleAtMinusPoint8: [-0.723607, -0.276393], oneThirdRoot: [-0.125, Math.sqrt(3) * 3 / 8] as Complex };
 
 // 1a: a seam position is a point of the mesh carried by sheets of two periods
-// p and q, p dividing q. The child (q) must carry its own cycle there: its
-// heights, sorted, are matched in order to the sorted real parts of an exact
-// q-cycle at that c, and the worst height error is the reading. Where a seam
-// lands on a grid corner the child has two vertices per rank there; each set
-// (in vertex order) is judged on its own. Positions
-// within ROOT_EXCLUSION cells of a root of their periods are not judged (at
-// the root the two cycles meet); every seam must lie within SEAM_REACH cells
-// of a listed root.
+// p and q, p dividing q. The child (q) must carry its own cycle there, the
+// child's attracting cycle continued to the seam, not any q-cycle at that c
+// (another q-cycle can lie close by). A start is a grid cell centre within
+// START_REACH cells of the seam, nearest first, where an exact q-cycle has
+// multiplier modulus below ATTRACTING: a quadratic map has at most one
+// attracting cycle and it attracts the critical point 0, so 0 is iterated
+// CRITICAL_ITERATIONS times and the result refined by Newton. That cycle is
+// continued to the seam's c along the straight segment in CONTINUATION_STEPS
+// uniform steps, Newton at each step from the previous point; a step that
+// fails or moves the point by more than STEP_MOVE fails the start, and the
+// next start is tried, up to MAX_STARTS. The child's heights, sorted, are
+// matched in order to the sorted real parts of the continued cycle, and the
+// worst height error is the reading; a seam with no continuation is off.
+// Where a seam lands on a grid corner the child has two vertices per rank
+// there; each set (in vertex order) is judged on its own. Positions within
+// ROOT_EXCLUSION cells of a root of their periods are not judged (at the root
+// the two cycles meet); every seam must lie within SEAM_REACH cells of a
+// listed root.
 const ROOT_EXCLUSION = 2;
 const SEAM_REACH = 24;
 const OWN_CYCLE_TOLERANCE = 0.02;
 const MAX_SEAMS_OFF_OWN_CYCLE = 0;
 const MIN_SEAMS_JUDGED: Record<Tier, number> = { desktop: 400, tablet: 300 };
+const START_REACH = 8;
+const ATTRACTING = 0.98;
+const CRITICAL_ITERATIONS = 20000;
+const CONTINUATION_STEPS = 512;
+const STEP_MOVE = 0.05;
+const MAX_STARTS = 3;
+// Controls for the continuation, where a one-step Newton solve from the same
+// seed lands on another cycle of the same period: [period, c from, seed z,
+// c to, multiplier modulus on arrival]. One-step arrivals read 2.004 and 30.3.
+const CONTINUATION_CHECKS: [number, Complex, Complex, Complex, number][] = [
+  [3, [-1.7492225710302591, 0.002719925483688712], [-1.7494474975082406, 0.0047139579402067765], [-1.7522234137752093, -0.0059518120775464926], 0.66819],
+  [6, [0.38285174687687606, 0.21659459983375923], [0.4786955583759909, 0.3840326760496172], [0.37485174687687606, 0.20659459983375922], 1.24612],
+];
+const CONTINUATION_MULTIPLIER_TOLERANCE = 1e-4;
 // 1b: at each root of TIP_ROOTS a child vertex within TIP_RADIUS cells of the
 // root carries, at every rank, a height within TIP_HEIGHT of the parent
-// cycle's real parts at the root.
+// cycle's real parts at the root. Every listed root is judged.
 const TIP_RADIUS = 0.05;
 const TIP_HEIGHT = 0.005;
-const TIP_ROOTS = ROOTS.filter(([p, q, , re, im]) => !(
-  (p === 1 && q === 7 && Math.abs(re - 0.367375) < 1e-6) || (p === 1 && q === 8) || (p === 4 && q === 8 && re > 0) || im < 0));
+const TIP_ROOTS = ROOTS;
+const TIP_ROOTS_JUDGED = 32;
 // 1c and 1d.
 const MAX_MIXED_NORMAL_TRIANGLES = 0;
 const MAX_DOWN_NORMALS = 0;
@@ -213,8 +237,49 @@ function orderedMatch(heights: number[], cycle: number[]) {
   return previous[q];
 }
 const clipHeight = (v: number) => Math.max(-2, Math.min(2, v));
+function attractingCycle(q: number, cr: number, ci: number) {
+  let zr = 0, zi = 0;
+  for (let k = 0; k < CRITICAL_ITERATIONS; k += 1) {
+    const n = zr * zr - zi * zi + cr; zi = 2 * zr * zi + ci; zr = n;
+    if (zr * zr + zi * zi > 16) return null;
+  }
+  const z = periodicPoint(q, zr, zi, cr, ci);
+  if (!z || Math.hypot(z.mr, z.mi) >= ATTRACTING) return null;
+  const points = orbitOf(q, z.re, z.im, cr, ci);
+  for (let i = 0; i < q; i += 1) for (let j = i + 1; j < q; j += 1) if (Math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1]) < CYCLE_DISTINCT) return null;
+  return z;
+}
+function continueCycle(q: number, z: { re: number; im: number; mr: number; mi: number }, from: Complex, to: Complex) {
+  let last = z;
+  for (let k = 1; k <= CONTINUATION_STEPS; k += 1) {
+    const cr = from[0] + ((to[0] - from[0]) * k) / CONTINUATION_STEPS, ci = from[1] + ((to[1] - from[1]) * k) / CONTINUATION_STEPS;
+    const next = periodicPoint(q, last.re, last.im, cr, ci);
+    if (!next || Math.hypot(next.re - last.re, next.im - last.im) > STEP_MOVE) return null;
+    last = next;
+  }
+  return last;
+}
+function ownCycle(width: number, q: number, x: number, y: number, to: Complex) {
+  const cells: [number, number, number][] = [];
+  for (let dy = -START_REACH - 1; dy <= START_REACH + 1; dy += 1) for (let dx = -START_REACH - 1; dx <= START_REACH + 1; dx += 1) {
+    const cx = Math.round(x) + dx, cy = Math.round(y) + dy, d = Math.hypot(cx - x, cy - y);
+    if (d <= START_REACH && cx >= 0 && cy >= 0 && cx < width && cy < width) cells.push([d, cx, cy]);
+  }
+  cells.sort((a, b) => a[0] - b[0] || a[2] - b[2] || a[1] - b[1]);
+  let starts = 0;
+  for (const [, cx, cy] of cells) {
+    const from = cOfGrid(width, cx, cy);
+    const z = attractingCycle(q, from[0], from[1]);
+    if (!z) continue;
+    starts += 1;
+    const end = continueCycle(q, z, from, to);
+    if (end) return { starts, start: [cx, cy], re: orbitOf(q, end.re, end.im, to[0], to[1]).map((v) => clipHeight(v[0])).sort((a, b) => a - b) };
+    if (starts >= MAX_STARTS) break;
+  }
+  return { starts, start: null, re: null };
+}
 function seamTruth(mesh: Mesh, roots: { p: number; q: number; re: number; im: number }[]) {
-  let judged = 0, off = 0, orphans = 0, nearRoot = 0, worstJudged = 0;
+  let judged = 0, off = 0, orphans = 0, nearRoot = 0, worstJudged = 0, secondStart = 0, thirdStart = 0, noContinuation = 0;
   const offSamples: unknown[] = [];
   const seams = seamPositions(mesh);
   for (const seam of seams) {
@@ -228,21 +293,22 @@ function seamTruth(mesh: Mesh, roots: { p: number; q: number; re: number; im: nu
     if (distance <= ROOT_EXCLUSION) { nearRoot += 1; continue; }
     judged += 1;
     const [cr, ci] = cOfGrid(mesh.width, seam.x, seam.y);
-    const cycles = exactCycles(seam.q, cr, ci);
-    let error = 0;
-    for (const layer of seam.child) {
-      const heights = layer.map(([, h]) => h).sort((a, b) => a - b);
-      let best = Infinity;
-      for (const cycle of cycles) best = Math.min(best, orderedMatch(heights, cycle.re.map(clipHeight)));
-      error = Math.max(error, best);
-    }
+    const own = ownCycle(mesh.width, seam.q, seam.x, seam.y, [cr, ci]);
+    if (own.starts === 2 && own.re) secondStart += 1;
+    if (own.starts === 3 && own.re) thirdStart += 1;
+    let error = Infinity;
+    if (own.re) {
+      error = 0;
+      for (const layer of seam.child) error = Math.max(error, orderedMatch(layer.map(([, h]) => h).sort((a, b) => a - b), own.re));
+    } else noContinuation += 1;
     worstJudged = Math.max(worstJudged, Number.isFinite(error) ? error : 99);
     if (!(error <= OWN_CYCLE_TOLERANCE)) {
       off += 1;
-      if (offSamples.length < 4) offSamples.push({ p: seam.p, q: seam.q, c: [+cr.toFixed(5), +ci.toFixed(5)], error: Number.isFinite(error) ? +error.toFixed(4) : null, cells: +distance.toFixed(2) });
+      if (offSamples.length < 6) offSamples.push({ p: seam.p, q: seam.q, c: [+cr.toFixed(6), +ci.toFixed(6)], cells: +distance.toFixed(2), start: own.start, error: Number.isFinite(error) ? +error.toFixed(4) : null,
+        heights: seam.child.map((layer) => layer.map(([, h]) => +h.toFixed(4))), cycle: own.re?.map((v) => +v.toFixed(4)) ?? null });
     }
   }
-  return { seams: seams.length, nearRoot, judged, off, orphans, worstJudged: +worstJudged.toFixed(5), offSamples };
+  return { seams: seams.length, nearRoot, judged, off, orphans, worstJudged: +worstJudged.toFixed(5), secondStart, thirdStart, noContinuation, offSamples };
 }
 function tips(mesh: Mesh, roots: { p: number; q: number; re: number; im: number }[]) {
   const used = usedVertices(mesh), P = mesh.positions;
@@ -358,8 +424,8 @@ const HYBRID_LAYOUT: Record<Tier, Layout> = {
 // the reference build's (216 pinned 788348 and 550209).
 type Drawn = { hybridDrawnPoints: string; triangles: string; hybridCloudPoints: string; bandPoints: string };
 const HYBRID_DRAWN: Record<Tier, Drawn> = {
-  desktop: { hybridDrawnPoints: "11527863", triangles: "788588", hybridCloudPoints: "3978528", bandPoints: "306984" },
-  tablet: { hybridDrawnPoints: "1609430", triangles: "550441", hybridCloudPoints: "397424", bandPoints: "130832" },
+  desktop: { hybridDrawnPoints: "11527863", triangles: "788593", hybridCloudPoints: "3978528", bandPoints: "306984" },
+  tablet: { hybridDrawnPoints: "1609430", triangles: "550454", hybridCloudPoints: "397424", bandPoints: "130832" },
 };
 const BYTES_PER_POINT = 32;
 
@@ -868,14 +934,15 @@ async function setGeometry(page: Page, value: "cloud" | "hybrid") {
 // The reference build's frames, sha256 of the decoded RGBA canvas screenshot:
 // the hybrid opening on both tiers, card 217's grazing pose just above the
 // plane and the opening with opaque sheets. A hash passes when any of up to
-// HYBRID_HASH_LOADS cold loads matches it (five cold loads of each on the
-// reference read one hash each).
+// HYBRID_HASH_LOADS cold loads matches it. On three cold loads of each, the
+// desktop opening read this hash twice and another (65 pixels apart) once;
+// the other three read one hash each.
 const HYBRID_OPENING_SHA: Record<Tier, string> = {
-  desktop: "6549df6768a6718c3d2647d0168ea986556babad115c9ceee26b8c8fbd8097bd",
-  tablet: "98f807fd6ac5fd9c69ba4259cac80e1535d0cc4a9b4be099ad9b9da8f6162de4",
+  desktop: "d77af953d1f395483fbc98df44f77b40149a29fd75d8b99e40e76d3b3e06e203",
+  tablet: "73fdb46b80d3c6488ef56719df269bc69b0db781066dfcb3e1ca28c8ce4a8899",
 };
-const HYBRID_JUST_ABOVE_SHA = "a180b51cc1c013b67db0e6a61fcc1a244a6c9cb8fb60ea9feb22f8840cd339b4";
-const HYBRID_OPAQUE_OPENING_SHA = "90d92b5ba6722f8d58c58307d9aafe7cf983786caafaa2edbd69143a6c945216";
+const HYBRID_JUST_ABOVE_SHA = "8569efb18720ad0b7c3e13d34c2d2dce6959e146894e19103508a18f74ab6c59";
+const HYBRID_OPAQUE_OPENING_SHA = "d715f6a7a0c9d48357938b0fe8399e0a7f5874e160238dc007674ff6a4b946c6";
 const HYBRID_HASH_LOADS = 3;
 // Card 217's grazing pose: from the opening (elevation asin(2.15 / |eye|)) a
 // vertical mouse drag at x = 1250 CSS px turns the elevation by dy / canvas
@@ -938,6 +1005,16 @@ test.describe("219 hybrid roots", () => {
       expect(r.refined !== null && Math.hypot(r.refined[0] - r.re, r.refined[1] - r.im) <= ROOT_LITERAL_TOLERANCE,
         `root ${r.p}->${r.q} m=${r.m} literal (${r.re}, ${r.im}) refined to ${JSON.stringify(r.refined)}`).toBe(true);
     }
+    const continued = CONTINUATION_CHECKS.map(([q, from, seed, to, multiplier]) => {
+      const start = periodicPoint(q, seed[0], seed[1], from[0], from[1]);
+      const end = start ? continueCycle(q, start, from, to) : null;
+      return { q, multiplier, arrived: end ? Math.hypot(end.mr, end.mi) : null };
+    });
+    for (const c of continued) {
+      expect(c.arrived !== null && Math.abs(c.arrived - c.multiplier) <= CONTINUATION_MULTIPLIER_TOLERANCE,
+        `solver: period-${c.q} continuation arrives on the cycle with multiplier modulus ${c.multiplier}, read ${c.arrived}`).toBe(true);
+    }
+    expect(TIP_ROOTS.length, "1b: roots judged").toBe(TIP_ROOTS_JUDGED);
     const control = topology(CONTROL_MESH);
     expect({ duplicates: control.duplicates, overused: control.overused, tJunctions: control.tJunctions }, "topology reader on the control mesh").toEqual(CONTROL_EXPECTED);
 
@@ -964,7 +1041,7 @@ test.describe("219 hybrid roots", () => {
 
       expect.soft(seams.orphans, `${tier} 1a: seam positions farther than ${SEAM_REACH} cells from every listed root of their periods`).toBe(0);
       expect.soft(seams.judged, `${tier} 1a: seam positions judged (more than ${ROOT_EXCLUSION} cells from their root)`).toBeGreaterThanOrEqual(MIN_SEAMS_JUDGED[tier]);
-      expect.soft(seams.off, `${tier} 1a: seam positions where the child sheet's heights are more than ${OWN_CYCLE_TOLERANCE} from its own exact cycle`).toBeLessThanOrEqual(MAX_SEAMS_OFF_OWN_CYCLE);
+      expect.soft(seams.off, `${tier} 1a: seam positions where the child sheet's heights are more than ${OWN_CYCLE_TOLERANCE} from its own continued cycle`).toBeLessThanOrEqual(MAX_SEAMS_OFF_OWN_CYCLE);
       for (const t of tipRows) {
         expect.soft(t.parentFound, `${tier} 1b: parent cycle found at root ${t.root}`).toBe(true);
         expect.soft(t.tipGap !== null && t.tipGap <= TIP_HEIGHT, `${tier} 1b: at root ${t.root} a child vertex within ${TIP_RADIUS} cell carries the parent's heights within ${TIP_HEIGHT} (nearest child vertex ${t.nearestCells} cells, gap ${t.tipGap})`).toBe(true);
