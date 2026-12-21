@@ -1,0 +1,1192 @@
+diff --git a/src/app/orbit3d.ts b/src/app/orbit3d.ts
+index 0412b9292..0f94d5fcf 100644
+--- a/src/app/orbit3d.ts
++++ b/src/app/orbit3d.ts
+@@ -37,6 +37,11 @@ import {
+ } from "./orbitRefineLevels.ts";
+ import {
+   buildOrbitSurface,
++  locateOrbitSurfaceSeams,
++  orbitChildSeamHeights,
++  orbitContactRoot,
++  pickOrbitTipSnaps,
++  type OrbitTipSeam,
+   isOrbitSurfaceCloudBandSample,
+   orbitSurfaceCurveContains,
+   orbitSurfaceCloudRefinementOffsets,
+@@ -46,6 +51,8 @@ import {
+   type OrbitSurfaceDiagnosticMode,
+   type OrbitSurfaceBoundaryPolyline,
+   type OrbitSurfaceCurveProximity,
++  type OrbitSurfaceBuildOptions,
++  type OrbitSurfaceCells,
+   type OrbitSurfaceMesh,
+   type OrbitSurfaceRefinedCell,
+   type OrbitSurfaceSample,
+@@ -942,6 +949,8 @@ const SURFACE_EDGE_FIELD_TEXTURE_UNIT = 4;
+ const SHEET_EDGE_MASK_SIGMA_CELLS = 0.85;
+ /** The outline distance field is clamped to this many cells either side. */
+ const SHEET_EDGE_FIELD_LIMIT_CELLS = 3;
++/** A root found further than this from its seam belongs to another contact. */
++const TIP_SEARCH_CELLS = 6;
+ /**
+  * A quad within the band of the outline, or beside a seam, is subdivided
+  * until its bilinear heights sit within the budget of the exact cycle at the
+@@ -3729,22 +3738,55 @@ export class Orbit3DPointCloud {
+       return sample;
+     };
+ 
+-    /**
+-     * A p to kp seam on one mesh edge. The seam is where the
+-     * p-cycle's multiplier reaches modulus 1, found by bisection on the
+-     * continued cycle; both sheets take the p-cycle's heights there, so the
+-     * k sheets that split off meet the sheet they split from.
+-     */
++    /** The kp sheet's sampled heights at the outer end of a seam edge. */
++    const outerSeamHeights = (
++      point: { x: number; y: number },
++      period: number,
++    ): number[] | null => {
++      if (Number.isInteger(point.x) && Number.isInteger(point.y)) {
++        const cell = point.y * sampleWidth + point.x;
++        if (periods[cell] !== period || escaped[cell] !== 0) return null;
++        return Array.from({ length: period }, (_, k) => samples[cell * sampleCount + k]);
++      }
++      const sample = sampleEdgePoint(point.x, point.y);
++      if (sample.period !== period || sample.escaped) return null;
++      const offset = Math.max(0, Math.floor(sample.sampleOffset ?? 0));
++      return Array.from({ length: period }, (_, k) => sample.samples[offset + k]);
++    };
++    /** Inverse of cellParameter, including the rows interpolated to the axis. */
++    const gridOfParameter = (cRe: number, cIm: number): [number, number] => {
++      const gx = ((cRe - RE_MIN) / (RE_MAX - RE_MIN)) * sampleWidth - 0.5;
++      const middle = Math.floor(sampleHeight / 2);
++      if (cIm === 0) return [gx, middle];
++      const side = cIm > 0 ? 1 : -1;
++      const fraction = cIm / gridImaginary(middle + side, sampleHeight);
++      if (fraction < 1) return [gx, middle + side * fraction];
++      return [gx, ((cIm - IM_MIN) / (IM_MAX - IM_MIN)) * sampleHeight - 0.5];
++    };
+     const seamCache = new Map<
+       string,
+-      { x: number; y: number; heights: number[]; shift: number } | null
++      (OrbitTipSeam & { shift: number }) | null
+     >();
++    /**
++     * A p to kp seam on one mesh edge. The seam is where the p-cycle's
++     * multiplier reaches modulus 1, found by bisection on the continued
++     * cycle. The p sheet takes the p-cycle's heights there; the kp sheet keeps
++     * its own continued cycle, phased to its outer vertex, so it does not
++     * stand a wall up to the parent across the edge. Only where that cycle
++     * cannot be continued does it fall back to the p-cycle's heights.
++     */
+     const locateSeam = (
+       first: { x: number; y: number; period: number },
+       second: { x: number; y: number; period: number },
+       period: number,
+       rank: number,
+-    ): { x: number; y: number; height: number } | null => {
++    ): {
++      x: number;
++      y: number;
++      height: number;
++      tip?: boolean;
++      from?: { x: number; y: number };
++    } | null => {
+       const low = Math.min(first.period, second.period);
+       const high = Math.max(first.period, second.period);
+       if (low <= 0 || high === low || high % low !== 0) {
+@@ -3829,7 +3871,30 @@ export class Orbit3DPointCloud {
+                   shift = phase;
+                 }
+               }
+-              seam = { x: point.x, y: point.y, heights, shift };
++              const [fromRe, fromIm] = cellParameter(
++                outerSeed % sampleWidth,
++                Math.floor(outerSeed / sampleWidth),
++              );
++              const own = orbitChildSeamHeights(
++                high, cycleRe[outerSeed], cycleIm[outerSeed], fromRe, fromIm,
++                point.cRe, point.cIm, outerSeamHeights(outer, high), SAMPLE_CLIP,
++              );
++              seam = { x: point.x, y: point.y, heights, shift, own };
++              const root = orbitContactRoot(
++                low, high / low, inside.re, inside.im, point.cRe, point.cIm, SAMPLE_CLIP,
++              );
++              if (root) {
++                const [gx, gy] = gridOfParameter(root.cRe, root.cIm);
++                const distance = Math.hypot(gx - point.x, gy - point.y);
++                if (distance <= TIP_SEARCH_CELLS) {
++                  const rootIm = Math.abs(root.cIm) < 5e-6 ? 0 : root.cIm;
++                  const rootKey = `${root.cRe.toFixed(5)},${rootIm.toFixed(5)}|${low}|${high}`;
++                  const nx = root.normalRe / ((RE_MAX - RE_MIN) / sampleWidth);
++                  const ny = root.normalIm / ((IM_MAX - IM_MIN) / sampleHeight);
++                  const side = Math.sign(nx * (point.y - gy) - ny * (point.x - gx)) || 1;
++                  seam.tip = { rootKey, distance, side, gx, gy, heights: root.heights };
++                }
++              }
+             }
+           }
+         }
+@@ -3841,7 +3906,11 @@ export class Orbit3DPointCloud {
+       return {
+         x: seam.x,
+         y: seam.y,
+-        height: seam.heights[(period === low ? rank : rank + seam.shift) % low],
++        height: period === high && seam.own
++          ? seam.own[rank]
++          : seam.heights[(period === low ? rank : rank + seam.shift) % low],
++        tip: seam.atTip,
++        from: seam.from,
+       };
+     };
+ 
+@@ -4109,43 +4178,45 @@ export class Orbit3DPointCloud {
+ 
+       let mesh: OrbitSurfaceMesh | null = null;
+       try {
+-        mesh = buildOrbitSurface(
+-          {
+-            width: sampleWidth,
+-            height: sampleHeight,
+-            sampleCount,
+-            samples,
+-            sampleCentres,
+-            periods,
+-            // The sheet shader reads sorted per-sample centres; interiors
+-            // remains the column-mean fallback for legacy surface callers.
+-            interiors: centres,
+-            boundaries,
+-            dissolves,
+-            escaped,
+-          },
+-          ORBIT_SURFACE_MAX_HEIGHT_JUMP,
+-          {
+-            sampler: sampleEdgePoint,
+-            refinedCells,
+-            // The dilated cells carry no chaos to trim against: the outline
+-            // is cut per fragment from the edge field.
+-            skipChaosTrim: true,
+-            // Sample k is one branch of the cycle across a whole component
+-            // (prepareEdgeDilation), so the branches are meshed in the
+-            // cycle's own phase order, not by height.
+-            keepSampleOrder: true,
+-            seam: locateSeam,
+-            joinable: (a, b, c) => {
+-              const ia = componentId[a];
+-              const ib = componentId[b];
+-              const ic = componentId[c];
+-              return (ia === 0 || ib === 0 || ia === ib) &&
+-                (ia === 0 || ic === 0 || ia === ic) &&
+-                (ib === 0 || ic === 0 || ib === ic);
+-            },
++        const surfaceCells: OrbitSurfaceCells = {
++          width: sampleWidth,
++          height: sampleHeight,
++          sampleCount,
++          samples,
++          sampleCentres,
++          periods,
++          // The sheet shader reads sorted per-sample centres; interiors
++          // remains the column-mean fallback for legacy surface callers.
++          interiors: centres,
++          boundaries,
++          dissolves,
++          escaped,
++        };
++        const surfaceOptions: OrbitSurfaceBuildOptions = {
++          sampler: sampleEdgePoint,
++          refinedCells,
++          // The dilated cells carry no chaos to trim against: the outline
++          // is cut per fragment from the edge field.
++          skipChaosTrim: true,
++          // Sample k is one branch of the cycle across a whole component
++          // (prepareEdgeDilation), so the branches are meshed in the
++          // cycle's own phase order, not by height.
++          keepSampleOrder: true,
++          seam: locateSeam,
++          joinable: (a, b, c) => {
++            const ia = componentId[a];
++            const ib = componentId[b];
++            const ic = componentId[c];
++            return (ia === 0 || ib === 0 || ia === ib) &&
++              (ia === 0 || ic === 0 || ia === ic) &&
++              (ib === 0 || ic === 0 || ib === ic);
+           },
+-        );
++        };
++        // Every seam is located before any is moved, so the tip snaps see
++        // each contact root's seams on both sides.
++        locateOrbitSurfaceSeams(surfaceCells, ORBIT_SURFACE_MAX_HEIGHT_JUMP, surfaceOptions);
++        pickOrbitTipSnaps([...seamCache.values()].filter((seam) => seam !== null));
++        mesh = buildOrbitSurface(surfaceCells, ORBIT_SURFACE_MAX_HEIGHT_JUMP, surfaceOptions);
+       } catch {
+         this.surfaceResourceFailed = true;
+         this.surfaceFallback = "surface-allocation";
+diff --git a/src/app/orbitSurface.ts b/src/app/orbitSurface.ts
+index 5c4e9167b..8f73987f2 100644
+--- a/src/app/orbitSurface.ts
++++ b/src/app/orbitSurface.ts
+@@ -1,3 +1,10 @@
++import {
++  CYCLE_BRANCH_JUMP_LIMIT,
++  continueCycle,
++  cycleHasLowerPeriod,
++  type ContinuedCycle,
++} from "./hybridEdge.ts";
++
+ export interface OrbitSurfaceCells {
+   width: number;
+   height: number;
+@@ -73,14 +80,21 @@ export interface OrbitSurfaceBuildOptions {
+   /**
+    * Locate a period seam on a mesh edge exactly. Returns the seam position
+    * and the height the sheet of `period` takes there at `rank`, or null to
+-   * drop the polygon.
++   * drop the polygon. `tip` marks a seam placed on a contact root; `from`
++   * is where a tip seam lay before it was moved onto the root.
+    */
+   seam?: (
+     first: { x: number; y: number; period: number },
+     second: { x: number; y: number; period: number },
+     period: number,
+     rank: number,
+-  ) => { x: number; y: number; height: number } | null;
++  ) => {
++    x: number;
++    y: number;
++    height: number;
++    tip?: boolean;
++    from?: { x: number; y: number };
++  } | null;
+   /**
+    * Ranks follow the sample order (the cycle's own phase, kept consistent
+    * across a component by the caller) instead of sorted height, so two
+@@ -690,6 +704,42 @@ export function buildOrbitSurface(
+   maxHeightJump: number = ORBIT_SURFACE_MAX_HEIGHT_JUMP,
+   options: OrbitSurfaceBuildOptions = {},
+ ): OrbitSurfaceMesh {
++  // A tip seam whose move onto its root would turn one of its triangles over
++  // in plan stays where it was, keeping the root's heights, and the walk is
++  // repeated; the last walk drops any such triangle that remains.
++  const demoted = new Set<string>();
++  for (let walk = 0; ; walk += 1) {
++    const reversed = new Set<string>();
++    const mesh = walkOrbitSurface(cells, maxHeightJump, options, false, demoted, reversed);
++    if (reversed.size === 0 || walk === ORBIT_TIP_DEMOTION_WALKS) return mesh as OrbitSurfaceMesh;
++    for (const key of reversed) demoted.add(key);
++  }
++}
++
++const ORBIT_TIP_DEMOTION_WALKS = 3;
++/** Twice a plan area in cells squared; smaller triangles have no orientation. */
++const ORBIT_TIP_FOLD_AREA = 1e-6;
++
++/**
++ * Calls options.seam for every seam edge buildOrbitSurface would, with the
++ * same arguments, without building a mesh.
++ */
++export function locateOrbitSurfaceSeams(
++  cells: OrbitSurfaceCells,
++  maxHeightJump: number,
++  options: OrbitSurfaceBuildOptions,
++): void {
++  if (options.seam) walkOrbitSurface(cells, maxHeightJump, options, true, new Set(), new Set());
++}
++
++function walkOrbitSurface(
++  cells: OrbitSurfaceCells,
++  maxHeightJump: number,
++  options: OrbitSurfaceBuildOptions,
++  locateOnly: boolean,
++  demoted: ReadonlySet<string>,
++  reversed: Set<string>,
++): OrbitSurfaceMesh | null {
+   const width = Math.max(0, Math.floor(cells.width));
+   const height = Math.max(0, Math.floor(cells.height));
+   const sampleCount = Math.max(0, Math.floor(cells.sampleCount));
+@@ -738,6 +788,7 @@ export function buildOrbitSurface(
+     const y = (cell - x) / width;
+     offsets[cell] = periodValues.length;
+     validPeriods[cell] = period;
++    if (locateOnly) continue;
+     const interior = finiteOr(cells.interiors[cell], 1);
+     const boundary = finiteOr(cells.boundaries[cell], 0);
+     for (let rank = 0; rank < period; rank += 1) {
+@@ -801,6 +852,8 @@ export function buildOrbitSurface(
+   const transitionVertices = new Map<string, number>();
+   const chaosTransitionVertices = new Set<number>();
+   const periodTransitionVertices = new Set<number>();
++  const tipVertices = new Set<number>();
++  const movedTips = new Map<number, { x: number; y: number; edge: string }>();
+ 
+   for (let y = 0; y + 1 < height; y += 1) {
+     for (let x = 0; x + 1 < width; x += 1) {
+@@ -816,17 +869,23 @@ export function buildOrbitSurface(
+     }
+   }
+ 
+-  smoothContourChainHeights(
+-    positionValues,
+-    periodValues,
+-    rankValues,
+-    indices,
+-    new Set(transitionVertices.values()),
+-  );
++  if (locateOnly) return null;
++
++  // A located seam carries each sheet's exact cycle heights, and averaging a
++  // child's seam chain would lift its tip off the parent's sheet.
++  if (!options.seam) {
++    smoothContourChainHeights(
++      positionValues,
++      periodValues,
++      rankValues,
++      indices,
++      new Set(transitionVertices.values()),
++    );
++  }
+ 
+   return {
+     positions: new Float32Array(positionValues),
+-    normals: surfaceNormals(positionValues, indices),
++    normals: surfaceNormals(positionValues, indices, options.seam !== undefined),
+     periods: new Float32Array(periodValues),
+     interiors: new Float32Array(interiorValues),
+     boundaries: new Float32Array(boundaryValues),
+@@ -992,6 +1051,7 @@ export function buildOrbitSurface(
+ 
+   /** Fan a convex ring from a vertex added at its mean, keeping its winding. */
+   function appendCentredFan(ringVertices: number[]): void {
++    if (locateOnly) return;
+     const ring = ringVertices.filter((vertex) => vertex >= 0);
+     if (ring.length < 3) return;
+     // A seam that could not be located leaves only one side's points, all on
+@@ -1172,6 +1232,7 @@ export function buildOrbitSurface(
+   }
+ 
+   function appendAcceptedTriangle(a: number, b: number, c: number): void {
++    if (locateOnly) return;
+     if (
+       a < 0 ||
+       b < 0 ||
+@@ -1180,14 +1241,45 @@ export function buildOrbitSurface(
+     ) {
+       return;
+     }
++    if (turnedOverByTipMove(a, b, c)) return;
+     const ah = positionValues[a * 3 + 2];
+     const bh = positionValues[b * 3 + 2];
+     const ch = positionValues[c * 3 + 2];
+-    if (Math.max(ah, bh, ch) - Math.min(ah, bh, ch) <= jumpLimit) {
++    // A child sheet rises steeply out of its contact root, so a triangle at
++    // the tip is true surface however tall it is.
++    if (
++      Math.max(ah, bh, ch) - Math.min(ah, bh, ch) <= jumpLimit ||
++      tipVertices.has(a) || tipVertices.has(b) || tipVertices.has(c)
++    ) {
+       indices.push(a, b, c);
+     }
+   }
+ 
++  /** True, noting the moved seams, when moving tips reverses the triangle in plan. */
++  function turnedOverByTipMove(a: number, b: number, c: number): boolean {
++    if (!movedTips.has(a) && !movedTips.has(b) && !movedTips.has(c)) return false;
++    const corners = [a, b, c];
++    const at = corners.map((vertex) => [positionValues[vertex * 3], positionValues[vertex * 3 + 1]]);
++    const before = corners.map((vertex, index) => {
++      const from = movedTips.get(vertex);
++      return from ? [from.x, from.y] : at[index];
++    });
++    const area = (p: number[][]): number =>
++      (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
++    const now = area(at);
++    const was = area(before);
++    // Two seams moved onto one root collapse a triangle to a point or a line,
++    // which leaves rounding-sized area of either sign; that is not a fold.
++    if (!(Math.abs(now) > ORBIT_TIP_FOLD_AREA && Math.abs(was) > ORBIT_TIP_FOLD_AREA && Math.sign(now) !== Math.sign(was))) {
++      return false;
++    }
++    for (const vertex of corners) {
++      const from = movedTips.get(vertex);
++      if (from) reversed.add(from.edge);
++    }
++    return true;
++  }
++
+   function pointAt(x: number, y: number): PreparedSurfacePoint {
+     const key = pointKey(x, y);
+     const existing = sampledPoints.get(key);
+@@ -1242,6 +1334,7 @@ export function buildOrbitSurface(
+     rank: number,
+   ): number {
+     if (point.period !== period || rank < 0 || rank >= period) return -1;
++    if (locateOnly) return 0;
+     if (point.baseCell >= 0 && validPeriods[point.baseCell] === period) {
+       return offsets[point.baseCell] + rank;
+     }
+@@ -1270,6 +1363,11 @@ export function buildOrbitSurface(
+     const existing = transitionVertices.get(vertexKey);
+     if (existing !== undefined) return existing;
+     const fallback = first.period === period ? first : second;
++    if (locateOnly) {
++      options.seam?.(first, second, period, rank);
++      transitionVertices.set(vertexKey, 0);
++      return 0;
++    }
+     if (options.seam) {
+       const located = options.seam(first, second, period, rank);
+       if (!located) {
+@@ -1277,7 +1375,12 @@ export function buildOrbitSurface(
+         return -1;
+       }
+       const seamVertex = periodValues.length;
+-      positionValues.push(located.x, located.y, located.height);
++      const stays = located.from !== undefined && demoted.has(key);
++      positionValues.push(
++        stays ? located.from!.x : located.x,
++        stays ? located.from!.y : located.y,
++        located.height,
++      );
+       periodValues.push(period);
+       interiorValues.push(finiteOr(fallback.centres[rank], 1));
+       boundaryValues.push(finiteOr(fallback.sample.boundary, 0));
+@@ -1285,6 +1388,8 @@ export function buildOrbitSurface(
+       dissolveValues.push(1);
+       transitionVertices.set(vertexKey, seamVertex);
+       periodTransitionVertices.add(seamVertex);
++      if (located.tip) tipVertices.add(seamVertex);
++      if (located.from && !stays) movedTips.set(seamVertex, { ...located.from, edge: key });
+       return seamVertex;
+     }
+     const curveTransition = locateOrbitSurfaceCurveTransition(
+@@ -1379,6 +1484,7 @@ function comparePoints(
+ function surfaceNormals(
+   positions: number[],
+   indices: number[],
++  faceUp: boolean,
+ ): Float32Array {
+   const normals = new Float32Array(positions.length);
+   for (let offset = 0; offset < indices.length; offset += 3) {
+@@ -1394,10 +1500,17 @@ function surfaceNormals(
+ 
+     // The mesh winding faces down in grid coordinates, so reverse the cross
+     // product to keep the canonical sheet normal pointed towards +height.
+-    const nx = acy * abz - acz * aby;
+-    const ny = acz * abx - acx * abz;
+-    const nz = acx * aby - acy * abx;
++    let nx = acy * abz - acz * aby;
++    let ny = acz * abx - acx * abz;
++    let nz = acx * aby - acy * abx;
+     if (!Number.isFinite(nx + ny + nz)) continue;
++    // A triangle folded over at a seam or a moved tip would otherwise pull
++    // its corners' normals through zero.
++    if (faceUp && nz < 0) {
++      nx = -nx;
++      ny = -ny;
++      nz = -nz;
++    }
+     normals[a] += nx;
+     normals[a + 1] += ny;
+     normals[a + 2] += nz;
+@@ -1607,3 +1720,272 @@ function segmentIntersection(
+     edgeAmount: boundedAmount,
+   };
+ }
++
++/** A seam a first mesh pass located, with its contact root when one is near. */
++export interface OrbitTipSeam {
++  x: number;
++  y: number;
++  /** The parent's heights at the seam, in its phase order. */
++  heights: number[];
++  /** The child's own heights at the seam, or null to take the parent's. */
++  own: number[] | null;
++  /** Set once the seam has been placed on, or given the heights of, its root. */
++  atTip?: boolean;
++  /** Where the seam lay before it was moved onto its root. */
++  from?: { x: number; y: number };
++  tip?: {
++    rootKey: string;
++    distance: number;
++    side: number;
++    gx: number;
++    gy: number;
++    heights: number[];
++  };
++}
++
++/** A seam this close to its contact root, in cells, is moved onto the root. */
++export const ORBIT_TIP_SNAP_CELLS = 0.75;
++/** A seam this close to the root is left in place and given the root's heights. */
++export const ORBIT_TIP_ON_ROOT_CELLS = 0.05;
++
++/**
++ * The child's own heights leave its contact root as the 1/k power of
++ * distance, so a seam a fraction of a cell away already stands off the
++ * parent. The nearest seam on each side of each root moves onto the root and
++ * takes the parent's heights there, so the child's tip meets the parent's
++ * sheet; every other seam keeps the child's own heights.
++ */
++export function pickOrbitTipSnaps(seams: OrbitTipSeam[]): void {
++  const byRoot = new Map<string, OrbitTipSeam[]>();
++  for (const seam of seams) {
++    if (!seam.tip) continue;
++    const list = byRoot.get(seam.tip.rootKey) ?? [];
++    list.push(seam);
++    byRoot.set(seam.tip.rootKey, list);
++  }
++  for (const list of byRoot.values()) {
++    const nearest = Math.min(...list.map((seam) => seam.tip!.distance));
++    if (nearest < ORBIT_TIP_ON_ROOT_CELLS) {
++      // Already on the root in the plane, but even 0.01 cell off a q = 8
++      // root the child's own heights stand well off the parent's.
++      const onRoot = list.reduce((a, b) => (b.tip!.distance < a.tip!.distance ? b : a));
++      onRoot.heights = onRoot.tip!.heights;
++      onRoot.own = null;
++      onRoot.atTip = true;
++      continue;
++    }
++    for (const side of [-1, 1]) {
++      let best: OrbitTipSeam | null = null;
++      for (const seam of list) {
++        if (seam.tip!.side !== side || seam.tip!.distance > ORBIT_TIP_SNAP_CELLS) continue;
++        if (!best || seam.tip!.distance < best.tip!.distance) best = seam;
++      }
++      if (!best) continue;
++      const tip = best.tip!;
++      best.from = { x: best.x, y: best.y };
++      best.x = tip.gx;
++      best.y = tip.gy;
++      best.heights = tip.heights;
++      best.own = null;
++      best.atTip = true;
++    }
++  }
++}
++
++/** Largest move of the cycle point one continuation step may make. */
++export const ORBIT_CONTINUATION_STEP_LIMIT = 0.02;
++const ORBIT_CONTINUATION_MAX_HALVINGS = 16;
++const ORBIT_CONTINUATION_MAX_STEPS = 256;
++
++/**
++ * A cycle point continued from its root at one parameter along the straight
++ * segment to another. One Newton solve over the whole segment can converge
++ * to a different cycle of the same period, so the segment is walked in steps
++ * short enough that each moves the point only a little, halving any step
++ * that moves it further. Null when the walk cannot keep to that.
++ */
++export function continueOrbitCycleAlong(
++  period: number,
++  seedRe: number,
++  seedIm: number,
++  fromRe: number,
++  fromIm: number,
++  toRe: number,
++  toIm: number,
++): ContinuedCycle | null {
++  let re = seedRe;
++  let im = seedIm;
++  let at: ContinuedCycle | null = null;
++  let t = 0;
++  let step = 1;
++  let halvings = 0;
++  for (let steps = 0; t < 1; steps += 1) {
++    if (steps >= ORBIT_CONTINUATION_MAX_STEPS) return null;
++    const next = Math.min(1, t + step);
++    const root = continueCycle(
++      period,
++      re,
++      im,
++      fromRe + (toRe - fromRe) * next,
++      fromIm + (toIm - fromIm) * next,
++    );
++    if (!root || Math.hypot(root.re - re, root.im - im) > ORBIT_CONTINUATION_STEP_LIMIT) {
++      halvings += 1;
++      if (halvings > ORBIT_CONTINUATION_MAX_HALVINGS) return null;
++      step /= 2;
++      continue;
++    }
++    re = root.re;
++    im = root.im;
++    at = root;
++    t = next;
++    step *= 2;
++  }
++  if (!at) return null;
++  if (period > 1 && cycleHasLowerPeriod(period, at.re, at.im, toRe, toIm)) return null;
++  return at;
++}
++
++/**
++ * The child's own cycle continued to a seam point from its outer cell's root
++ * (a cycle point at that cell's parameter), as real parts in the phase that
++ * best matches the outer vertex's heights.
++ */
++export function orbitChildSeamHeights(
++  period: number,
++  seedRe: number,
++  seedIm: number,
++  fromRe: number,
++  fromIm: number,
++  cRe: number,
++  cIm: number,
++  outerHeights: number[] | null,
++  clip: number,
++): number[] | null {
++  const child = continueOrbitCycleAlong(period, seedRe, seedIm, fromRe, fromIm, cRe, cIm);
++  if (!child) return null;
++  const cycle: number[] = [];
++  let cr = child.re;
++  let ci = child.im;
++  for (let step = 0; step < period; step += 1) {
++    const nextRe = cr * cr - ci * ci + cRe;
++    ci = 2 * cr * ci + cIm;
++    cr = nextRe;
++    cycle.push(Math.max(-clip, Math.min(clip, cr)));
++  }
++  let phase = 0;
++  if (outerHeights) {
++    let best = Number.POSITIVE_INFINITY;
++    for (let candidate = 0; candidate < period; candidate += 1) {
++      let cost = 0;
++      for (let k = 0; k < period; k += 1) {
++        cost += Math.abs(cycle[(k + candidate) % period] - outerHeights[k]);
++      }
++      if (cost < best) {
++        best = cost;
++        phase = candidate;
++      }
++    }
++  }
++  return cycle.map((_, k) => cycle[(k + phase) % period]);
++}
++
++/** Complex multiplier (product of 2z over the cycle) and the cycle's real parts. */
++export function orbitCycleMultiplier(
++  period: number,
++  seedRe: number,
++  seedIm: number,
++  cRe: number,
++  cIm: number,
++  clip: number,
++): { re: number; im: number; zRe: number; zIm: number; heights: number[] } | null {
++  const root = continueCycle(period, seedRe, seedIm, cRe, cIm);
++  if (!root) return null;
++  let mr = 1;
++  let mi = 0;
++  let zr = root.re;
++  let zi = root.im;
++  const heights: number[] = [];
++  for (let step = 0; step < period; step += 1) {
++    const nr = 2 * (mr * zr - mi * zi);
++    mi = 2 * (mr * zi + mi * zr);
++    mr = nr;
++    const nextRe = zr * zr - zi * zi + cRe;
++    zi = 2 * zr * zi + cIm;
++    zr = nextRe;
++    heights.push(Math.max(-clip, Math.min(clip, zr)));
++  }
++  return { re: mr, im: mi, zRe: root.re, zIm: root.im, heights };
++}
++
++/**
++ * The root where a period-p cycle meets its kp child: the c near the seed
++ * where the p-cycle's multiplier is the primitive k-th root of unity nearest
++ * its value there, by Newton in c. Also the outward normal of |multiplier|.
++ */
++export function orbitContactRoot(
++  low: number,
++  k: number,
++  seedRe: number,
++  seedIm: number,
++  cRe: number,
++  cIm: number,
++  clip: number,
++): { cRe: number; cIm: number; heights: number[]; normalRe: number; normalIm: number } | null {
++  let at = orbitCycleMultiplier(low, seedRe, seedIm, cRe, cIm, clip);
++  if (!at) return null;
++  const angle = Math.atan2(at.im, at.re);
++  let targetRe = 1;
++  let targetIm = 0;
++  let best = Number.POSITIVE_INFINITY;
++  for (let j = 1; j < k; j += 1) {
++    let a = j;
++    let b = k;
++    while (b) [a, b] = [b, a % b];
++    if (a !== 1) continue;
++    const theta = (2 * Math.PI * j) / k;
++    const d = Math.abs(Math.atan2(Math.sin(angle - theta), Math.cos(angle - theta)));
++    if (d < best) {
++      best = d;
++      targetRe = Math.cos(theta);
++      targetIm = Math.sin(theta);
++    }
++  }
++  let re = cRe;
++  let im = cIm;
++  const h = 1e-7;
++  // The multiplier is analytic in c, so a real step gives its derivative;
++  // lambda * conj(dlambda/dc) points the way |lambda| grows.
++  const normalOf = (): { normalRe: number; normalIm: number } | null => {
++    const ahead = orbitCycleMultiplier(low, at!.zRe, at!.zIm, re + h, im, clip);
++    if (!ahead) return null;
++    const dRe = (ahead.re - at!.re) / h;
++    const dIm = (ahead.im - at!.im) / h;
++    return { normalRe: at!.re * dRe + at!.im * dIm, normalIm: at!.im * dRe - at!.re * dIm };
++  };
++  for (let step = 0; step < 12; step += 1) {
++    const fRe = at.re - targetRe;
++    const fIm = at.im - targetIm;
++    if (Math.hypot(fRe, fIm) < 1e-10) {
++      const normal = normalOf();
++      return normal ? { cRe: re, cIm: im, heights: at.heights, ...normal } : null;
++    }
++    const ahead = orbitCycleMultiplier(low, at.zRe, at.zIm, re + h, im, clip);
++    if (!ahead) return null;
++    const dRe = (ahead.re - at.re) / h;
++    const dIm = (ahead.im - at.im) / h;
++    const dd = dRe * dRe + dIm * dIm;
++    if (!(dd > 1e-20)) return null;
++    re -= (fRe * dRe + fIm * dIm) / dd;
++    im -= (fIm * dRe - fRe * dIm) / dd;
++    // Each step continues the same branch, so phase 0 stays the seam's.
++    const next = orbitCycleMultiplier(low, at.zRe, at.zIm, re, im, clip);
++    if (!next || Math.hypot(next.zRe - at.zRe, next.zIm - at.zIm) > CYCLE_BRANCH_JUMP_LIMIT) {
++      return null;
++    }
++    at = next;
++  }
++  if (Math.hypot(at.re - targetRe, at.im - targetIm) >= 1e-8) return null;
++  const normal = normalOf();
++  return normal ? { cRe: re, cIm: im, heights: at.heights, ...normal } : null;
++}
+diff --git a/src/sims/logistic-mandelbrot/kernel.test.cjs b/src/sims/logistic-mandelbrot/kernel.test.cjs
+index 25d1fccaa..7cf72cefa 100644
+--- a/src/sims/logistic-mandelbrot/kernel.test.cjs
++++ b/src/sims/logistic-mandelbrot/kernel.test.cjs
+@@ -1738,3 +1738,423 @@ test("destroy releases state and leaves step/readState safe", () => {
+ test("selfTest passes", () => {
+   assert.equal(selfTest(), true);
+ });
++
++// Fixed point and 2-cycle of z -> z^2 + c on the main cardioid's rim, where
++// the fixed point's multiplier is e^{i theta}.
++function cardioidRim(theta) {
++  const lRe = Math.cos(theta);
++  const lIm = Math.sin(theta);
++  const cRe = lRe / 2 - (lRe * lRe - lIm * lIm) / 4;
++  const cIm = lIm / 2 - (2 * lRe * lIm) / 4;
++  // The 2-cycle solves z^2 + z + c + 1 = 0.
++  const dRe = -3 - 4 * cRe;
++  const dIm = -4 * cIm;
++  const modulus = Math.hypot(dRe, dIm);
++  const sRe = Math.sqrt((modulus + dRe) / 2);
++  const sIm = Math.sign(dIm || 1) * Math.sqrt((modulus - dRe) / 2);
++  return {
++    cRe,
++    cIm,
++    fixed: { re: lRe / 2, im: lIm / 2 },
++    twoCycle: [
++      { re: (-1 + sRe) / 2, im: sIm / 2 },
++      { re: (-1 - sRe) / 2, im: -sIm / 2 },
++    ],
++  };
++}
++
++test("a period-doubling seam away from the root keeps the child's own cycle, not the parent's", () => {
++  const rim = cardioidRim(Math.PI - 0.3);
++  const [first] = rim.twoCycle;
++  const heights = surface.orbitChildSeamHeights(
++    2, first.re + 0.01, first.im - 0.01, rim.cRe, rim.cIm, rim.cRe, rim.cIm, null, 2,
++  );
++  assert.ok(heights);
++  const exact = rim.twoCycle.map((point) => point.re).sort((a, b) => a - b);
++  const own = [...heights].sort((a, b) => a - b);
++  for (let rank = 0; rank < 2; rank += 1) {
++    assert.ok(Math.abs(own[rank] - exact[rank]) < 1e-9);
++    assert.ok(Math.abs(own[rank] - rim.fixed.re) > 0.05);
++  }
++  // The phase follows the outer vertex's heights.
++  const phased = surface.orbitChildSeamHeights(
++    2, first.re + 0.01, first.im - 0.01, rim.cRe, rim.cIm, rim.cRe, rim.cIm, [own[1], own[0]], 2,
++  );
++  assert.ok(Math.abs(phased[0] - own[1]) < 1e-9);
++  assert.ok(Math.abs(phased[1] - own[0]) < 1e-9);
++});
++
++test("the contact root is found where the child's tip meets the parent at the parent's heights", () => {
++  for (const [k, theta, root] of [
++    [2, Math.PI, { re: -0.75, im: 0 }],
++    [3, (2 * Math.PI) / 3, { re: -0.125, im: Math.sqrt(3) * 3 / 8 }],
++  ]) {
++    const near = cardioidRim(theta - 0.05);
++    const found = surface.orbitContactRoot(
++      1, k, near.fixed.re, near.fixed.im, near.cRe, near.cIm, 2,
++    );
++    assert.ok(found, `root for k = ${k}`);
++    assert.ok(Math.hypot(found.cRe - root.re, found.cIm - root.im) < 1e-9);
++    // At the root the parent's fixed point is Re(lambda / 2) = cos(theta) / 2.
++    assert.ok(Math.abs(found.heights[0] - Math.cos(theta) / 2) < 1e-9);
++    // The outward normal points out of the cardioid, away from its centre.
++    assert.ok(found.normalRe * root.re + found.normalIm * root.im > 0);
++  }
++  // On the root itself the child's own 2-cycle is the parent's fixed point
++  // twice over, so a tip given the root's heights closes with no gap.
++  const atRoot = cardioidRim(Math.PI);
++  assert.ok(Math.abs(atRoot.twoCycle[0].re - atRoot.fixed.re) < 1e-7);
++  assert.ok(Math.abs(atRoot.twoCycle[1].re - atRoot.fixed.re) < 1e-7);
++});
++
++test("tip snaps move the nearest seam on each side onto the root, or only set its heights when one is on it", () => {
++  // Each seam's distance and side are measured from its own root's grid point.
++  const seam = (x, y, root = { key: "r", x: 10, y: 20 }) => ({
++    x,
++    y,
++    heights: [0],
++    own: [0.5],
++    tip: {
++      rootKey: root.key,
++      distance: Math.hypot(x - root.x, y - root.y),
++      side: y < root.y ? -1 : 1,
++      gx: root.x,
++      gy: root.y,
++      heights: [-0.25],
++    },
++  });
++  const other = { key: "other", x: 10, y: 19.6 };
++  const seams = [seam(10, 19.4), seam(10, 19.7), seam(10, 20.4), seam(10, 20.9), seam(10, 19.8, other)];
++  surface.pickOrbitTipSnaps(seams);
++  const moved = seams.filter((entry) => entry.from !== undefined);
++  assert.deepEqual(moved.map((entry) => +entry.tip.distance.toFixed(6)).sort(), [0.2, 0.3, 0.4]);
++  for (const entry of moved) {
++    assert.deepEqual([entry.x, entry.y], [entry.tip.gx, entry.tip.gy]);
++    assert.equal(entry.own, null);
++    assert.equal(entry.atTip, true);
++    assert.deepEqual(entry.heights, [-0.25]);
++  }
++  // Farther on its side than the nearest, and beyond 0.75 cells: both stay.
++  assert.deepEqual([seams[0].x, seams[0].y, seams[0].own], [10, 19.4, [0.5]]);
++  assert.deepEqual([seams[3].x, seams[3].y, seams[3].own], [10, 20.9, [0.5]]);
++
++  const onRoot = [seam(10, 20.01), seam(10, 19.7)];
++  surface.pickOrbitTipSnaps(onRoot);
++  assert.deepEqual([onRoot[0].x, onRoot[0].y, onRoot[0].own, onRoot[0].heights, onRoot[0].from], [10, 20.01, null, [-0.25], undefined]);
++  assert.deepEqual([onRoot[1].x, onRoot[1].y, onRoot[1].own], [10, 19.7, [0.5]]);
++});
++
++// Period 1 on the left, period 2 on the right of a 4 x 3 grid.
++function seamFixture() {
++  const sampler = (x) => x < 1.5
++    ? { samples: new Float32Array([0.1, 0.1]), period: 1, interior: 0.3, boundary: 0.2, escaped: false }
++    : { samples: new Float32Array([-0.3, 0.3]), period: 2, interior: 0.6, boundary: 0.2, escaped: false };
++  return { sampler, cells: analyticSurfaceCells(4, 3, 2, sampler) };
++}
++
++function assertNormalsFaceUp(mesh) {
++  const used = new Set(mesh.indices);
++  for (const vertex of used) assert.ok(mesh.normals[vertex * 3 + 2] >= 0, `vertex ${vertex} faces down`);
++  for (let offset = 0; offset < mesh.indices.length; offset += 3) {
++    const signs = [0, 1, 2].map((corner) => Math.sign(mesh.normals[mesh.indices[offset + corner] * 3 + 2]));
++    assert.ok(!(signs.includes(1) && signs.includes(-1)), `triangle ${offset / 3} has mixed-sign normals`);
++  }
++}
++
++// Located seams leave some polygons wound against the grid, so
++// assertMeshTopology applies only to meshes built without them.
++test("seam vertices keep the located heights unsmoothed, and the seam mesh stays sound", () => {
++  const { sampler, cells } = seamFixture();
++  // Curved along the seam, so averaging a seam chain would move its middle.
++  const seamHeight = (y, period, rank) => (period === 1 ? 0.1 : (rank === 0 ? -0.2 : 0.2)) + 0.2 * y * y;
++  const mesh = surface.buildOrbitSurface(cells, surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP, {
++    sampler,
++    seam: (first, second, period, rank) => {
++      const y = (first.y + second.y) / 2;
++      return { x: (first.x + second.x) / 2, y, height: seamHeight(y, period, rank) };
++    },
++  });
++  let seamVertices = 0;
++  for (let vertex = 0; vertex < mesh.positions.length / 3; vertex += 1) {
++    if (Math.abs(mesh.positions[vertex * 3] - 1.5) > 1e-9) continue;
++    seamVertices += 1;
++    const y = mesh.positions[vertex * 3 + 1];
++    assert.ok(Math.abs(mesh.positions[vertex * 3 + 2] - seamHeight(y, mesh.periods[vertex], mesh.ranks[vertex])) < 1e-6);
++  }
++  assert.ok(seamVertices >= 9);
++  assertMeshSound(mesh);
++  assertNormalsFaceUp(mesh);
++});
++
++test("a seam fold does not turn a vertex normal down or give a triangle mixed-sign normals", () => {
++  const { sampler, cells } = seamFixture();
++  // Moving the child's seam vertices into its own cells folds its seam
++  // triangles over in the grid plane, which turns eight of this mesh's
++  // accumulated vertex normals down unless each face is oriented upward.
++  const mesh = surface.buildOrbitSurface(cells, surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP, {
++    sampler,
++    seam: (first, second, period, rank) => {
++      const y = (first.y + second.y) / 2;
++      return {
++        x: (first.x + second.x) / 2 + (period === 2 ? 0.4 : 0),
++        y,
++        height: (period === 1 ? 0.1 : (rank === 0 ? -0.3 : 0.3)) + 0.02 * y * y,
++      };
++    },
++  });
++  assert.ok(mesh.indices.length > 0);
++  assertMeshSound(mesh);
++  assertNormalsFaceUp(mesh);
++});
++
++test("a seam moved onto its root closes the child onto the parent there and nowhere else", () => {
++  const { sampler, cells } = seamFixture();
++  const parent = 0.1;
++  const child = (rank) => (rank === 0 ? -0.3 : 0.3);
++  const root = { x: 1.3, y: 1 };
++  const mesh = surface.buildOrbitSurface(cells, surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP, {
++    sampler,
++    seam: (first, second, period, rank) => {
++      if (first.y === root.y && second.y === root.y) return { ...root, height: parent };
++      return {
++        x: (first.x + second.x) / 2,
++        y: (first.y + second.y) / 2,
++        height: period === 1 ? parent : child(rank),
++      };
++    },
++  });
++  const at = (x, y) => Array.from({ length: mesh.positions.length / 3 }, (_value, index) => index)
++    .filter((index) =>
++      Math.abs(mesh.positions[index * 3] - x) < 1e-6 && Math.abs(mesh.positions[index * 3 + 1] - y) < 1e-6);
++  const tip = at(root.x, root.y);
++  assert.deepEqual([...new Set(tip.map((vertex) => mesh.periods[vertex]))].sort(), [1, 2]);
++  assert.deepEqual([...new Set(tip.filter((vertex) => mesh.periods[vertex] === 2).map((vertex) => mesh.ranks[vertex]))].sort(), [0, 1]);
++  for (const vertex of tip) assert.ok(Math.abs(mesh.positions[vertex * 3 + 2] - parent) < 1e-6);
++  for (const y of [0, 2]) {
++    const childSeam = at(1.5, y).filter((vertex) => mesh.periods[vertex] === 2);
++    assert.equal(childSeam.length, 2);
++    for (const vertex of childSeam) {
++      assert.ok(Math.abs(mesh.positions[vertex * 3 + 2] - child(mesh.ranks[vertex])) < 1e-6);
++    }
++  }
++  assertMeshSound(mesh);
++  assertNormalsFaceUp(mesh);
++});
++
++test("locating seams alone makes the same seam calls as a full build and builds no mesh", () => {
++  const sampler = (x, y) => {
++    const side = x + 0.37 * y - 2.15;
++    return side <= 0
++      ? { samples: new Float32Array([0.08 + x * 0.01, 0.08 + x * 0.01]), period: 1, interior: 0.25, boundary: 0.2, escaped: false }
++      : { samples: new Float32Array([-0.22 + y * 0.005, 0.22 + y * 0.005]), period: 2, interior: 0.55, boundary: 0.2, escaped: false };
++  };
++  const cells = analyticSurfaceCells(4, 4, 2, sampler);
++  const options = (calls) => ({
++    sampler,
++    refinedCells: [
++      { x: 1, y: 0, depth: 2 },
++      { x: 1, y: 1, depth: 2 },
++      { x: 0, y: 2, depth: 2 },
++    ],
++    seam: (first, second, period, rank) => {
++      calls.push(`${first.x},${first.y}|${second.x},${second.y}|${period}|${rank}`);
++      return { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2, height: period === 1 ? 0.1 : (rank === 0 ? -0.2 : 0.2) };
++    },
++  });
++  const located = [];
++  const built = [];
++  assert.equal(
++    surface.locateOrbitSurfaceSeams(cells, surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP, options(located)),
++    undefined,
++  );
++  const mesh = surface.buildOrbitSurface(cells, surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP, options(built));
++  assert.ok(mesh.indices.length > 0);
++  assert.ok(located.length > 0);
++  assert.deepEqual([...located].sort(), [...built].sort());
++});
++
++test("a triangle touching a tip seam vertex is kept past the height-jump limit, and the same triangle without the tip is dropped", () => {
++  const { sampler, cells } = seamFixture();
++  const tipRow = 1;
++  const build = (tip) => surface.buildOrbitSurface(cells, surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP, {
++    sampler,
++    seam: (first, second, period, rank) => {
++      const onTipEdge = first.y === tipRow && second.y === tipRow;
++      const own = rank === 0 ? -0.3 : 0.3;
++      // On the tip edge rank 1 stands 0.4 above its neighbours, beyond the
++      // 0.35 jump limit.
++      const height = period === 1 ? 0.1 : onTipEdge && rank === 1 ? 0.7 : own;
++      return {
++        x: (first.x + second.x) / 2,
++        y: (first.y + second.y) / 2,
++        height,
++        tip: tip && onTipEdge,
++      };
++    },
++  });
++  const tipVertices = (mesh) => Array.from({ length: mesh.positions.length / 3 }, (_value, index) => index)
++    .filter((vertex) => mesh.periods[vertex] === 2 && mesh.ranks[vertex] === 1 &&
++      Math.abs(mesh.positions[vertex * 3] - 1.5) < 1e-6 && Math.abs(mesh.positions[vertex * 3 + 1] - tipRow) < 1e-6);
++  const spans = (mesh, vertex) => {
++    const out = [];
++    for (let offset = 0; offset < mesh.indices.length; offset += 3) {
++      const corners = [0, 1, 2].map((corner) => mesh.indices[offset + corner]);
++      if (!corners.includes(vertex)) continue;
++      const z = corners.map((corner) => mesh.positions[corner * 3 + 2]);
++      out.push(Math.max(...z) - Math.min(...z));
++    }
++    return out;
++  };
++  const kept = build(true);
++  const dropped = build(false);
++  const [keptTip] = tipVertices(kept);
++  const [droppedTip] = tipVertices(dropped);
++  assert.notEqual(keptTip, undefined);
++  assert.notEqual(droppedTip, undefined);
++  const keptSpans = spans(kept, keptTip);
++  assert.ok(keptSpans.some((span) => span > surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP));
++  assert.ok(spans(dropped, droppedTip).every((span) => span <= surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP));
++  assert.ok(kept.indices.length > dropped.indices.length);
++  assertMeshSound(kept);
++});
++
++test("a child seam continuation keeps to its own cycle instead of jumping to another of the same period", () => {
++  const period = 6;
++  const outer = { re: 0.38285174687687606, im: 0.21659459983375923 };
++  const seed = { re: 0.4786955583759909, im: 0.3840326760496172 };
++  const seam = { re: 0.37485174687687606, im: 0.20659459983375922 };
++  const outerHeights = [];
++  let zr = seed.re;
++  let zi = seed.im;
++  for (let step = 0; step < period; step += 1) {
++    const nextRe = zr * zr - zi * zi + outer.re;
++    zi = 2 * zr * zi + outer.im;
++    zr = nextRe;
++    outerHeights.push(zr);
++  }
++  const cycle = surface.continueOrbitCycleAlong(period, seed.re, seed.im, outer.re, outer.im, seam.re, seam.im);
++  assert.notEqual(cycle, null, "the continuation reaches the seam");
++  assert.ok(Math.abs(cycle.multiplier - 1.246119) < 1e-5, `multiplier ${cycle.multiplier}`);
++  const heights = surface.orbitChildSeamHeights(
++    period, seed.re, seed.im, outer.re, outer.im, seam.re, seam.im, outerHeights, 2,
++  );
++  assert.notEqual(heights, null, "the seam keeps the child's own heights");
++  assert.equal(heights.length, period);
++  // One Newton solve from the seed straight to the seam lands on a cycle of
++  // multiplier 30.3; continued along the segment it has multiplier 1.246.
++  const continued = [0.498682, 0.344519, -0.044363, -0.130053, 0.371194, 0.483978];
++  const rotation = Array.from({ length: period }, (_value, shift) => shift).find((shift) =>
++    continued.every((height, k) => Math.abs(heights[(k + shift) % period] - height) < 1e-5));
++  assert.notEqual(rotation, undefined, `heights ${heights.map((h) => h.toFixed(6)).join(", ")}`);
++});
++
++// Plan overlap of two triangles' interiors (Sutherland-Hodgman), in cells squared.
++function planOverlapArea(first, second) {
++  const twice = (p) => (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]);
++  const turn = twice(second) > 0 ? 1 : -1;
++  let polygon = first;
++  for (let edge = 0; edge < 3 && polygon.length > 0; edge += 1) {
++    const a = second[edge];
++    const b = second[(edge + 1) % 3];
++    const side = (p) => turn * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]));
++    const input = polygon;
++    polygon = [];
++    for (let index = 0; index < input.length; index += 1) {
++      const p = input[index];
++      const q = input[(index + 1) % input.length];
++      if (side(p) >= 0) polygon.push(p);
++      if ((side(p) >= 0) !== (side(q) >= 0)) {
++        const t = side(p) / (side(p) - side(q));
++        polygon.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]);
++      }
++    }
++  }
++  let area = 0;
++  for (let index = 0; index < polygon.length; index += 1) {
++    const p = polygon[index];
++    const q = polygon[(index + 1) % polygon.length];
++    area += p[0] * q[1] - q[0] * p[1];
++  }
++  return Math.abs(area) / 2;
++}
++
++function assertNoSheetOverlap(mesh) {
++  const triangles = [];
++  for (let offset = 0; offset < mesh.indices.length; offset += 3) {
++    const corners = [0, 1, 2].map((corner) => mesh.indices[offset + corner]);
++    triangles.push({
++      sheet: `${mesh.periods[corners[0]]}|${mesh.ranks[corners[0]]}`,
++      plan: corners.map((vertex) => [mesh.positions[vertex * 3], mesh.positions[vertex * 3 + 1]]),
++      heights: corners.map((vertex) => mesh.positions[vertex * 3 + 2]),
++    });
++  }
++  for (let i = 0; i < triangles.length; i += 1) {
++    for (let j = i + 1; j < triangles.length; j += 1) {
++      if (triangles[i].sheet !== triangles[j].sheet) continue;
++      const overlap = planOverlapArea(triangles[i].plan, triangles[j].plan);
++      const sameHeights = triangles[i].heights.every((h) => triangles[j].heights.some((g) => Math.abs(h - g) < 1e-6));
++      assert.ok(overlap < 1e-6 || sameHeights, `triangles ${i} and ${j} of sheet ${triangles[i].sheet} overlap by ${overlap}`);
++    }
++  }
++}
++
++test("a tip move that would fold the child sheet over itself keeps the seam in place at the root's heights", () => {
++  const { sampler, cells } = seamFixture();
++  const root = { x: 2.1, y: 0.75 };
++  const parent = 0.1;
++  const seams = new Map();
++  const seamOf = (first, second) => {
++    const key = [first, second].map((p) => `${p.x},${p.y}`).sort().join("|");
++    if (!seams.has(key)) {
++      const x = (first.x + second.x) / 2;
++      const y = (first.y + second.y) / 2;
++      seams.set(key, {
++        x,
++        y,
++        heights: [parent],
++        own: [-0.3, 0.3],
++        tip: { rootKey: "root", distance: Math.hypot(x - root.x, y - root.y), side: y < root.y ? -1 : 1, gx: root.x, gy: root.y, heights: [parent] },
++      });
++    }
++    return seams.get(key);
++  };
++  const options = {
++    sampler,
++    seam: (first, second, period, rank) => {
++      const seam = seamOf(first, second);
++      return {
++        x: seam.x,
++        y: seam.y,
++        height: period === 2 && seam.own ? seam.own[rank] : seam.heights[0],
++        tip: seam.atTip,
++        from: seam.from,
++      };
++    },
++  };
++  surface.locateOrbitSurfaceSeams(cells, surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP, options);
++  surface.pickOrbitTipSnaps([...seams.values()]);
++  // Both seams 0.65 cells from the root, one each side, are picked to move.
++  assert.deepEqual([...seams.values()].filter((seam) => seam.from).map((seam) => [seam.from.x, seam.from.y]).sort(), [[1.5, 0.5], [1.5, 1]]);
++  const mesh = surface.buildOrbitSurface(cells, surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP, options);
++  assertMeshSound(mesh);
++  assertNoSheetOverlap(mesh);
++  const used = new Set(mesh.indices);
++  for (const rank of [0, 1]) {
++    assert.ok(
++      [...used].some((vertex) => mesh.periods[vertex] === 2 && mesh.ranks[vertex] === rank &&
++        Math.abs(mesh.positions[vertex * 3 + 2] - parent) < 1e-6),
++      `child rank ${rank} reaches the parent`,
++    );
++  }
++  const at = (vertex, x, y) => Math.abs(mesh.positions[vertex * 3] - x) < 1e-6 && Math.abs(mesh.positions[vertex * 3 + 1] - y) < 1e-6;
++  for (const [x, y] of [[1.5, 0.5], [1.5, 1]]) {
++    for (const rank of [0, 1]) {
++      const kept = [...used].filter((vertex) => mesh.periods[vertex] === 2 && mesh.ranks[vertex] === rank && at(vertex, x, y));
++      assert.ok(kept.length > 0, `child rank ${rank} keeps its seam vertex at (${x}, ${y})`);
++      for (const vertex of kept) {
++        assert.ok(Math.abs(mesh.positions[vertex * 3 + 2] - parent) < 1e-6, `rank ${rank} at (${x}, ${y}) carries the root's height`);
++      }
++    }
++  }
++  assert.ok(![...used].some((vertex) => at(vertex, root.x, root.y)), "no used vertex lies at the root");
++});
