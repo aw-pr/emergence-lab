@@ -112,22 +112,18 @@ const CLOUD_LAYOUT: Record<Tier, Layout> = {
   desktop: { points: "17447088", slots: "2180886", visiblePoints: "17389214", detailBaseSlots: "1045353", detailPoints: "9084264", mainBoundBytes: "267610368", detailBoundBytes: "290696448" },
   tablet: { points: "2537680", slots: "317210", visiblePoints: "2517500", detailBaseSlots: "81537", detailPoints: "1885384", mainBoundBytes: "20873472", detailBoundBytes: "60332288" },
 };
-// Hybrid layout: desktop is card 215's literal, unchanged by this card. The
-// tablet layout moves on the reference build (215 read points 1820896, slots
-// 227612, visible 1813082, detail base slots 33258, main bound bytes 8514048);
-// these are the reference build's.
+// Hybrid layout: card 215's literals, unchanged by this card.
 const HYBRID_LAYOUT: Record<Tier, Layout> = {
   desktop: { points: "12007064", slots: "1500883", visiblePoints: "12003713", detailBaseSlots: "777716", detailPoints: "5785336", mainBoundBytes: "199095296", detailBoundBytes: "185130752" },
-  tablet: { points: "1820968", slots: "227621", visiblePoints: "1813154", detailBaseSlots: "33267", detailPoints: "1554832", mainBoundBytes: "8516352", detailBoundBytes: "49754624" },
+  tablet: { points: "1820896", slots: "227612", visiblePoints: "1813082", detailBaseSlots: "33258", detailPoints: "1554832", mainBoundBytes: "8514048", detailBoundBytes: "49754624" },
 };
-// What hybrid draws: desktop is card 215's literal except the triangle count
-// (754734 there; conforming sides add triangles). Tablet is the reference
-// build's throughout (215: drawn 1609430, triangles 521846, cloud 397424,
-// band 130832).
+// What hybrid draws: card 215's literals except the triangle counts, which are
+// the reference build's (215 read 754734 and 521846; conforming sides add
+// triangles).
 type Drawn = { hybridDrawnPoints: string; triangles: string; hybridCloudPoints: string; bandPoints: string };
 const HYBRID_DRAWN: Record<Tier, Drawn> = {
   desktop: { hybridDrawnPoints: "11527863", triangles: "788348", hybridCloudPoints: "3978528", bandPoints: "306984" },
-  tablet: { hybridDrawnPoints: "1609454", triangles: "550209", hybridCloudPoints: "397496", bandPoints: "130896" },
+  tablet: { hybridDrawnPoints: "1609430", triangles: "550209", hybridCloudPoints: "397424", bandPoints: "130832" },
 };
 const BYTES_PER_POINT = 32;
 
@@ -136,7 +132,7 @@ const BYTES_PER_POINT = 32;
 // matches it.
 const HYBRID_OPENING_SHA: Record<Tier, string> = {
   desktop: "80db441f27d63a7020e9daeed07fa2569bf3ef28aec685b2469a1c82bdf5145b",
-  tablet: "6d7c045382b1dd3a587d521398d967d6483d060b26e0082563563192c54e55b2",
+  tablet: "63d23501273433e38fe086ddd09d250e5d59f1db01a3717d5b01242c65f268d2",
 };
 const HYBRID_HASH_LOADS = 3;
 
@@ -153,7 +149,7 @@ const LANDED_HYBRID: Record<string, Fingerprint> = {
 };
 const JUDGED: Record<Tier, PoseId[]> = { desktop: ["opening", "cusp6x", "cusp11x", "bulb6x"], tablet: ["opening", "cusp6x"] };
 // Bands around the reference build's readings over the six poses: mean ratio
-// 0.9930 to 1.0004, lowest tile 0.9277 to 0.9999, highest tile 1.0000 to
+// 0.9930 to 1.0002, lowest tile 0.9277 to 0.9999, highest tile 1.0000 to
 // 1.0299 (tablet cusp 6x), sparkle 0.9869 to 1.0120.
 const MEAN_LUMA_RATIO = [0.985, 1.006];
 const TILE_FLOOR_LUMA = 2.0;
