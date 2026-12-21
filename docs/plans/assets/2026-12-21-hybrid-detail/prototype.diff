@@ -1,0 +1,725 @@
+--- a/src/app/orbit3d.ts
++++ b/src/app/orbit3d.ts
+@@ -1,3 +1,4 @@
++import {extra} from "./small.ts";
+ import {
+   DEFAULT_SAMPLE_COUNT,
+   DEFAULT_WARMUP_ITERATIONS,
+@@ -116,6 +117,7 @@
+ uniform float u_hybridMode;
+ uniform float u_edgeGlow;
+ uniform float u_zoomGrowth;
++uniform float u_probe;
+ // Prebaked clouds upload quantized attributes (u16 positions over the
+ // sampler domain, u8 periods) as normalized ints; these remap them back.
+ // Live builds upload raw floats and set offset 0 / scale 1.
+@@ -186,7 +188,11 @@
+   float cellId = mod(float(gl_VertexID), max(u_cellCount, 1.0));
+   float cellSelector = fract(sin(cellId * 12.9898) * 43758.5453);
+   float dissolveDensity = u_hybridMode > 0.5 && period < 0.5 ? a_weight : 1.0;
+-  if (cellSelector > u_drawDensity * dissolveDensity) {
++  bool late = a_boundary < 0.0;
++  float boundaryValue= late ? -a_boundary-1.0 : a_boundary;
++  bool trim = u_probe==1.0 || u_probe==3.0 || u_probe==4.0;
++  if(u_hybridMode>1.5 && (u_probe==2.0 || (u_probe==3.0 && u_boundaryDetailBaseCellCount>0.0) || (u_probe==4.0 && abs(position.y)<0.000001))) dissolveDensity=1.0;
++  if ((late && trim) || cellSelector > u_drawDensity * dissolveDensity) {
+     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+     gl_PointSize = 0.0;
+     return;
+@@ -236,7 +242,7 @@
+     float complexity = period > 0.5 ? 0.0 : 1.0;
+     // The height offset sends each colour upward through the cloud as the
+     // phase advances. It vanishes at z = 0, keeping the boundary phase aligned.
+-    float band = -a_boundary * u_cycleBands - position.z * u_cycleBands / 3.0;
++    float band = -boundaryValue * u_cycleBands - position.z * u_cycleBands / 3.0;
+     if (u_paletteReverse > 0.5) band = -band;
+     vec3 hue = texture(u_palette, vec2(fract(band + u_phase), 0.5)).rgb;
+     vec3 steady = vec3(0.44, 0.47, 0.53);
+@@ -257,7 +263,7 @@
+   // escape boundary to 1 deep inside the set, so the cube pulls the halo in
+   // tight around the filaments and cascade tails while interior sheets stay
+   // matte. Scaled by the user's edge-glow setting, resolved per frame.
+-  float edge = 1.0 - clamp(a_boundary, 0.0, 1.0);
++  float edge = 1.0 - clamp(boundaryValue, 0.0, 1.0);
+   v_selfGlow += u_edgeGlow * edge * edge * edge;
+ 
+   v_sliceGlow = 1.0 - smoothstep(0.0, 0.025, abs(position.y));
+@@ -603,7 +609,7 @@
+ 
+ void main() {
+   vec3 normal = normalize(v_normal);
+-  float coverage = edgeCutCoverage();
++  float coverage = v_period > 8.5 ? 1.0 : edgeCutCoverage();
+   if (u_diagnosticMode == 1) {
+     vec3 flatColour = vec3(0.42, 0.78, 0.94);
+     outColor = vec4(flatColour * u_opacity, u_opacity) * coverage;
+@@ -4232,6 +4238,8 @@
+         sampleCentres.set(trueState.sampleCentres);
+         centres.set(trueState.centres);
+       }
++      const bulbs=mesh && location.search.includes("mode=bulbs")?extra(mesh,sampleWidth,sampleHeight):null;
++      if(bulbs)mesh=bulbs.m;
+       const surfaceReady = mesh && edgeField
+         ? this.uploadSurfaceMesh(mesh) &&
+           this.uploadEdgeField(edgeField, sampleWidth, sampleHeight)
+@@ -4513,8 +4521,238 @@
+               if (resolvedCloud.weights[point] > 0) drawnPoints += 1;
+             }
+ 
+-            const uploadCloud = withoutIdleDarkSlots(replacement);
+-
++            
++            const mode=new URLSearchParams(location.search).get("mode");
++            let uploadCloud:OrbitCloudBuffers;
++            if(mode==='base'){
++              uploadCloud=withoutIdleDarkSlots(replacement);
++            } else {
++            const slots=[], xy=[], stats:any={}, coords=(window as any).checkCoords;
++            const t0=performance.now();
++            for(let i=0;i<replacement;i++) coords[2*replaceableSlots[i]]=NaN;
++            let dark=0, hiddenRows=0;
++            for (let i=0;i<liveSlotCount;i++) {
++              let lit=0;
++              for(let j=i;j<liveSlotCount*sampleCount;j+=liveSlotCount) if(resolvedCloud.sampleIndices[j]<sampleCount && resolvedCloud.weights[j]>0) lit++;
++              if(!lit) dark++; else hiddenRows+=sampleCount-lit;
++              if (i>=resolvedCloud.boundaryDetailBaseSlots || !lit || resolvedCloud.periods[i]!==0 || !Number.isFinite(coords[2*i])) continue;
++              slots.push(i);xy.push(coords[2*i],coords[2*i+1]);
++            }
++            const test=liveSampler.sample(new Float64Array(xy),20000,sampleCount)!;
++            const ms=performance.now()-t0;
++            let escapedLate=0,covered=0,dup=0,partial=0;
++            const histogram:any={};
++            const settled=new Uint8Array(liveSlotCount);
++            for(let k=0;k<slots.length;k++){
++              const i=slots[k],key=resolvedCloud.weights[i].toFixed(2)+(xy[2*k+1]===0?" axis":" off");
++              const g=stats[key]??={count:0,escape:0,periodic:0,unknown:0};g.count++;
++              
++              settled[i]=1;const q=test.periods[k], coarse=coarseCellOfPoint(i);
++              if (!test.escaped[k]&&!q) continue;
++              const cover=q>0 && meshPeriods && meshPeriods[coarse]===q && sheetCoverage
++                ? sheetCoverage(xy[k*2],xy[k*2+1],coarse) : 0;
++              if(test.escaped[k])escapedLate++;
++              else {
++                histogram[q]=(histogram[q]??0)+1;
++                if(cover===1) covered++;
++                else {
++                  dup+=sampleCount-Math.min(q,sampleCount);
++                  if(cover>0)partial++;
++                }
++              }
++              const off=test.escaped[k] || cover===1;
++              if (off)replaceableSlots.push(i);
++              for(let j=0;j<sampleCount;j++){
++                const p=i+liveSlotCount*j;
++                if(off||j>=q){
++                  resolvedCloud.weights[p]=0;
++                  drawnPoints--;
++                }else{
++                  const n=k+j*test.cellCount;
++                  resolvedCloud.positions[3*p+2]=test.samples[n];
++                  resolvedCloud.centres[p]=test.sampleCentres[n];
++                  resolvedCloud.periods[p]=q;
++                  resolvedCloud.weights[p]*=1-cover;
++                }
++              }
++            }
++            if(bulbs){
++              for(let p=0;p<resolvedCloud.weights.length;p++){
++                if(resolvedCloud.periods[p]<9||resolvedCloud.weights[p]<=0||resolvedCloud.sampleIndices[p]>=sampleCount)continue;
++                if(bulbs.contains(resolvedCloud.positions[p*3],resolvedCloud.positions[p*3+1],resolvedCloud.periods[p])){
++                  resolvedCloud.weights[p]=0;drawnPoints--;
++                }
++              }
++            }
++            const startDetail=performance.now();
++            const limit=Number(new URLSearchParams(location.search).get("lanes")||16);
++            const subdivide=limit>0 && !new URLSearchParams(location.search).has("plain");
++            const jobs=[],input=[],sizes=[],parents=[];
++            const qhist:any={};const stats2:any={limit,subdivide,sites:0,matched:0,added:0,children:0,mainAdded:0,mainChildren:0,miss:0,ms:0};
++            const bySlot=new Int32Array(liveSlotCount).fill(-1);
++            const W=3/cloudPlan.sampleWidth,H=2/cloudPlan.sampleHeight;
++            function fraction(i:number){let v=Math.imul(i^(i>>>16),0x21f0aaad);v=Math.imul(v^(v>>>15),0x735a2d97);return ((v^(v>>>15))>>>0)/4294967296}
++            if(bulbs&&sampleCount===8&&limit>0)for(let i=0;i<liveSlotCount;i++){
++              const q=resolvedCloud.periods[i];
++              if(q<=8||q>32||resolvedCloud.weights[i]<=0||!Number.isFinite(coords[i*2]))continue;
++              jobs.push(i);input.push(coords[2*i],coords[2*i+1]);
++            }
++            const original=jobs.length;
++            const newCount=new Uint8Array(original);
++            const cap=Math.floor(.23*original);
++            if(subdivide)for(let k=0;k<original && jobs.length-original<cap;k++){
++              const i=jobs[k],q=resolvedCloud.periods[i];
++              if(i>=resolvedCloud.boundaryDetailBaseSlots||q>limit || fraction(i*3+13)>.4)continue;
++              const span=resolvedCloud.weights[i]>.5?1:resolvedCloud.weights[i]>.10?3:9;
++              const re=coords[i*2]+(fraction(i*3+7)-.5)*W/span;
++              const im=coords[i*2+1]+(fraction(i*3+8)-.5)*H/span;
++              if(Math.fround(re)===resolvedCloud.positions[i*3]&&Math.fround(im)===resolvedCloud.positions[i*3+1])continue;
++              jobs.push(i);parents.push(k);input.push(re,im)
++            }
++            stats2.sites=original;
++            const check=jobs.length?{samples:new Float32Array(32*jobs.length),sampleCentres:new Float32Array(32*jobs.length),periods:new Uint8Array(jobs.length),escaped:new Uint8Array(jobs.length)}:null;
++            if(check){
++              const groups=new Map();
++              for(let k=0;k<jobs.length;k++){
++                const i=jobs[k];
++                const iterations=k>=original||i>=resolvedCloud.boundaryDetailBaseSlots||settled[i]?20000:resolvedCloud.weights[i]===1?warmupIterations:cloudPlan.refineWarmup;
++                if(!groups.has(iterations))groups.set(iterations,[]);
++                groups.get(iterations).push(k);
++              }
++              for(const [iterations,list] of groups){
++                const targets=new Float64Array(list.length*2);
++                for(let a=0;a<list.length;a++){
++                  targets[a*2]=input[2*list[a]];targets[a*2+1]=input[2*list[a]+1];
++                }
++                const block=liveSampler.sample(targets,iterations,32);
++                if(!block)throw Error("no sample");
++                for(let a=0;a<list.length;a++){
++                  const k=list[a];
++                  check.periods[k]=block.periods[a];check.escaped[k]=block.escaped[a];
++                }
++                for(let j=0;j<32;j++)for(let a=0;a<list.length;a++){
++                  const u=list[a]+j*jobs.length,v=a+j*list.length;
++                  check.samples[u]=block.samples[v];check.sampleCentres[u]=block.sampleCentres[v];
++                }
++              }
++            }
++            
++            if(check && !new URLSearchParams(location.search).has("grid")){
++              const indexes=[],offsets=[];
++              for(let k=0;k<original;k++){
++                const i=jobs[k],q=resolvedCloud.periods[i];
++                if(q>limit||input[k*2+1]===0)continue;
++                const span=i>=resolvedCloud.boundaryDetailBaseSlots?5:resolvedCloud.weights[i]>.5?1:resolvedCloud.weights[i]>.1?3:9;
++                const x=input[2*k]+(fraction(i*19+17)-.5)*W/span;
++                const y=input[2*k+1]+(fraction(i*19+18)-.5)*H/span;
++                offsets.push(x,y);indexes.push(k);
++              }
++              let moved=0;
++              if(indexes.length){
++               const fresher=liveSampler.sample(new Float64Array(offsets),20000,16);
++               if(fresher)for(let m=0;m<indexes.length;m++){
++                 const k=indexes[m],i=jobs[k],q=resolvedCloud.periods[i];
++                 const x=offsets[2*m],y=offsets[2*m+1];
++                 if(fresher.escaped[m]||fresher.periods[m]!==q||bulbs.contains(x,y,q))continue;
++                 input[2*k]=x;input[2*k+1]=y;
++                 for(let j=0;j<q;j++){
++                   check.samples[k+j*jobs.length]=fresher.samples[m+j*indexes.length];
++                   check.sampleCentres[k+j*jobs.length]=fresher.sampleCentres[m+j*indexes.length];
++                 }
++                 moved++;
++               }
++              }
++              stats2.moved=moved;
++            }
++            const extraCounts=new Uint8Array(jobs.length), phases=new Uint8Array(jobs.length);
++            if(check){
++             for(let k=0;k<jobs.length;k++){
++              const i=jobs[k],q=resolvedCloud.periods[i],child=k>=original;
++              if(check.escaped[k]||check.periods[k]!==q){if(!child)stats2.miss++;continue}
++              if(child && (bySlot[i]<0||bulbs.contains(input[k*2],input[k*2+1],q)))continue;
++              const take=(q<=limit?q:8);
++              if(child){
++                stats2.children++;newCount[parents[k]-0]++;
++                if(i<resolvedCloud.boundaryDetailBaseSlots)stats2.mainChildren++;
++              }else{
++                stats2.matched++;bySlot[i]=k;qhist[q]=(qhist[q]??0)+1;
++              }
++              phases[k]=Math.floor(fraction(i*13+(child?41:29))*q);
++              extraCounts[k]=take-(child?0:8);
++              stats2.added+=extraCounts[k];
++              if(i<resolvedCloud.boundaryDetailBaseSlots)stats2.mainAdded+=extraCounts[k];
++             }
++             for(let k=0;k<original;k++){
++               const i=jobs[k];if(bySlot[i]<0)continue;
++               const q=resolvedCloud.periods[i],take=(q<=limit?q:8),factor=8/take/(newCount[k]+1);
++               for(let j=0;j<8;j++){
++                 const p=i+liveSlotCount*j,r=(phases[k]+Math.floor(j*q/take))%q,at=k+r*jobs.length;
++                 resolvedCloud.positions[p*3]=input[2*k];resolvedCloud.positions[p*3+1]=input[2*k+1];resolvedCloud.positions[p*3+2]=check.samples[at];resolvedCloud.centres[p]=check.sampleCentres[at];
++                 resolvedCloud.weights[p]*=factor;
++                 resolvedCloud.sampleIndices[p]=Math.floor(j*8/take);
++               }
++             }
++            }
++            stats2.counts=qhist;stats2.ms=performance.now()-startDetail;
++            (window as any).detailStats=stats2;
++            const done=performance.now()-t0;
++            uploadCloud = compress({check,jobs,extraCounts,input,phases,original,limit,bySlot,stats2});
++            const packedMs=performance.now()-t0;
++            (window as any).report={ms,done,packedMs,histogram,escapedLate,covered,dup,partial,slots:slots.length,uploaded:uploadCloud.slotCount,detailBase:uploadCloud.boundaryDetailBaseSlots,sampleCount,drawnPoints,warmupIterations};
++            
++            }
++            function compress({check,jobs,extraCounts,input,phases,original,limit,bySlot,stats2}){
++              const d=resolvedCloud.boundaryDetailBaseSlots || liveSlotCount;
++              const map=new Int32Array(liveSlotCount*sampleCount).fill(-1);
++              let kept=0,detailBase=0,total=0;
++              for(const [start,end] of [[0,d],[d,liveSlotCount]]){
++                const packer=new SlotPacker(sampleCount);
++                for(let i=start;i<end;i++){
++                  for(let j=i;j<map.length;j+=liveSlotCount){
++                    if((bySlot[i]>=0 && j!==i)||resolvedCloud.sampleIndices[j]!==0 || resolvedCloud.weights[j]<=0)continue;
++                    const len=distinctPointCount(resolvedCloud.periods[j],sampleCount);
++                    const out=packer.placePacked(len)+kept*sampleCount;
++                    for(let k=0;k<len;k++){
++                      const p=j+k*liveSlotCount;
++                      if((bySlot[i]<0&&resolvedCloud.sampleIndices[p]!==k)||resolvedCloud.weights[p]<=0||map[out+k]!==-1)throw Error("bad pack");
++                      map[out+k]=p;
++                      total++;
++                    }
++                  }
++                }
++                for(let k=0;k<jobs.length;k++){
++                   const i=jobs[k];if(i<start||i>=end)continue;
++                   for(let j=0;j<extraCounts[k];j+=8){
++                      const count=Math.min(8,extraCounts[k]-j),off=packer.placePacked(count)+kept*sampleCount;
++                      if(off+count>map.length)throw Error("over ceiling");
++                      for(let z=0;z<count;z++){map[off+z]=-2-k*32-j-z;total++}
++                   }
++                }
++                if(start===0)detailBase=packer.slotCount;
++                kept+=packer.slotCount;
++              }
++              drawnPoints+=stats2.added;if(total!==drawnPoints)throw Error("changed count "+total+" / "+drawnPoints);
++              const n=kept*sampleCount, positions=new Float32Array(3*n),periods=new Float32Array(n),weights=new Float32Array(n),centres=new Float32Array(n),boundaries=new Float32Array(n),sampleIndices=new Float32Array(n).fill(sampleCount),rowsBySampleIndex=new Uint32Array(sampleCount);
++              for(let j=0;j<sampleCount;j++)for(let i=0;i<kept;i++){
++                const code=map[i*sampleCount+j];if(code===-1)continue;
++                const index=Math.floor((-2-code)/32);
++                const p=code>=0?code:jobs[index];
++                const k=j*kept+i;
++                positions[k*3]=resolvedCloud.positions[p*3];positions[k*3+1]=resolvedCloud.positions[p*3+1];positions[k*3+2]=resolvedCloud.positions[p*3+2];
++                periods[k]=resolvedCloud.periods[p];weights[k]=resolvedCloud.weights[p];boundaries[k]=resolvedCloud.boundaries[p];centres[k]=resolvedCloud.centres[p];
++                sampleIndices[k]=resolvedCloud.sampleIndices[p];if(code<0){
++                  const order=(-2-code)%32+(index<original?8:0);
++                  const q=periods[k],take=(q<=limit?q:8),r=(phases[index]+Math.floor(order*q/take))%q;
++                  const a=index+r*jobs.length;
++                  positions[3*k]=input[2*index];positions[3*k+1]=input[2*index+1];
++                  positions[k*3+2]=check.samples[a];
++                  centres[k]=check.sampleCentres[a];
++                  sampleIndices[k]=Math.floor(order*8/take);
++                }
++                rowsBySampleIndex[sampleIndices[k]]++;
++              }
++              return {...resolvedCloud,slotCount:kept,boundaryDetailBaseSlots:resolvedCloud.boundaryDetailBaseSlots?detailBase:0,positions,periods,weights,centres,boundaries,sampleIndices,rowsBySampleIndex};
++            }
+             packedCloud = uploadCloud;
+             this.pointCoverageCull = sheetCoverage !== null;
+             submittedDrawnPointCount = drawnPoints;
+@@ -5058,6 +5296,8 @@
+       false,
+       viewProjection,
+     );
++    (window as any).__spikeOrbit3d=this;
++    gl.uniform1f(gl.getUniformLocation(this.pointProgram,"u_probe"),(window as any).probe??(location.search.includes("mode=base")?0:2));
+     gl.uniform1f(this.pointSizeUniform, pointSize);
+     gl.uniform1f(
+       this.cameraZoomOffsetUniform,
+--- a/src/app/orbitSurface.ts
++++ b/src/app/orbitSurface.ts
+@@ -1481,7 +1481,7 @@
+ }
+ 
+ /** Area-weighted smooth normals over the accepted half-quad faces. */
+-function surfaceNormals(
++export function surfaceNormals(
+   positions: number[],
+   indices: number[],
+   faceUp: boolean,
+--- a/src/app/orbitSurfaceCurves.ts
++++ b/src/app/orbitSurfaceCurves.ts
+@@ -71,13 +71,13 @@
+   predictedCycle: OrbitSurfaceComplex,
+   predictedC: OrbitSurfaceComplex,
+   tolerance = DEFAULT_ROOT_TOLERANCE,
+-  maxIterations = DEFAULT_MAX_CORRECTOR_ITERATIONS,
++  maxIterations = DEFAULT_MAX_CORRECTOR_ITERATIONS, radius = 1,
+ ): OrbitSurfaceBoundaryPoint {
+   const boundedPeriod = Math.floor(period);
+   if (boundedPeriod < 1 || boundedPeriod !== period) {
+     throw new Error("Orbit surface boundary periods must be positive integers.");
+   }
+-  const target = polar(angle);
++  const target = scale(polar(angle),radius);
+   let cycle = finiteComplex(predictedCycle, "cycle seed");
+   let c = finiteComplex(predictedC, "parameter seed");
+   const boundedTolerance = Math.max(Number.EPSILON, Math.abs(tolerance));
+--- a/src/app/orbitSampler.ts
++++ b/src/app/orbitSampler.ts
+@@ -1511,6 +1511,7 @@
+ 
+   // Each stored cell writes its distinct points down its slot: rows
+   // firstRow..firstRow+rows-1 carry orbit samples 0..rows-1 in order.
++  const checkCoords = new Float64Array(slotCount*2);
+   const writeTier = (
+     tier: PackedTier,
+     rowsPerItem: Uint8Array,
+@@ -1531,6 +1532,9 @@
+       const re = sample.coordinates[local * 2];
+       const im = sample.coordinates[local * 2 + 1];
+       const period = sample.periods[local];
++      if ((!period && slot<boundaryDetailBaseSlots)||period>8) {
++        checkCoords[slot*2]=re; checkCoords[slot*2+1]=im;
++      }
+       const boundary = Math.min(
+         1,
+         distances[parents === null ? item : parents[item]] * cellScale,
+@@ -1576,6 +1580,7 @@
+     boundaryDetailPointWeight,
+   );
+ 
++  (window as any).checkCoords=checkCoords;
+   const buildBytes = positions.byteLength
+     + periods.byteLength
+     + centres.byteLength
+--- /dev/null
++++ b/src/app/small.ts
+@@ -0,0 +1,106 @@
++import {correctOrbitSurfaceBoundaryPoint as solve} from './orbitSurfaceCurves.ts'
++import {cycleHierarchy} from './orbitHierarchy.ts'
++import seeds from './bulbs.json' with {type:'json'}
++import {surfaceNormals} from './orbitSurface.ts'
++function parentRoot(pt,q,seed){
++ let {re:x,im:y}=pt.cycle,z=[];
++ for(let k=0;k<q;k++){z.push({re:x,im:y});[x,y]=[x*x-y*y+pt.c.re,2*x*y+pt.c.im]}
++ const dist=Math.hypot(seed.re-pt.c.re,seed.im-pt.c.im);
++ for(let p=1;p<q;p++) if(q%p===0){
++   const M=q/p,guess={re:0,im:0}
++   for(let k=0;k<q;k+=p){guess.re+=z[k].re/M;guess.im+=z[k].im/M}
++   let a=1,b=0; x=guess.re;y=guess.im;
++   for(let k=0;k<p;k++){[a,b]=[2*(a*x-b*y),2*(b*x+a*y)];[x,y]=[x*x-y*y+pt.c.re,2*x*y+pt.c.im]}
++   let j=Math.round(Math.atan2(b,a)*M/(2*Math.PI));
++   if(!j)continue
++   const theta=2*Math.PI*j/M;
++   if(Math.hypot(a-Math.cos(theta),b-Math.sin(theta))>.18)continue
++   try {
++    const result=solve(p,theta,guess,pt.c,1e-11,36,1);
++    const error=Math.hypot(result.c.re-pt.c.re,result.c.im-pt.c.im)
++    if(error>dist*.005)continue;
++    return {...result,p,j,heights:values(result,q),distance:dist}
++   }catch{}
++ }
++ throw Error('missing parent');
++}
++function values(point,q){
++ let {re:x,im:y}=point.cycle, h=[];
++ for(let k=0;k<q;k++){h.push(x);[x,y]=[x*x-y*y+point.c.re,2*x*y+point.c.im]}
++ return h
++}
++export function build(seed,N=36){
++ const {q,re,im}=seed, origin={c:{re,im},cycle:{re:0,im:0},residual:0};let r;
++ const verts=[origin],ids=[],rim=[];
++ const rho=[.2,.4,.6,.76,.87,.94,.98,.995,.9995,1]
++ for(let i=0;i<N;i++){
++  let angle=(i<=N/2?i:i-N)*2*Math.PI/N;angle-=.91*Math.sin(angle);
++  let pt=origin, prev=0;
++  const path=[];
++  for(let j=0;j<rho.length;j++){
++   const f=rho[j];
++   if(i===0&&j===rho.length-1){
++     pt=r=parentRoot(pt,q,seed);
++   }else pt=solve(q,angle,pt.cycle,pt.c,1e-10,48,f);
++   if(!Number.isFinite(pt.c.re))throw Error('nan')
++   verts.push(pt);path.push(verts.length-1);
++  }
++  rim.push(pt.c)
++ }
++ let bad=0, jump=0;
++ function face(a,b,c){
++  const [x,y,z]=[a,b,c].map(i=>verts[i].c);
++  if((y.re-x.re)*(z.im-x.im)-(z.re-x.re)*(y.im-x.im)<=0)bad++;
++  ids.push(a,b,c);
++ }
++ const L=rho.length;
++ for(let i=0;i<N;i++){
++  let a=1+i*L,b=1+(i+1)%N*L;
++  face(0,a,b);
++  for(let j=1;j<L;j++){
++    face(a+j-1,a+j,b+j);face(a+j-1,b+j,b+j-1)
++  }
++ }
++ for(const v of verts){v.heights??=values(v,q);v.centres=cycleHierarchy(v.heights,q).centres}
++ for(let i=0;i<ids.length;i++)for(let k=0;k<q;k++){
++   const a=verts[ids[i]].heights[k],b=verts[ids[i%3===2?i-2:i+1]].heights[k];
++   jump=Math.max(jump,Math.abs(a-b))
++ }
++ return {seed,verts,ids,rim,bad,jump,r}
++}
++export {seeds}
++export function extra(mesh,W,H){
++ const time=performance.now(), groups=[],report={skips:[],triangles:0,names:[],masked:0,ms:0};
++ const positions=[],indices=[],interiors=[],boundaries=[],ranks=[],periods=[];
++ const offset=mesh.periods.length;
++ for(const seed of seeds){
++  let g;try{g=build(seed)}catch(e){report.skips.push(seed.label);continue}
++  const q=seed.q;if(g.bad||g.jump>.32||mesh.indices.length/3+report.triangles+q*g.ids.length/3>1199999){report.skips.push(seed.label);continue}
++  const first=periods.length;
++  for(const v of g.verts)for(let k=0;k<q;k++){
++   positions.push((v.c.re+2)/3*W-.5,(v.c.im+1)/2*H-.5,v.heights[k]);interiors.push(v.centres[k]);boundaries.push(0);periods.push(q);ranks.push(Math.floor(k*8/q));
++  }
++  for(let k=0;k<q;k++)for(let id of g.ids)indices.push(first+id*q+k);
++  groups.push(g);report.names.push(seed.label);report.triangles+=q*g.ids.length/3;
++ }
++ const normals=surfaceNormals(positions,indices,true);
++ function join(a,b){const c=new a.constructor(a.length+b.length);c.set(a);c.set(b,a.length);return c}
++ for(let i=0;i<indices.length;i++)indices[i]+=offset;
++ const m={...mesh,indices:join(mesh.indices,indices),positions:join(mesh.positions,positions),normals:join(mesh.normals,normals),interiors:join(mesh.interiors,interiors),boundaries:join(mesh.boundaries,boundaries),ranks:join(mesh.ranks,ranks),periods:join(mesh.periods,periods)};
++ report.ms=performance.now()-time;
++ const bins={}; for(const g of groups)(bins[g.seed.q]??=[]).push(g);
++ (window as any).bulbs=report;
++ function contains(x,y,q){
++  for(const g of bins[q]??[]){
++   if(Math.abs(x-g.seed.re)>.03||Math.abs(y-g.seed.im)>.03)continue;
++   let inside=false;const s=g.rim;
++   for(let i=0,j=s.length-1;i<s.length;j=i++){
++    const a=s[i],b=s[j];
++    if((a.im>y)!=(b.im>y)&&x<(b.re-a.re)*(y-a.im)/(b.im-a.im)+a.re)inside=!inside;
++   }
++   if(inside){report.masked++;return true}
++  }
++  return false
++ }
++ return {m,contains,report}
++}
+--- /dev/null
++++ b/src/app/bulbs.json
+@@ -0,0 +1,242 @@
++[
++  {
++    "label": "b4 p9 n32 k0",
++    "re": -0.21070552677901644,
++    "im": -0.8046356381700986,
++    "q": 9
++  },
++  {
++    "label": "b5 p9 n26 k0",
++    "re": -0.03155297481292365,
++    "im": -0.7907831754064003,
++    "q": 9
++  },
++  {
++    "label": "b6 p12 n11 k0",
++    "re": -0.2253234727244564,
++    "im": -0.751072754952057,
++    "q": 12
++  },
++  {
++    "label": "b7 p12 n10 k0",
++    "re": -0.024795632537459682,
++    "im": -0.7406849675737488,
++    "q": 12
++  },
++  {
++    "label": "b16 p11 n18 k0",
++    "re": -0.29390290553037607,
++    "im": -0.6328619618022711,
++    "q": 11
++  },
++  {
++    "label": "b17 p10 n21 k0",
++    "re": 0.05027183482335507,
++    "im": -0.630468552293936,
++    "q": 10
++  },
++  {
++    "label": "b19 p10 n29 k0",
++    "re": -0.5330896814507214,
++    "im": -0.602309758248201,
++    "q": 10
++  },
++  {
++    "label": "b21 p13 n11 k0",
++    "re": -0.4071040830850984,
++    "im": -0.5848528428681022,
++    "q": 13
++  },
++  {
++    "label": "b23 p11 n14 k0",
++    "re": 0.1723118860957905,
++    "im": -0.5707599590559392,
++    "q": 11
++  },
++  {
++    "label": "b31 p12 n17 k0",
++    "re": -0.5629598299532436,
++    "im": -0.4714652320411192,
++    "q": 12
++  },
++  {
++    "label": "b34 p9 n21 k0",
++    "re": 0.3289029472964822,
++    "im": -0.4109125908929701,
++    "q": 9
++  },
++  {
++    "label": "b39 p9 n47 k0",
++    "re": -0.6723331748591186,
++    "im": -0.33771490173774016,
++    "q": 9
++  },
++  {
++    "label": "b40 p10 n11 k0",
++    "re": 0.4085181851160814,
++    "im": -0.3400380641374324,
++    "q": 10
++  },
++  {
++    "label": "b42 p11 n21 k0",
++    "re": -0.6978381951224248,
++    "im": -0.2793041341013658,
++    "q": 11
++  },
++  {
++    "label": "b48 p14 n10 k0",
++    "re": -1.0567405087275474,
++    "im": -0.24882738901994245,
++    "q": 14
++  },
++  {
++    "label": "b49 p10 n27 k0",
++    "re": -0.919278545244102,
++    "im": -0.24704812127399128,
++    "q": 10
++  },
++  {
++    "label": "b50 p13 n11 k0",
++    "re": -0.7125775926712732,
++    "im": -0.23779256820951974,
++    "q": 13
++  },
++  {
++    "label": "b51 p12 n14 k0",
++    "re": -0.8712664163589768,
++    "im": -0.22231791483467025,
++    "q": 12
++  },
++  {
++    "label": "b58 p10 n29 k0",
++    "re": -1.2103996374179795,
++    "im": -0.15287477207775438,
++    "q": 10
++  },
++  {
++    "label": "b67 p12 n10 k0",
++    "re": -1.3441962594164394,
++    "im": -0.0549457739045995,
++    "q": 12
++  },
++  {
++    "label": "b80 p12 n10 k0",
++    "re": -1.3441962594164394,
++    "im": 0.0549457739045995,
++    "q": 12
++  },
++  {
++    "label": "b90 p10 n29 k0",
++    "re": -1.2103996374179795,
++    "im": 0.15287477207775438,
++    "q": 10
++  },
++  {
++    "label": "b97 p12 n14 k0",
++    "re": -0.8712664163589768,
++    "im": 0.22231791483467025,
++    "q": 12
++  },
++  {
++    "label": "b98 p13 n11 k0",
++    "re": -0.7125775926712732,
++    "im": 0.23779256820951974,
++    "q": 13
++  },
++  {
++    "label": "b99 p10 n27 k0",
++    "re": -0.919278545244102,
++    "im": 0.24704812127399128,
++    "q": 10
++  },
++  {
++    "label": "b100 p14 n10 k0",
++    "re": -1.0567405087275474,
++    "im": 0.24882738901994245,
++    "q": 14
++  },
++  {
++    "label": "b103 p11 n21 k0",
++    "re": -0.6978381951224248,
++    "im": 0.2793041341013658,
++    "q": 11
++  },
++  {
++    "label": "b108 p9 n47 k0",
++    "re": -0.6723331748591186,
++    "im": 0.33771490173774016,
++    "q": 9
++  },
++  {
++    "label": "b109 p10 n11 k0",
++    "re": 0.4085181851160814,
++    "im": 0.3400380641374324,
++    "q": 10
++  },
++  {
++    "label": "b114 p9 n21 k0",
++    "re": 0.3289029472964822,
++    "im": 0.4109125908929701,
++    "q": 9
++  },
++  {
++    "label": "b117 p12 n17 k0",
++    "re": -0.5629598299532436,
++    "im": 0.4714652320411192,
++    "q": 12
++  },
++  {
++    "label": "b123 p11 n14 k0",
++    "re": 0.1723118860957905,
++    "im": 0.5707599590559392,
++    "q": 11
++  },
++  {
++    "label": "b127 p13 n11 k0",
++    "re": -0.4071040830850984,
++    "im": 0.5848528428681022,
++    "q": 13
++  },
++  {
++    "label": "b128 p10 n29 k0",
++    "re": -0.5330896814507214,
++    "im": 0.602309758248201,
++    "q": 10
++  },
++  {
++    "label": "b130 p10 n21 k0",
++    "re": 0.05027183482335507,
++    "im": 0.630468552293936,
++    "q": 10
++  },
++  {
++    "label": "b131 p11 n18 k0",
++    "re": -0.29390290553037607,
++    "im": 0.6328619618022711,
++    "q": 11
++  },
++  {
++    "label": "b141 p12 n10 k0",
++    "re": -0.024795632537459682,
++    "im": 0.7406849675737488,
++    "q": 12
++  },
++  {
++    "label": "b142 p12 n11 k0",
++    "re": -0.2253234727244564,
++    "im": 0.751072754952057,
++    "q": 12
++  },
++  {
++    "label": "b143 p9 n26 k0",
++    "re": -0.03155297481292365,
++    "im": 0.7907831754064003,
++    "q": 9
++  },
++  {
++    "label": "b144 p9 n32 k0",
++    "re": -0.21070552677901644,
++    "im": 0.8046356381700986,
++    "q": 9
++  }
++]
