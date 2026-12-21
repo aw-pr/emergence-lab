@@ -72,6 +72,15 @@ import {
   continueCycleBranch,
 } from "./hybridEdge.ts";
 import {
+  appendOrbitBulbSheets,
+  type OrbitBulbMeshResult,
+} from "./orbitBulbs.ts";
+import {
+  HYBRID_DETAIL_SAMPLE_COUNT,
+  ORBIT_CYCLE_SELECTOR_GLSL,
+  applyHybridFixedDetail,
+} from "./orbitHybridDetail.ts";
+import {
   SlotPacker,
   admissionOrder,
   distinctPointCount,
@@ -116,6 +125,10 @@ uniform float u_boundaryDetailOpacity;
 uniform float u_hybridMode;
 uniform float u_edgeGlow;
 uniform float u_zoomGrowth;
+// 1 when the live hybrid cloud carries the fixed bulb detail: chaotic points
+// keep their dissolve as energy only, and a cycle longer than its slot is
+// kept or dropped by its c.
+uniform float u_fixedDetailLayout;
 // Prebaked clouds upload quantized attributes (u16 positions over the
 // sampler domain, u8 periods) as normalized ints; these remap them back.
 // Live builds upload raw floats and set offset 0 / scale 1.
@@ -132,6 +145,7 @@ out float v_energy;
 out float v_beamGain;
 out float v_spread;
 ${INSIDE_OUT_GLSL}
+${ORBIT_CYCLE_SELECTOR_GLSL}
 // How much of its intensity a splat keeps while it grows with zoom. A flux
 // exponent of 2.0 is exact conservation: a splat twice as wide is a quarter
 // as bright per pixel, so the light the sheet emits is the same whatever the
@@ -182,10 +196,16 @@ void main() {
   // is one cell, so every sample of a c-value goes together. A packed slot
   // holds several periodic cells, each with all of its distinct points in
   // the same slot, so culling per slot still keeps every kept cell's orbit
-  // whole and drops whole cells, never single points of a cycle.
+  // whole and drops whole cells, never single points of a cycle. The fixed
+  // layout stores a cycle longer than a slot across several slots, all at
+  // one c, so those rows are selected by their c instead.
   float cellId = mod(float(gl_VertexID), max(u_cellCount, 1.0));
-  float cellSelector = fract(sin(cellId * 12.9898) * 43758.5453);
-  float dissolveDensity = u_hybridMode > 0.5 && period < 0.5 ? a_weight : 1.0;
+  float cellSelector = u_fixedDetailLayout > 0.5 && period > u_sampleCount + 0.5
+    ? orbitCycleSelector(a_position.xy)
+    : fract(sin(cellId * 12.9898) * 43758.5453);
+  float dissolveDensity = u_hybridMode > 0.5 && u_fixedDetailLayout < 0.5 && period < 0.5
+    ? a_weight
+    : 1.0;
   if (cellSelector > u_drawDensity * dissolveDensity) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     gl_PointSize = 0.0;
@@ -491,6 +511,9 @@ uniform float u_edgeGlow;
 // texel per coarse cell.
 uniform highp sampler2D u_edgeField;
 uniform float u_edgeFeatherPx;
+// Sheets above this period are bulbs meshed to their own outline, which the
+// shared mesh's outline field does not describe.
+uniform float u_ownOutlinePeriod;
 ${INSIDE_OUT_GLSL}
 
 // The outline field through a cubic B-spline, so its zero is a smooth curve
@@ -603,7 +626,7 @@ vec3 sheetLight(vec3 normal) {
 
 void main() {
   vec3 normal = normalize(v_normal);
-  float coverage = edgeCutCoverage();
+  float coverage = v_period > u_ownOutlinePeriod ? 1.0 : edgeCutCoverage();
   if (u_diagnosticMode == 1) {
     vec3 flatColour = vec3(0.42, 0.78, 0.94);
     outColor = vec4(flatColour * u_opacity, u_opacity) * coverage;
@@ -1319,6 +1342,7 @@ interface SurfaceResources {
   edgeGlowUniform: WebGLUniformLocation;
   edgeFieldUniform: WebGLUniformLocation;
   edgeFeatherUniform: WebGLUniformLocation;
+  ownOutlinePeriodUniform: WebGLUniformLocation;
 }
 
 export interface Orbit3DMarkerReadout {
@@ -1388,6 +1412,7 @@ export class Orbit3DPointCloud {
   private readonly boundaryDetailBaseCellCountUniform: WebGLUniformLocation;
   private readonly boundaryDetailOpacityUniform: WebGLUniformLocation;
   private readonly hybridModeUniform: WebGLUniformLocation;
+  private readonly fixedDetailLayoutUniform: WebGLUniformLocation;
   private readonly edgeGlowUniform: WebGLUniformLocation;
   private readonly posOffsetUniform: WebGLUniformLocation;
   private readonly posScaleUniform: WebGLUniformLocation;
@@ -1506,6 +1531,9 @@ export class Orbit3DPointCloud {
   private pointHybridCull = false;
   // True when the live hybrid cloud carries the coverage cull in its weights.
   private pointCoverageCull = false;
+  // True when the hybrid build uploaded the bulb sheets and the fixed point
+  // detail packed with them (orbitHybridDetail.ts).
+  private fixedDetailLayout = false;
   // False from the start of a hybrid rebuild until the new mesh and its
   // outline field are both uploaded, so a dilated mesh is never drawn uncut.
   private edgeFieldReady = false;
@@ -1629,6 +1657,10 @@ export class Orbit3DPointCloud {
     this.hybridModeUniform = requireResource(
       gl.getUniformLocation(this.pointProgram, "u_hybridMode"),
       "orbit3d hybrid-mode uniform",
+    );
+    this.fixedDetailLayoutUniform = requireResource(
+      gl.getUniformLocation(this.pointProgram, "u_fixedDetailLayout"),
+      "orbit3d fixed-detail-layout uniform",
     );
     this.edgeGlowUniform = requireResource(
       gl.getUniformLocation(this.pointProgram, "u_edgeGlow"),
@@ -2331,6 +2363,7 @@ export class Orbit3DPointCloud {
     this.surfaceVisibleIterations = plottedIterations;
     this.pointHybridCull = false;
     this.pointCoverageCull = false;
+    this.fixedDetailLayout = false;
     this.hybridDrawnPointCount = 0;
     this.surfaceFallback = null;
     this.curveTrimmedComponentCount = 0;
@@ -4232,21 +4265,45 @@ export class Orbit3DPointCloud {
         sampleCentres.set(trueState.sampleCentres);
         centres.set(trueState.centres);
       }
+      // The bulb sheets and the fixed point detail are built together, only
+      // for live GPU sampling at eight samples with the raised tier; every
+      // other build keeps the shared mesh and the previous point layout.
+      const liveSampler = this.forceCpuSampling ? null : this.orbitSampler;
+      const parentMesh = mesh;
+      let bulbSheets: OrbitBulbMeshResult | null = null;
+      if (
+        parentMesh &&
+        edgeField &&
+        liveSampler &&
+        sampleCount === HYBRID_DETAIL_SAMPLE_COUNT &&
+        cloudPlan.boundaryDetailActive
+      ) {
+        bulbSheets = appendOrbitBulbSheets(parentMesh, {
+          width: sampleWidth,
+          height: sampleHeight,
+          reMin: RE_MIN,
+          reMax: RE_MAX,
+          imMin: IM_MIN,
+          imMax: IM_MAX,
+        });
+        mesh = bulbSheets.mesh;
+      }
       const surfaceReady = mesh && edgeField
         ? this.uploadSurfaceMesh(mesh) &&
           this.uploadEdgeField(edgeField, sampleWidth, sampleHeight)
         : false;
+      if (!surfaceReady) bulbSheets = null;
       this.pointHybridCull = surfaceReady;
       // How much of the drawn sheet stands over a parameter c: zero on a
       // cell no mesh vertex touches, else the outline field that cuts the
       // sheet, read at c itself. A function of c alone, fixed at build time.
       let sheetCoverageAt: ((cRe: number, cIm: number, coarseCell: number) => number) | null = null;
-      if (surfaceReady && mesh && edgeField) {
+      if (surfaceReady && parentMesh && edgeField) {
         const meshCells = new Uint8Array(cellCount);
-        for (let offset = 0; offset < mesh.indices.length; offset += 1) {
-          const vertex = mesh.indices[offset];
-          const x = mesh.positions[vertex * 3];
-          const y = mesh.positions[vertex * 3 + 1];
+        for (let offset = 0; offset < parentMesh.indices.length; offset += 1) {
+          const vertex = parentMesh.indices[offset];
+          const x = parentMesh.positions[vertex * 3];
+          const y = parentMesh.positions[vertex * 3 + 1];
           if (!Number.isInteger(x) || !Number.isInteger(y)) continue;
           meshCells[y * sampleWidth + x] = 1;
         }
@@ -4384,7 +4441,7 @@ export class Orbit3DPointCloud {
       let submittedDrawnPointCount: number | null = null;
 
       let packedCloud: OrbitCloudBuffers | null = null;
-      const liveSampler = this.forceCpuSampling ? null : this.orbitSampler;
+      let fixedDetailPacked = false;
       if (liveSampler) {
         try {
           const liveCloud = buildGpuOrbitCloud(liveSampler, {
@@ -4408,9 +4465,11 @@ export class Orbit3DPointCloud {
             boundaryDetailWarmup: BOUNDARY_DETAIL_WARMUP,
             boundaryDetailSubdivision: BOUNDARY_DETAIL_SUBDIVISION,
             boundaryDetailPointWeight: BOUNDARY_DETAIL_POINT_WEIGHT,
+            retainSiteCoordinates: bulbSheets !== null,
           });
           if (liveCloud) {
-            const resolvedCloud = liveCloud;
+            // The exact site coordinates serve this build only.
+            const { siteCoordinates, ...resolvedCloud } = liveCloud;
             const liveSlotCount = resolvedCloud.slotCount;
             const coarseCellOfPoint = (point: number): number => {
               const positionOffset = point * 3;
@@ -4513,8 +4572,37 @@ export class Orbit3DPointCloud {
               if (resolvedCloud.weights[point] > 0) drawnPoints += 1;
             }
 
-            const uploadCloud = withoutIdleDarkSlots(replacement);
-
+            let uploadCloud: OrbitCloudBuffers;
+            if (bulbSheets && siteCoordinates) {
+              // A replaced slot now holds a band or cloud site, not the cell
+              // the sampler placed there.
+              for (let index = 0; index < replacement; index += 1) {
+                const slot = replaceableSlots[index];
+                siteCoordinates[slot * 2] = Number.NaN;
+                siteCoordinates[slot * 2 + 1] = Number.NaN;
+              }
+              // A broken layout throws past here into the stacked fallback,
+              // which restores the shared mesh alone.
+              const fixed = applyHybridFixedDetail({
+                cloud: resolvedCloud,
+                siteCoordinates,
+                sampler: liveSampler,
+                outlines: bulbSheets.outlines,
+                warmupIterations,
+                refineWarmup: cloudPlan.refineWarmup,
+                cellWidth: (RE_MAX - RE_MIN) / cloudPlan.sampleWidth,
+                cellHeight: (IM_MAX - IM_MIN) / cloudPlan.sampleHeight,
+                drawnPoints,
+                coarseCellOf: coarseCellOfPoint,
+                sheetPeriods: meshPeriods,
+                sheetCoverage,
+              });
+              uploadCloud = fixed.cloud;
+              drawnPoints = fixed.drawnPoints;
+              fixedDetailPacked = true;
+            } else {
+              uploadCloud = withoutIdleDarkSlots(replacement);
+            }
             packedCloud = uploadCloud;
             this.pointCoverageCull = sheetCoverage !== null;
             submittedDrawnPointCount = drawnPoints;
@@ -4530,10 +4618,25 @@ export class Orbit3DPointCloud {
             submittedBoundaryDetailActive = cloudPlan.boundaryDetailActive;
             submittedBandPointCount =
               (bandBaseCellCount + replacedBandSites) * sampleCount;
-            submittedHybridCloudPointCount =
-              (chaoticSites + replacedBandSites + replacedCloudSites)
-              * sampleCount;
+            submittedHybridCloudPointCount = fixedDetailPacked
+              ? chaoticRowsOf(uploadCloud)
+              : (chaoticSites + replacedBandSites + replacedCloudSites)
+                * sampleCount;
             this.samplingPath = "gpu-sampled";
+
+            // The fixed pass settles or drops sites the site count above
+            // still treats as chaotic, so its layout counts its own rows.
+            function chaoticRowsOf(cloud: OrbitCloudBuffers): number {
+              let rows = 0;
+              for (let point = 0; point < cloud.weights.length; point += 1) {
+                if (
+                  cloud.periods[point] === 0 &&
+                  cloud.weights[point] > 0 &&
+                  cloud.sampleIndices[point] < sampleCount
+                ) rows += 1;
+              }
+              return rows;
+            }
 
             // A replaced slot becomes one chaotic site: all sampleCount rows,
             // sample indices 0..sampleCount-1, whatever it held before.
@@ -4652,7 +4755,16 @@ export class Orbit3DPointCloud {
       const gl = this.gl;
       if (packedCloud) {
         this.applyLiveCloud(packedCloud, "hybrid orbit3d upload");
+        this.fixedDetailLayout = fixedDetailPacked;
       } else {
+        if (bulbSheets && parentMesh) {
+          // The bulb sheets belong to the fixed layout; the stacked fallback
+          // draws the shared mesh alone, as before.
+          const restored = this.uploadSurfaceMesh(parentMesh);
+          mesh = parentMesh;
+          this.triangleCount = restored ? parentMesh.indices.length / 3 : 0;
+          this.pointHybridCull = restored;
+        }
         // The fallback cloud stays stacked: sampleCount rows per site, a
         // constant sample index of 0 and the draw-range prefix for Plotted
         // iterations, exactly as before.
@@ -5110,6 +5222,7 @@ export class Orbit3DPointCloud {
         ? (this.pointCoverageCull ? 2 : 1)
         : 0,
     );
+    gl.uniform1f(this.fixedDetailLayoutUniform, this.fixedDetailLayout ? 1 : 0);
     gl.uniform1f(this.edgeGlowUniform, pointEdgeGlow);
     if (this.quantizedAttributes) {
       gl.uniform3f(this.posOffsetUniform, RE_MIN, IM_MIN, -SAMPLE_CLIP);
@@ -5281,6 +5394,10 @@ export class Orbit3DPointCloud {
     gl.uniform1f(surface.openingDistanceUniform, defaultCameraState().distance);
     gl.uniform1f(surface.edgeGlowUniform, edgeGlow);
     gl.uniform1f(surface.edgeFeatherUniform, SHEET_EDGE_FEATHER_PX);
+    gl.uniform1f(
+      surface.ownOutlinePeriodUniform,
+      this.fixedDetailLayout ? HYBRID_DETAIL_SAMPLE_COUNT + 0.5 : Number.MAX_VALUE,
+    );
     gl.activeTexture(gl.TEXTURE0 + SURFACE_EDGE_FIELD_TEXTURE_UNIT);
     gl.bindTexture(gl.TEXTURE_2D, surface.edgeFieldTexture);
     gl.activeTexture(gl.TEXTURE3);
@@ -5773,6 +5890,7 @@ function createSurfaceResources(
       edgeGlowUniform: uniform("u_edgeGlow"),
       edgeFieldUniform: uniform("u_edgeField"),
       edgeFeatherUniform: uniform("u_edgeFeatherPx"),
+      ownOutlinePeriodUniform: uniform("u_ownOutlinePeriod"),
     };
     gl.useProgram(program);
     gl.uniform1i(resources.paletteUniform, 3);

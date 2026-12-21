@@ -10,6 +10,22 @@ const model = require("../../../.test-build/sims/logistic-mandelbrot/model.js");
 const surface = require("../../app/orbitSurface.ts");
 const curves = require("../../app/orbitSurfaceCurves.ts");
 const components = require("../../app/orbitSurfaceComponents.ts");
+// orbitPacking.ts declares a parameter property, which type stripping cannot
+// run; the fixed-detail module, required here as TypeScript, gets the tsc
+// build of it that the other packing tests use.
+const compiledPacking = require("node:url").pathToFileURL(
+  require("node:path").join(__dirname, "../../../.test-build/app/orbitPacking.js"),
+).href;
+require("node:module").registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "./orbitPacking.ts" && context.parentURL?.endsWith("/src/app/orbitHybridDetail.ts")) {
+      return { url: compiledPacking, shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+});
+const bulbs = require("../../app/orbitBulbs.ts");
+const hybridDetail = require("../../app/orbitHybridDetail.ts");
 
 // Logistic conjugacy: x <- r*x*(1 - x) maps to z <- z^2 + c under
 // z = r/2 - r*x with c = (r/2)*(1 - r/2); inverting, r = 1 + sqrt(1 - 4c).
@@ -2157,4 +2173,375 @@ test("a tip move that would fold the child sheet over itself keeps the seam in p
     }
   }
   assert.ok(![...used].some((vertex) => at(vertex, root.x, root.y)), "no used vertex lies at the root");
+});
+
+// Fixed hybrid detail (card 220): the bulb sheets and the point transforms
+// at the live eight-sample opening, run on synthetic clouds through the
+// production modules with a scripted sampler.
+
+const DETAIL_ROWS = hybridDetail.HYBRID_DETAIL_SAMPLE_COUNT;
+const DETAIL_CELL = 0.002;
+const PHASE_STEP = 0.0005;
+
+// A sampler whose cycle at c has the period of the nearest scripted site and
+// whose k-th iterate encodes its phase: height = re + PHASE_STEP * (k mod p).
+function scriptedSampler(sites, overrides = {}) {
+  const calls = [];
+  return {
+    calls,
+    sample(coordinates, warmupIterations, sampleCount) {
+      calls.push({ cells: coordinates.length / 2, warmupIterations, sampleCount });
+      if (overrides.fail?.({ warmupIterations, sampleCount })) return null;
+      const cellCount = coordinates.length / 2;
+      const samples = new Float32Array(cellCount * sampleCount);
+      const sampleCentres = new Float32Array(cellCount * sampleCount);
+      const periods = new Float32Array(cellCount);
+      const escaped = new Uint8Array(cellCount);
+      for (let cell = 0; cell < cellCount; cell += 1) {
+        const re = coordinates[cell * 2];
+        const im = coordinates[cell * 2 + 1];
+        let nearest = sites[0];
+        for (const site of sites) {
+          if (Math.hypot(site.re - re, site.im - im) < Math.hypot(nearest.re - re, nearest.im - im)) nearest = site;
+        }
+        const period = overrides.period?.(nearest, { re, im, warmupIterations, sampleCount }) ?? nearest.truePeriod ?? nearest.period;
+        periods[cell] = period;
+        escaped[cell] = nearest.escapes ? 1 : 0;
+        for (let k = 0; k < sampleCount; k += 1) {
+          samples[cell + k * cellCount] = re + PHASE_STEP * (period > 0 ? k % period : k);
+          sampleCentres[cell + k * cellCount] = re;
+        }
+      }
+      return { cellCount, samples, sampleCentres, periods, escaped };
+    },
+  };
+}
+
+// One slot per site, rows 0..min(p, 8)-1 at sample indices 0.., as the live
+// sampler writes them; the last `raised` sites form the raised tier. Idle
+// slots after the main sites stand for the rows the hybrid cull freed: the
+// repacked layout never takes more slots than the cloud had.
+function detailCloud(sites, raised = 1) {
+  const spare = sites.length * 2;
+  const slotCount = sites.length + spare;
+  const slotOf = (index) => (index < sites.length - raised ? index : index + spare);
+  const count = slotCount * DETAIL_ROWS;
+  const cloud = {
+    positions: new Float32Array(count * 3),
+    periods: new Float32Array(count),
+    centres: new Float32Array(count),
+    boundaries: new Float32Array(count).fill(0.5),
+    weights: new Float32Array(count),
+    sampleIndices: new Float32Array(count).fill(DETAIL_ROWS),
+    rowsBySampleIndex: new Uint32Array(DETAIL_ROWS),
+    sampleCount: DETAIL_ROWS,
+    slotCount,
+    boundaryDetailBaseSlots: slotCount - raised,
+    buildBytes: 0,
+  };
+  const siteCoordinates = new Float64Array(slotCount * 2).fill(Number.NaN);
+  let drawnPoints = 0;
+  sites.forEach((site, index) => {
+    const slot = slotOf(index);
+    const rows = site.period > 0 ? Math.min(site.period, DETAIL_ROWS) : DETAIL_ROWS;
+    for (let row = 0; row < rows; row += 1) {
+      const point = row * slotCount + slot;
+      cloud.positions.set([site.re, site.im, site.re + PHASE_STEP * row], point * 3);
+      cloud.periods[point] = site.period;
+      cloud.centres[point] = site.re;
+      cloud.weights[point] = site.weight ?? 1;
+      cloud.sampleIndices[point] = row;
+      cloud.rowsBySampleIndex[row] += 1;
+      drawnPoints += 1;
+    }
+    if (site.period > DETAIL_ROWS || (site.period === 0 && slot < slotCount - raised)) {
+      siteCoordinates[slot * 2] = site.re;
+      siteCoordinates[slot * 2 + 1] = site.im;
+    }
+  });
+  return { cloud, siteCoordinates, drawnPoints };
+}
+
+const noOutlines = { contains: () => false };
+
+function runDetail(sites, options = {}) {
+  const { cloud, siteCoordinates, drawnPoints } = detailCloud(sites, options.raised ?? 1);
+  const sampler = options.sampler ?? scriptedSampler(sites, options.overrides);
+  const result = hybridDetail.applyHybridFixedDetail({
+    cloud,
+    siteCoordinates,
+    sampler,
+    outlines: options.outlines ?? noOutlines,
+    warmupIterations: 1500,
+    refineWarmup: 6000,
+    cellWidth: DETAIL_CELL,
+    cellHeight: DETAIL_CELL,
+    drawnPoints,
+    coarseCellOf: () => 0,
+    sheetPeriods: null,
+    sheetCoverage: null,
+  });
+  return { ...result, before: cloud, drawnBefore: drawnPoints, sampler };
+}
+
+// Sites spaced far beyond a cell, so every entry belongs to the nearest site.
+function detailSites(periods, extra = []) {
+  const sites = periods.map((period, index) => ({
+    re: -1.2 + 0.05 * (index % 20),
+    im: 0.1 + 0.05 * Math.floor(index / 20),
+    period,
+  }));
+  return [...sites, ...extra];
+}
+
+function entriesOf(cloud) {
+  const entries = [];
+  for (let row = 0; row < cloud.sampleCount; row += 1) {
+    for (let slot = 0; slot < cloud.slotCount; slot += 1) {
+      const point = row * cloud.slotCount + slot;
+      if (cloud.sampleIndices[point] >= cloud.sampleCount) continue;
+      entries.push({
+        slot,
+        re: cloud.positions[point * 3],
+        im: cloud.positions[point * 3 + 1],
+        z: cloud.positions[point * 3 + 2],
+        period: cloud.periods[point],
+        weight: cloud.weights[point],
+        rank: cloud.sampleIndices[point],
+      });
+    }
+  }
+  return entries;
+}
+
+function cyclesOf(entries) {
+  const cycles = new Map();
+  for (const entry of entries) {
+    const key = `${entry.re},${entry.im}`;
+    if (!cycles.has(key)) cycles.set(key, []);
+    cycles.get(key).push(entry);
+  }
+  return [...cycles.values()];
+}
+
+const phaseOf = (entry) => Math.round((entry.z - Math.fround(entry.re)) / PHASE_STEP);
+
+test("fixed detail keeps every phase of period 9 and 16 cycles and eight distinct phases of period 23", () => {
+  const sites = detailSites([9, 16, 23, 9, 16, 23, 1, 3], [{ re: 0.2, im: 0.6, period: 12 }]);
+  const { cloud, stats } = runDetail(sites);
+  assert.equal(stats.detailSampled, true);
+  assert.equal(stats.sites, 7);
+  assert.equal(stats.matched, 7);
+  const cycles = cyclesOf(entriesOf(cloud)).filter((cycle) => cycle[0].period > DETAIL_ROWS);
+  const seen = new Map();
+  for (const cycle of cycles) {
+    const period = cycle[0].period;
+    const phases = new Set(cycle.map(phaseOf));
+    if (period <= 16) {
+      assert.equal(cycle.length, period, `period ${period} stores every phase once`);
+      assert.deepEqual([...phases].sort((a, b) => a - b), Array.from({ length: period }, (_, k) => k));
+    } else {
+      assert.equal(cycle.length, DETAIL_ROWS);
+      assert.equal(phases.size, DETAIL_ROWS, "period 23 keeps eight distinct phases");
+    }
+    seen.set(period, (seen.get(period) ?? 0) + 1);
+  }
+  for (const period of [9, 16, 23]) assert.ok(seen.get(period) >= 2, `period ${period} cycles reach the layout`);
+  // A cycle of period 9 to 16 overflows its own slot into a second one.
+  const nine = cycles.find((cycle) => cycle[0].period === 9);
+  assert.ok(new Set(nine.map((entry) => entry.slot)).size > 1);
+});
+
+test("fixed detail reveal is monotone over eight steps and ends on every distinct row", () => {
+  const { cloud, drawnPoints } = runDetail(detailSites([9, 10, 11, 12, 13, 14, 15, 16, 23, 31, 2, 5, 0]));
+  const entries = entriesOf(cloud);
+  let previous = new Set();
+  for (let step = 1; step <= DETAIL_ROWS; step += 1) {
+    const visible = new Set(entries.filter((entry) => entry.rank < step && entry.weight > 0).map((entry) => `${entry.slot}:${entry.re}:${entry.z}`));
+    for (const key of previous) assert.ok(visible.has(key), `step ${step} keeps step ${step - 1}`);
+    assert.ok(visible.size >= previous.size);
+    previous = visible;
+  }
+  assert.equal(previous.size, entries.length, "all rows visible at step eight");
+  assert.equal(entries.length, drawnPoints);
+  // Two rows of one cycle sharing rank zero never land in the same slot run.
+  const cycleNine = cyclesOf(entries).find((cycle) => cycle[0].period === 9);
+  assert.equal(cycleNine.filter((entry) => entry.rank === 0).length, 2);
+});
+
+test("fixed detail counters agree with the packed buffers", () => {
+  const sites = detailSites([9, 16, 23, 1, 2, 3, 4, 0, 12]);
+  const { cloud, drawnPoints, drawnBefore, stats } = runDetail(sites);
+  const entries = entriesOf(cloud);
+  assert.equal(cloud.positions.length, cloud.slotCount * DETAIL_ROWS * 3);
+  for (let rank = 0; rank < DETAIL_ROWS; rank += 1) {
+    assert.equal(cloud.rowsBySampleIndex[rank], entries.filter((entry) => entry.rank === rank).length, `rank ${rank}`);
+  }
+  assert.equal(entries.filter((entry) => entry.weight > 0).length, drawnPoints);
+  assert.equal(entries.length, drawnPoints);
+  assert.equal(drawnPoints, drawnBefore + stats.added);
+  assert.ok(cloud.boundaryDetailBaseSlots > 0 && cloud.boundaryDetailBaseSlots < cloud.slotCount, "raised tier stays last");
+});
+
+test("fixed detail children share their site's energy", () => {
+  const periods = Array.from({ length: 60 }, (_, index) => 9 + (index % 8));
+  const sites = detailSites(periods).map((site, index) => ({ ...site, weight: [1, 0.4, 0.05][index % 3] }));
+  const { cloud, stats, before } = runDetail(sites, { raised: 0 });
+  assert.ok(stats.childrenKept > 0, "some sites add children");
+  assert.ok(stats.moved > 0, "some sites move off-grid");
+  const entries = entriesOf(cloud);
+  for (const site of sites) {
+    const near = entries.filter((entry) => Math.abs(entry.re - site.re) < 0.01 && Math.abs(entry.im - site.im) < 0.01);
+    const total = near.reduce((sum, entry) => sum + entry.weight, 0);
+    assert.ok(Math.abs(total - DETAIL_ROWS * site.weight) <= 0.00001, `site at ${site.re}, ${site.im}: ${total}`);
+  }
+  assert.equal(before.slotCount, sites.length * 3);
+});
+
+test("fixed detail density keeps or drops each split cycle whole", () => {
+  const periods = Array.from({ length: 60 }, (_, index) => [9, 12, 16, 23][index % 4]);
+  const { cloud } = runDetail(detailSites(periods));
+  const cycles = cyclesOf(entriesOf(cloud)).filter((cycle) => cycle[0].period > DETAIL_ROWS);
+  const split = cycles.filter((cycle) => new Set(cycle.map((entry) => entry.slot)).size > 1);
+  assert.ok(split.length > 20, "cycles span several packed slots");
+  for (const density of [0.5, 1]) {
+    let keptCycles = 0;
+    for (const cycle of split) {
+      const kept = cycle.map((entry) => hybridDetail.hybridDetailKeeps(entry.re, entry.im, entry.period, density, 0));
+      assert.ok(kept.every((value) => value === kept[0]), `density ${density} keeps the cycle whole`);
+      if (kept[0]) keptCycles += 1;
+    }
+    if (density === 1) assert.equal(keptCycles, split.length);
+    else assert.ok(keptCycles > 0 && keptCycles < split.length, `density 0.5 keeps ${keptCycles} of ${split.length}`);
+  }
+  // The selector is repeatable.
+  const [first] = split[0];
+  assert.equal(hybridDetail.orbitCycleSelector(first.re, first.im), hybridDetail.orbitCycleSelector(first.re, first.im));
+});
+
+test("fixed detail leaves a site whose resampled period does not match as it was", () => {
+  const sites = detailSites([9, 16, 23]);
+  const { cloud, stats } = runDetail(sites, {
+    overrides: { period: (site, call) => (site.period === 16 && call.sampleCount === 32 ? 8 : undefined) },
+  });
+  assert.equal(stats.matched, 2);
+  const sixteen = entriesOf(cloud).filter((entry) => entry.period === 16);
+  assert.equal(sixteen.length, DETAIL_ROWS);
+  assert.deepEqual(sixteen.map((entry) => entry.rank).sort(), [0, 1, 2, 3, 4, 5, 6, 7]);
+  for (const entry of sixteen) {
+    assert.equal(entry.weight, 1);
+    assert.equal(entry.re, Math.fround(sites[1].re));
+  }
+});
+
+test("fixed detail keeps the original rows when an extra resample fails", () => {
+  const sites = detailSites([9, 16, 23, 0, 2]);
+  const failing = scriptedSampler(sites, { fail: (call) => call.sampleCount === 32 || call.warmupIterations === hybridDetail.HYBRID_DETAIL_SETTLE_ITERATIONS });
+  const { cloud, stats, drawnPoints, drawnBefore } = runDetail(sites, { sampler: failing });
+  assert.equal(stats.recheckSampled, false);
+  assert.equal(stats.detailSampled, false);
+  assert.ok(failing.calls.length >= 2, "both resamples were attempted");
+  assert.equal(drawnPoints, drawnBefore);
+  const entries = entriesOf(cloud);
+  assert.equal(entries.length, drawnBefore);
+  for (const period of [9, 16, 23, 0]) {
+    const rows = entries.filter((entry) => entry.period === period);
+    assert.equal(rows.length, DETAIL_ROWS, `period ${period} keeps its eight rows`);
+    assert.ok(rows.every((entry) => entry.weight > 0));
+  }
+});
+
+test("fixed detail settles an unresolved site and drops it when it escapes", () => {
+  const sites = detailSites([0, 0, 9], [{ re: 0.3, im: 0.3, period: 2 }]);
+  sites[0].truePeriod = 3;
+  sites[1].escapes = true;
+  const { cloud, stats } = runDetail(sites);
+  assert.equal(stats.rechecked, 2);
+  assert.equal(stats.recheckEscaped, 1);
+  const entries = entriesOf(cloud);
+  assert.equal(entries.filter((entry) => entry.re === Math.fround(sites[1].re)).length, 0, "escaped site is gone");
+  const settled = entries.filter((entry) => entry.re === Math.fround(sites[0].re));
+  assert.equal(settled.length, 3);
+  assert.ok(settled.every((entry) => entry.period === 3));
+});
+
+const bulbGrid = { width: 1536, height: 1024, reMin: -2, reMax: 1, imMin: -1, imMax: 1 };
+
+function emptyParentMesh(triangles = 1) {
+  const one = () => new Float32Array(1);
+  return {
+    positions: new Float32Array(3),
+    normals: new Float32Array(3),
+    periods: one(),
+    interiors: one(),
+    boundaries: one(),
+    ranks: one(),
+    edgeFades: one(),
+    dissolves: one(),
+    indices: new Uint32Array(triangles * 3),
+  };
+}
+
+test("the 40 measured bulbs mesh as valid independent sheets", () => {
+  assert.equal(bulbs.ORBIT_BULB_SEEDS.length, 40);
+  const parent = emptyParentMesh();
+  const result = bulbs.appendOrbitBulbSheets(parent, bulbGrid);
+  assert.equal(result.rejected.length, 0);
+  assert.equal(result.accepted.length, 40);
+  assert.equal(result.triangles, 299592);
+  assert.equal(result.mesh.indices.length / 3, 1 + 299592);
+  assert.deepEqual([...result.mesh.indices.subarray(0, 3)], [0, 0, 0], "parent triangles kept first");
+  for (const key of ["positions", "normals", "periods", "interiors", "boundaries", "ranks", "edgeFades", "dissolves"]) {
+    const width = key === "positions" || key === "normals" ? 3 : 1;
+    assert.equal(result.mesh[key].length, result.mesh.periods.length * width, key);
+  }
+  const sheet = bulbs.buildOrbitBulbSheet(bulbs.ORBIT_BULB_SEEDS[0]);
+  assert.equal(sheet.foldedFaces, 0);
+  assert.ok(sheet.maxHeightJump <= bulbs.ORBIT_BULB_MAX_HEIGHT_JUMP);
+  const seed = bulbs.ORBIT_BULB_SEEDS[0];
+  assert.equal(result.outlines.contains(seed.re, seed.im, seed.period), true);
+  assert.equal(result.outlines.contains(seed.re, seed.im, seed.period + 1), false);
+});
+
+test("a rejected bulb adds no triangles and hides no points", () => {
+  const good = bulbs.ORBIT_BULB_SEEDS[0];
+  const bad = { re: 0.9, im: 0.9, period: 9 };
+  const result = bulbs.appendOrbitBulbSheets(emptyParentMesh(), bulbGrid, [good, bad]);
+  assert.deepEqual(result.rejected.map((entry) => entry.reason), ["unsolved"]);
+  assert.equal(result.accepted.length, 1);
+  assert.equal(result.outlines.contains(bad.re, bad.im, 9), false);
+  const sites = [
+    { re: good.re, im: good.im, period: 9 },
+    { re: bad.re, im: bad.im, period: 9 },
+    { re: -0.1, im: 0.1, period: 1 },
+  ];
+  const { cloud, stats } = runDetail(sites, { outlines: result.outlines, raised: 0 });
+  assert.equal(stats.suppressed, DETAIL_ROWS, "only the accepted bulb's points give way");
+  const entries = entriesOf(cloud);
+  assert.equal(entries.filter((entry) => entry.re === Math.fround(good.re)).length, 0);
+  const near = (entry, seed) => Math.abs(entry.re - seed.re) < 0.01 && Math.abs(entry.im - seed.im) < 0.01;
+  assert.equal(entries.filter((entry) => near(entry, bad)).length, 9, "the rejected bulb's cycle stays drawn");
+});
+
+test("bulbs past the triangle ceiling are rejected and the parent mesh is kept", () => {
+  const room = 1000;
+  const parent = emptyParentMesh(surface.ORBIT_SURFACE_TRIANGLE_LIMIT - room);
+  const result = bulbs.appendOrbitBulbSheets(parent, bulbGrid);
+  assert.equal(result.accepted.length, 0);
+  assert.equal(result.rejected.length, 40);
+  assert.ok(result.rejected.every((entry) => entry.reason === "triangle-ceiling"));
+  assert.equal(result.mesh.indices.length, parent.indices.length);
+  assert.ok(result.mesh.indices.length / 3 <= surface.ORBIT_SURFACE_TRIANGLE_LIMIT);
+  const seed = bulbs.ORBIT_BULB_SEEDS[0];
+  assert.equal(result.outlines.contains(seed.re, seed.im, seed.period), false);
+});
+
+test("the boundary corrector keeps its unit-radius default and reaches into the multiplier disk", () => {
+  const unit = curves.correctOrbitSurfaceBoundaryPoint(1, Math.PI, { re: -0.5, im: 0 }, { re: -0.75, im: 0 });
+  const explicit = curves.correctOrbitSurfaceBoundaryPoint(1, Math.PI, { re: -0.5, im: 0 }, { re: -0.75, im: 0 }, undefined, undefined, 1);
+  assert.deepEqual(unit, explicit);
+  const inside = curves.correctOrbitSurfaceBoundaryPoint(1, Math.PI, { re: -0.5, im: 0 }, { re: -0.75, im: 0 }, 1e-12, 24, 0.5);
+  // Period 1 multiplier 2z = -0.5 at z = -0.25, c = z - z^2 = -0.3125.
+  assert.ok(Math.abs(inside.c.re + 0.3125) < 1e-9 && Math.abs(inside.c.im) < 1e-9);
+  assert.throws(() => curves.correctOrbitSurfaceBoundaryPoint(1, 0, { re: 0, im: 0 }, { re: 0, im: 0 }, 1e-12, 24, 1.5));
 });

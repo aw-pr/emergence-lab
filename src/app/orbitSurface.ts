@@ -1481,7 +1481,7 @@ function comparePoints(
 }
 
 /** Area-weighted smooth normals over the accepted half-quad faces. */
-function surfaceNormals(
+export function surfaceNormals(
   positions: number[],
   indices: number[],
   faceUp: boolean,

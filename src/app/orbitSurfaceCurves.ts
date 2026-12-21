@@ -63,7 +63,8 @@ const DEFAULT_MAX_CORRECTOR_ITERATIONS = 24;
 
 /**
  * Correct one cycle point and parameter against
- * f_c^period(z) = z and (f_c^period)'(z) = exp(i angle).
+ * f_c^period(z) = z and (f_c^period)'(z) = radius * exp(i angle). Radius 1 is
+ * the component's boundary; a smaller radius reaches into its multiplier disk.
  */
 export function correctOrbitSurfaceBoundaryPoint(
   period: number,
@@ -72,12 +73,16 @@ export function correctOrbitSurfaceBoundaryPoint(
   predictedC: OrbitSurfaceComplex,
   tolerance = DEFAULT_ROOT_TOLERANCE,
   maxIterations = DEFAULT_MAX_CORRECTOR_ITERATIONS,
+  radius = 1,
 ): OrbitSurfaceBoundaryPoint {
   const boundedPeriod = Math.floor(period);
   if (boundedPeriod < 1 || boundedPeriod !== period) {
     throw new Error("Orbit surface boundary periods must be positive integers.");
   }
-  const target = polar(angle);
+  if (!(radius > 0 && radius <= 1)) {
+    throw new Error("Orbit surface multiplier radius must lie in (0, 1].");
+  }
+  const target = scale(polar(angle), radius);
   let cycle = finiteComplex(predictedCycle, "cycle seed");
   let c = finiteComplex(predictedC, "parameter seed");
   const boundedTolerance = Math.max(Number.EPSILON, Math.abs(tolerance));

@@ -518,6 +518,13 @@ export interface OrbitCloudBuffers {
   buildBytes: number;
   /** Bytes of the sampler readback arrays the build held. */
   samplerBytes: number;
+  /**
+   * Exact sampled c (re, im) per slot, present only when the build asked to
+   * retain it: written for a slot holding one cell whose cycle is longer
+   * than its slot, or an unresolved cell below the raised tier; NaN
+   * elsewhere. A packed slot holds several cells and has no single c.
+   */
+  siteCoordinates?: Float64Array;
 }
 
 export interface GpuOrbitCloudOptions {
@@ -549,6 +556,8 @@ export interface GpuOrbitCloudOptions {
   boundaryDetailWarmup: number;
   boundaryDetailSubdivision: number;
   boundaryDetailPointWeight: number;
+  /** Return `siteCoordinates` for a caller that resamples those sites. */
+  retainSiteCoordinates?: boolean;
 }
 
 /**
@@ -1203,6 +1212,7 @@ export function buildGpuOrbitCloud(
     boundaryDetailWarmup,
     boundaryDetailSubdivision,
     boundaryDetailPointWeight,
+    retainSiteCoordinates = false,
   } = options;
   const baseCellCount = sampleWidth * sampleHeight;
   const baseCoordinates = new Float64Array(baseCellCount * 2);
@@ -1511,6 +1521,9 @@ export function buildGpuOrbitCloud(
 
   // Each stored cell writes its distinct points down its slot: rows
   // firstRow..firstRow+rows-1 carry orbit samples 0..rows-1 in order.
+  const siteCoordinates = retainSiteCoordinates
+    ? new Float64Array(slotCount * 2).fill(Number.NaN)
+    : null;
   const writeTier = (
     tier: PackedTier,
     rowsPerItem: Uint8Array,
@@ -1531,6 +1544,13 @@ export function buildGpuOrbitCloud(
       const re = sample.coordinates[local * 2];
       const im = sample.coordinates[local * 2 + 1];
       const period = sample.periods[local];
+      if (
+        siteCoordinates &&
+        (period > sampleCount || (period === 0 && slot < boundaryDetailBaseSlots))
+      ) {
+        siteCoordinates[slot * 2] = re;
+        siteCoordinates[slot * 2 + 1] = im;
+      }
       const boundary = Math.min(
         1,
         distances[parents === null ? item : parents[item]] * cellScale,
@@ -1595,7 +1615,8 @@ export function buildGpuOrbitCloud(
     + level1.layoutBytes
     + level2Candidates.byteLength
     + level2.layoutBytes
-    + detail.layoutBytes;
+    + detail.layoutBytes
+    + (siteCoordinates?.byteLength ?? 0);
   const jobRecord = (
     tier: RefinementTier,
     parentCoordinates: Float64Array,
@@ -1653,6 +1674,7 @@ export function buildGpuOrbitCloud(
     rowsBySampleIndex,
     buildBytes,
     samplerBytes,
+    ...(siteCoordinates ? { siteCoordinates } : {}),
   };
 }
 
