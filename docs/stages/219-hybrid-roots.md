@@ -11,7 +11,6 @@
 - **Base branch:** dev
 - **Run branch:** autometta/219-hybrid-roots
 - **Dispatch:** serial
-- **Depends on:** none
 - **Requires GUI:** true
 - **Worktree dependencies:** local-copy
 - **Verifier panel:** false
@@ -135,7 +134,7 @@ The hooks and any cut of a sheet at its own outline; the pale band; the row mapp
 
 - **Worker wall-clock:** 60 minutes
 - **Verifier wall-clock:** 150 minutes
-- **Spend basis:** TBD
+- **Spend basis:** 13M per attempt including cached reads, about 2.5M worker (the diff read, one browser suite, verify) and 10.5M verifier (eight browser suites, the diff and the look pack); card 216 recorded 1.8M and 9.0M for one suite fewer and a diff half the length. 39M default loop allowance for one dispatch and its fix rounds. `Recovery attempts` is the ceiling on fresh worker dispatches across diagnosed requeues, each bounded by the same per-attempt basis and by the repo's daily token cap; whichever limit is reached first stops the stage. Preparation recorded separately.
 
 ## Dispatch envelope
 
@@ -149,4 +148,32 @@ Worker: apply the reference, read it, then run `HYBRID_219=1 npx playwright test
 
 ## Readiness review
 
-TBD.
+- **Base red:** TBD(r2)
+- **Reference green:** TBD(r2)
+- **Bounds this card moves, each named to the operator before queueing:** TBD(r2)
+- **Pose witnesses, negative checks:** TBD(r2)
+- **The reference:** local branch `ref/hybrid-roots-219`, commits by Claude Opus 5.5 on `dev` at `142c20aa3`, cleaned from the trial the operator saw (its query switches, its change to `src/app/hybridEdge.ts` and its debug globals are gone): the fix (`6e48fa0b3`), its unit tests (`4ab7cc390`), the seam-only first pass that replaced a throwaway first build (`925721944`), the tip triangles kept past the height-jump limit (`cf7b5b870`), the exact row inverse (`c69ab7355`), the stepped continuation (`2e84a412a`), the fold guard (`1823899dc`), the picker test (`79d155360`) and TBD(r7: the test-only commit). `npm run verify` exit 0 at TBD(r7). Measured on the served build at the 768, 512 and 192 grids (1440 by 900, 1366 by 1024 and a phone viewport, device pixel ratio 2):
+
+  | | desktop | tablet | phone |
+  |---|---|---|---|
+  | contact roots found of those expected | 32 of 32 | 32 of 32 | 30 of 30 |
+  | roots where a child rank stops short of the parent | 0 (largest gap 5.2e-8) | 0 | 0 |
+  | closest pair of roots, in cells | 17.1 | 11.4 | 6.7 |
+  | seams moved onto a root, and the smallest distance from one of them to any other root | 49, 17.1 cells | 48, 11.1 cells | 44, 5.9 cells |
+  | triangles at moved tips that the move turns over in plan | 0 of 550 | 0 of 641 | 0 of 502 |
+  | points, layout and cloud counters against `dev` | equal | equal | equal |
+
+  The mesh at `925721944` is byte for byte the trial's at desktop and tablet; `cf7b5b870` adds 4, 18 and 35 triangles at tips that the trial left open (two roots on the tablet grid and two on the phone grid stopped 0.25 to 0.45 short of the parent, because the triangles touching the tip were dropped by the height-jump limit); `2e84a412a` changes heights at 44, 50 and 86 vertices beside roots. Cloud mode's counters and frames are `dev`'s. Notes, scripts and dumps: `state/uat/hybrid-bands-20261221/ref219/` in the primary checkout.
+- **Two independent reviews of the reference, both "not safe to port as is", and why the card proceeds.** GPT-6.1 Sol, the verifier's family, read the diff adversarially and read-only, twice (`review-sol.log` and `review2-sol.log` in that folder).
+  - The first read, of `cf7b5b870`, found that a single Newton solve could carry a child's seam cycle onto another cycle of the same period (a constructed period-6 input), that a tip move could fold a sheet in a constructed 4 by 3 mesh, that the seam walk and the build part company if the triangle limit is reached, that the unit tests did not protect the wiring, and that the row inverse was a third of a cell off beside the real axis. The four commits after `cf7b5b870` answer it.
+  - The second read, of `79d155360`, passed the row inverse and the wiring and still said not safe: (1) the stepped continuation tries the whole segment first and accepts it when the cycle point moves less than 0.02, and a constructed period-3 input beside c = -1.75, where two cycles lie closer than that, lands on the wrong one; (2) the fold guard, when it fires, leaves that side's seam where it was at the root's heights, so the child stops one seam short of the root there; (3) a triangle turned over by a rounding-sized plan area passes the guard and keeps the tip exemption; (4) the continuation's regression test passed when the continuation returned nothing.
+  - No code changed after the second read; the orchestrator decided each point on its measured reach in the shipped builds. (1) Every child continuation the served build made at the three grids was recomputed offline by a dense walk of 1,024 and 4,096 uniform steps from the same seed (`r7/dense.mjs`, `r7/dense.log`): 732 of 734 on desktop, 561 of 562 on tablet and 285 of 286 on the phone grid agree within 1e-6, and the other four, seams lying on a real-axis period-doubling root, within 5.5e-5; the same walk run on the reviewer's two inputs arrives on the reviewer's cycles, so it is not fooled where one solve is. The constructed case does not occur at these grids, and case 1a of the frozen suite checks every judged seam against its own dense continuation. Other grids and window sizes were not measured. (2) and (3) The guard never fires at the three grids, and the meshes are byte for byte the same with it and without it; the triangle of point (3) is the one the tip exemption keeps by design when the root lies a rounding error to the other side of the line, so the sign of that area changes nothing drawn. The guard is described on this card as what it does when it fires. (4) Fixed in the test-only commit. The limits that remain are under "Named non-goals".
+- **Seams that keep the parent's heights:** the continuation gives up at 8 of 742 seams on desktop, 11 of 573 on tablet and 7 of 293 on the phone grid, each on a root or within about a cell of one, where the child's cycle runs into the parent's (`r7/nulls.log`). On a root the two sets of heights are the same. There the child's own heights differ from the parent's by at most 0.09 in orbit height on desktop (a 3 to 6 seam) and 0.31 on tablet (a 1 to 5 seam about a seventh of a cell from its root), and by nothing drawn wherever the tip rule has already given that seam the root's heights.
+- **Build cost:** TBD(r7)
+- **Looks by the orchestrator before queueing:** TBD(r2)
+- **Not frozen:** the phone grid (measured above, not in the suite); the hooks and needles; frame time; other window sizes.
+- **Without `public/baked`:** every literal was read from builds with no baked cloud, as a seat's worktree has none. The frozen hashes are of the live build on this Mac's GPU; a seat on other hardware would fail the hash cases.
+- **Seat and device:** the Sol seat runs on the same Mac and GPU as these readiness runs, with its browser at scheduling priority 20. Nothing this suite decides is timed. The tablet viewport is desktop Chromium emulation; it says nothing about a real iPad.
+- **Preparation and dispatch base:** the card, the frozen test, its config, the reference diff and the images reach `dev` in preparation commits before the stage is queued, and the stage is dispatched from the `dev` commit that holds them. Criterion 3's diff starts at that dispatch base, so preparation is outside it.
+- **`autometta card-test`:** TBD
+- **Cold read:** TBD
