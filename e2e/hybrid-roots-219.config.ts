@@ -3,7 +3,7 @@ import base from "../playwright.config.ts";
 
 // Card 219 (hybrid roots) shares the hybrid-lever cards' shape: frames at
 // 1440 by 900 and 1366 by 1024, device pixel ratio 2, one worker. Its own
-// server is on port 5319 (the earlier hybrid suites use 5312 and 5316);
+// server is on port 5319 (the earlier hybrid suites use 5310 to 5312 and 5316);
 // HYBRID_LEVERS_PORT points it at a server already running.
 const port = process.env.HYBRID_LEVERS_PORT ?? "5319";
 const baseURL = `http://127.0.0.1:${port}`;
