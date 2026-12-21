@@ -11,21 +11,33 @@ const surface = require("../../app/orbitSurface.ts");
 const curves = require("../../app/orbitSurfaceCurves.ts");
 const components = require("../../app/orbitSurfaceComponents.ts");
 // orbitPacking.ts declares a parameter property, which type stripping cannot
-// run; the fixed-detail module, required here as TypeScript, gets the tsc
-// build of it that the other packing tests use.
-const compiledPacking = require("node:url").pathToFileURL(
+// run; the app modules required here as TypeScript get the tsc build of it
+// that the other packing tests use. Sources written for the tsc build import
+// their siblings as .js, which under type stripping means the .ts beside it.
+const { existsSync } = require("node:fs");
+const { pathToFileURL, fileURLToPath } = require("node:url");
+const compiledPacking = pathToFileURL(
   require("node:path").join(__dirname, "../../../.test-build/app/orbitPacking.js"),
 ).href;
 require("node:module").registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === "./orbitPacking.ts" && context.parentURL?.endsWith("/src/app/orbitHybridDetail.ts")) {
+    const parent = context.parentURL ?? "";
+    if (specifier === "./orbitPacking.ts" && parent.includes("/src/app/")) {
       return { url: compiledPacking, shortCircuit: true };
+    }
+    if (specifier.startsWith(".") && specifier.endsWith(".js") && parent.includes("/src/")) {
+      const emitted = new URL(specifier, parent);
+      const source = new URL(specifier.replace(/\.js$/, ".ts"), parent);
+      if (!existsSync(fileURLToPath(emitted)) && existsSync(fileURLToPath(source))) {
+        return { url: source.href, shortCircuit: true };
+      }
     }
     return nextResolve(specifier, context);
   },
 });
 const bulbs = require("../../app/orbitBulbs.ts");
 const hybridDetail = require("../../app/orbitHybridDetail.ts");
+const orbit3d = require("../../app/orbit3d.ts");
 
 // Logistic conjugacy: x <- r*x*(1 - x) maps to z <- z^2 + c under
 // z = r/2 - r*x with c = (r/2)*(1 - r/2); inverting, r = 1 + sqrt(1 - 4c).
@@ -2544,4 +2556,177 @@ test("the boundary corrector keeps its unit-radius default and reaches into the 
   // Period 1 multiplier 2z = -0.5 at z = -0.25, c = z - z^2 = -0.3125.
   assert.ok(Math.abs(inside.c.re + 0.3125) < 1e-9 && Math.abs(inside.c.im) < 1e-9);
   assert.throws(() => curves.correctOrbitSurfaceBoundaryPoint(1, 0, { re: 0, im: 0 }, { re: 0, im: 0 }, 1e-12, 24, 1.5));
+});
+
+// A frame clock driven by hand: frame() runs the callbacks queued before it,
+// as the browser runs one animation frame.
+function manualFrames() {
+  let nextHandle = 1;
+  const queued = new Map();
+  const cancelled = [];
+  return {
+    clock: {
+      request(callback) {
+        const handle = nextHandle;
+        nextHandle += 1;
+        queued.set(handle, callback);
+        return handle;
+      },
+      cancel(handle) {
+        cancelled.push(handle);
+        queued.delete(handle);
+      },
+    },
+    frame() {
+      const due = [...queued.values()];
+      queued.clear();
+      for (const callback of due) callback();
+    },
+    queuedCallbacks: () => [...queued.values()],
+    queuedCount: () => queued.size,
+    cancelled,
+  };
+}
+
+test("the hybrid point pass waits for two presented frames and then runs once", () => {
+  const frames = manualFrames();
+  const gate = new orbit3d.PresentedFrameYield(() => true, frames.clock);
+  let runs = 0;
+  gate.schedule(1, () => { runs += 1; });
+  assert.equal(gate.pending, true);
+  frames.frame();
+  assert.equal(runs, 0, "the sheets have been drawn once, not yet presented");
+  frames.frame();
+  assert.equal(runs, 1);
+  assert.equal(gate.pending, false);
+  frames.frame();
+  frames.frame();
+  assert.equal(runs, 1);
+  assert.equal(frames.queuedCount(), 0, "no frame is held after the pass");
+  assert.equal(gate.drain(), false);
+});
+
+test("a replacement build drops the stale pass, even from a frame callback already taken", () => {
+  const frames = manualFrames();
+  let generation = 1;
+  const gate = new orbit3d.PresentedFrameYield((g) => g === generation, frames.clock);
+  const order = [];
+  gate.schedule(1, () => order.push("stale"));
+  frames.frame();
+  const [staleSecondFrame] = frames.queuedCallbacks();
+  generation = 2;
+  gate.schedule(2, () => order.push("current"));
+  assert.equal(frames.cancelled.length, 1, "the stale frame request is cancelled");
+  staleSecondFrame();
+  assert.deepEqual(order, []);
+  frames.frame();
+  frames.frame();
+  assert.deepEqual(order, ["current"]);
+
+  // A generation that moves on without a new schedule still drops the pass.
+  gate.schedule(2, () => order.push("superseded"));
+  generation = 3;
+  frames.frame();
+  frames.frame();
+  assert.deepEqual(order, ["current"]);
+  assert.equal(gate.pending, false);
+});
+
+test("disposing while the sheets are shown cancels the queued frame and runs nothing", () => {
+  const frames = manualFrames();
+  const gate = new orbit3d.PresentedFrameYield(() => true, frames.clock);
+  let runs = 0;
+  gate.schedule(1, () => { runs += 1; });
+  frames.frame();
+  gate.cancel();
+  assert.equal(frames.cancelled.length, 1);
+  assert.equal(frames.queuedCount(), 0);
+  frames.frame();
+  frames.frame();
+  assert.equal(runs, 0);
+  assert.equal(gate.drain(), false);
+});
+
+test("a synchronous drain runs the pass at once and the later frames do nothing", () => {
+  const frames = manualFrames();
+  const gate = new orbit3d.PresentedFrameYield(() => true, frames.clock);
+  let runs = 0;
+  gate.schedule(1, () => { runs += 1; });
+  assert.equal(gate.drain(), true);
+  assert.equal(runs, 1);
+  assert.equal(frames.queuedCount(), 0, "the drain cancels the frame it would have waited on");
+  frames.frame();
+  frames.frame();
+  assert.equal(runs, 1);
+  assert.equal(gate.drain(), false);
+});
+
+// The renderer's own finishBuild, cancelBuild and build predicate, bound to
+// a stand-in for the WebGL state they never touch.
+function buildLifecycle({ contextLost = false } = {}) {
+  const frames = manualFrames();
+  const renderer = Object.create(orbit3d.Orbit3DPointCloud.prototype);
+  Object.assign(renderer, {
+    gl: { isContextLost: () => contextLost },
+    buildGeneration: 4,
+    building: true,
+    buildTimer: null,
+    pendingSlice: null,
+  });
+  const isCurrentBuild = orbit3d.Orbit3DPointCloud.prototype.isCurrentBuild;
+  renderer.sheetPresentation = new orbit3d.PresentedFrameYield(
+    (generation) => isCurrentBuild.call(renderer, generation),
+    frames.clock,
+  );
+  let cloudPasses = 0;
+  // The hybrid build's last slice: the sheets go up, then the point pass
+  // waits for them to be presented.
+  renderer.pendingSlice = () => {
+    renderer.pendingSlice = null;
+    renderer.sheetPresentation.schedule(renderer.buildGeneration, () => {
+      cloudPasses += 1;
+      renderer.building = false;
+    });
+  };
+  return { frames, renderer, cloudPasses: () => cloudPasses };
+}
+
+test("finishBuild drains the held point pass synchronously, exactly once", () => {
+  const { frames, renderer, cloudPasses } = buildLifecycle();
+  renderer.pendingSlice(8);
+  assert.equal(renderer.building, true, "still loading while the sheets are shown");
+  renderer.finishBuild();
+  assert.equal(cloudPasses(), 1);
+  assert.equal(renderer.building, false);
+  frames.frame();
+  frames.frame();
+  assert.equal(cloudPasses(), 1);
+
+  const fromSlice = buildLifecycle();
+  fromSlice.renderer.finishBuild();
+  assert.equal(fromSlice.cloudPasses(), 1, "a drain from the slices runs through the held pass");
+  assert.equal(fromSlice.frames.queuedCount(), 0);
+});
+
+test("cancelBuild drops the held point pass and later frames upload nothing", () => {
+  const { frames, renderer, cloudPasses } = buildLifecycle();
+  renderer.pendingSlice(8);
+  frames.frame();
+  renderer.cancelBuild();
+  assert.equal(renderer.buildGeneration, 5);
+  assert.equal(renderer.building, false);
+  frames.frame();
+  frames.frame();
+  renderer.finishBuild();
+  assert.equal(cloudPasses(), 0);
+});
+
+test("a lost context drops the held pass and finishBuild returns instead of spinning", () => {
+  const { frames, renderer, cloudPasses } = buildLifecycle({ contextLost: true });
+  renderer.finishBuild();
+  assert.equal(cloudPasses(), 0);
+  assert.equal(renderer.building, true, "the canvas never claims a complete build");
+  frames.frame();
+  frames.frame();
+  assert.equal(cloudPasses(), 0);
 });

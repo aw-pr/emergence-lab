@@ -1363,6 +1363,75 @@ interface OrbitCameraState {
   target: [number, number, number];
 }
 
+export interface FrameClock {
+  request(callback: () => void): number;
+  cancel(handle: number): void;
+}
+
+const ANIMATION_FRAME_CLOCK: FrameClock = {
+  request: (callback) => requestAnimationFrame(callback),
+  cancel: (handle) => cancelAnimationFrame(handle),
+};
+
+/**
+ * Holds one build continuation until two animation frames have passed, so
+ * what the build has already uploaded is presented before the rest runs.
+ * At most one continuation is pending; scheduling replaces it, and each runs
+ * at most once, whether its frames arrive or it is drained. A continuation
+ * whose generation is no longer current when its turn comes is dropped.
+ */
+export class PresentedFrameYield {
+  private readonly isCurrent: (generation: number) => boolean;
+  private readonly clock: FrameClock;
+  private entry: { generation: number; run: () => void } | null = null;
+  private handle: number | null = null;
+
+  constructor(
+    isCurrent: (generation: number) => boolean,
+    clock: FrameClock = ANIMATION_FRAME_CLOCK,
+  ) {
+    this.isCurrent = isCurrent;
+    this.clock = clock;
+  }
+
+  get pending(): boolean {
+    return this.entry !== null;
+  }
+
+  schedule(generation: number, run: () => void): void {
+    this.cancel();
+    const entry = { generation, run };
+    this.entry = entry;
+    this.handle = this.clock.request(() => {
+      if (this.entry !== entry) return;
+      this.handle = this.clock.request(() => {
+        if (this.entry !== entry) return;
+        this.handle = null;
+        this.take();
+      });
+    });
+  }
+
+  /** Run the pending continuation now; false when nothing was pending. */
+  drain(): boolean {
+    if (!this.entry) return false;
+    this.take();
+    return true;
+  }
+
+  cancel(): void {
+    if (this.handle !== null) this.clock.cancel(this.handle);
+    this.handle = null;
+    this.entry = null;
+  }
+
+  private take(): void {
+    const entry = this.entry;
+    this.cancel();
+    if (entry && this.isCurrent(entry.generation)) entry.run();
+  }
+}
+
 export class Orbit3DPointCloud {
   readonly available: boolean;
 
@@ -1495,6 +1564,11 @@ export class Orbit3DPointCloud {
   private building = false;
   private buildFailed = false;
   private pendingSlice: ((budgetMs: number) => void) | null = null;
+  // Holds the hybrid point pass back until the finished sheets have been
+  // presented; a newer build, a lost context or destroy drops it.
+  private readonly sheetPresentation = new PresentedFrameYield(
+    (generation) => this.isCurrentBuild(generation),
+  );
   private samplingPath: Orbit3DStats["samplingPath"] = "cpu-sampled";
   private boundaryDetail: Orbit3DStats["boundaryDetail"] = "off";
   private boundaryDetailBaseCellCount = 0;
@@ -4294,38 +4368,9 @@ export class Orbit3DPointCloud {
         : false;
       if (!surfaceReady) bulbSheets = null;
       this.pointHybridCull = surfaceReady;
-      // How much of the drawn sheet stands over a parameter c: zero on a
-      // cell no mesh vertex touches, else the outline field that cuts the
-      // sheet, read at c itself. A function of c alone, fixed at build time.
-      let sheetCoverageAt: ((cRe: number, cIm: number, coarseCell: number) => number) | null = null;
-      if (surfaceReady && parentMesh && edgeField) {
-        const meshCells = new Uint8Array(cellCount);
-        for (let offset = 0; offset < parentMesh.indices.length; offset += 1) {
-          const vertex = parentMesh.indices[offset];
-          const x = parentMesh.positions[vertex * 3];
-          const y = parentMesh.positions[vertex * 3 + 1];
-          if (!Number.isInteger(x) || !Number.isInteger(y)) continue;
-          meshCells[y * sampleWidth + x] = 1;
-        }
-        const field = edgeField;
-        sheetCoverageAt = (cRe, cIm, coarseCell) => {
-          if (meshCells[coarseCell] === 0) return 0;
-          const gx = Math.max(0, Math.min(sampleWidth - 1,
-            (cRe - RE_MIN) / (RE_MAX - RE_MIN) * sampleWidth - 0.5));
-          const gy = Math.max(0, Math.min(sampleHeight - 1,
-            (cIm - IM_MIN) / (IM_MAX - IM_MIN) * sampleHeight - 0.5));
-          const x0 = Math.floor(gx);
-          const y0 = Math.floor(gy);
-          const x1 = Math.min(sampleWidth - 1, x0 + 1);
-          const y1 = Math.min(sampleHeight - 1, y0 + 1);
-          const tx = gx - x0;
-          const ty = gy - y0;
-          const value =
-            (field[y0 * sampleWidth + x0] * (1 - tx) + field[y0 * sampleWidth + x1] * tx) * (1 - ty)
-            + (field[y1 * sampleWidth + x0] * (1 - tx) + field[y1 * sampleWidth + x1] * tx) * ty;
-          return Math.min(1, Math.max(0, value * 2 + 0.5));
-        };
-      }
+      // The bulb sheets carry their own outlines; while the points are still
+      // building, the sheets are drawn as the fixed layout will draw them.
+      this.fixedDetailLayout = bulbSheets !== null;
       this.triangleCount = surfaceReady && mesh ? mesh.indices.length / 3 : 0;
       this.refinedCellCount = refinedCells.length;
       this.refinedCellShare = coarseQuadCount > 0
@@ -4337,499 +4382,571 @@ export class Orbit3DPointCloud {
       this.samplerCoverageShare = boundedCellCount > 0
         ? samplerPeriodicCellCount / boundedCellCount
         : 0;
+      const sheetStageMs = performance.now() - finalisationStart;
 
-      const boundedCells = new Int32Array(cellCount);
-      let boundedCount = 0;
-      for (let index = 0; index < cellCount; index += 1) {
-        if (escaped[index] === 0) {
-          boundedCells[boundedCount] = index;
-          boundedCount += 1;
+      const finaliseCloud = (): void => {
+        const cloudStageStart = performance.now();
+        // How much of the drawn sheet stands over a parameter c: zero on a
+        // cell no mesh vertex touches, else the outline field that cuts the
+        // sheet, read at c itself. A function of c alone, fixed at build time.
+        let sheetCoverageAt: ((cRe: number, cIm: number, coarseCell: number) => number) | null = null;
+        if (surfaceReady && parentMesh && edgeField) {
+          const meshCells = new Uint8Array(cellCount);
+          for (let offset = 0; offset < parentMesh.indices.length; offset += 1) {
+            const vertex = parentMesh.indices[offset];
+            const x = parentMesh.positions[vertex * 3];
+            const y = parentMesh.positions[vertex * 3 + 1];
+            if (!Number.isInteger(x) || !Number.isInteger(y)) continue;
+            meshCells[y * sampleWidth + x] = 1;
+          }
+          const field = edgeField;
+          sheetCoverageAt = (cRe, cIm, coarseCell) => {
+            if (meshCells[coarseCell] === 0) return 0;
+            const gx = Math.max(0, Math.min(sampleWidth - 1,
+              (cRe - RE_MIN) / (RE_MAX - RE_MIN) * sampleWidth - 0.5));
+            const gy = Math.max(0, Math.min(sampleHeight - 1,
+              (cIm - IM_MIN) / (IM_MAX - IM_MIN) * sampleHeight - 0.5));
+            const x0 = Math.floor(gx);
+            const y0 = Math.floor(gy);
+            const x1 = Math.min(sampleWidth - 1, x0 + 1);
+            const y1 = Math.min(sampleHeight - 1, y0 + 1);
+            const tx = gx - x0;
+            const ty = gy - y0;
+            const value =
+              (field[y0 * sampleWidth + x0] * (1 - tx) + field[y0 * sampleWidth + x1] * tx) * (1 - ty)
+              + (field[y1 * sampleWidth + x0] * (1 - tx) + field[y1 * sampleWidth + x1] * tx) * ty;
+            return Math.min(1, Math.max(0, value * 2 + 0.5));
+          };
         }
-      }
-      const pointSampleCount = boundedCount === 0
-        ? sampleCount
-        : Math.max(1, Math.min(sampleCount, Math.floor(pointBudget / boundedCount)));
-      const pointSiteCount = boundedCount + bandSamples.length + cloudSamples.length;
-      const fullPointCount = pointSiteCount * pointSampleCount;
-      const positions = new Float32Array(fullPointCount * 3);
-      const pointPeriods = new Float32Array(fullPointCount);
-      const pointCentres = new Float32Array(fullPointCount);
-      const pointBoundaries = new Float32Array(fullPointCount);
-      const pointWeights = new Float32Array(fullPointCount).fill(1);
-      for (let slot = 0; slot < boundedCount; slot += 1) {
-        const sourceCell = boundedCells[slot];
-        const x = sourceCell % sampleWidth;
-        const y = (sourceCell - x) / sampleWidth;
-        writePointSite(slot, x, y, {
-          samples,
-          sampleCentres,
-          sampleOffset: sourceCell * sampleCount,
-          period: periods[sourceCell],
-          interior: centres[sourceCell],
-          boundary: boundaries[sourceCell],
-          escaped: false,
-        }, periodicDistances[sourceCell], 1);
-      }
-      for (let index = 0; index < bandSamples.length; index += 1) {
-        const band = bandSamples[index];
-        writePointSite(
-          boundedCount + index,
-          band.x,
-          band.y,
-          band.sample,
-          periodicDistanceAtGrid(band.x, band.y),
-          ORBIT_SURFACE_BAND_SAMPLE_WEIGHT,
-        );
-      }
-      for (let index = 0; index < cloudSamples.length; index += 1) {
-        const cloud = cloudSamples[index];
-        writePointSite(
-          boundedCount + bandSamples.length + index,
-          cloud.x,
-          cloud.y,
-          cloud.sample,
-          periodicDistanceAtGrid(cloud.x, cloud.y),
-          REFINE_POINT_WEIGHT,
-        );
-      }
 
-      function writePointSite(
-        slot: number,
-        x: number,
-        y: number,
-        sampled: OrbitSurfaceSample,
-        periodicDistance: number,
-        siteWeight: number,
-      ): void {
-        const cRe = cellCoordinate(RE_MIN, RE_MAX, x, sampleWidth);
-        const cIm = y === Math.floor(sampleHeight / 2)
-          ? 0
-          : cellCoordinate(IM_MIN, IM_MAX, y, sampleHeight);
-        const sampleOffset = Math.max(0, Math.floor(sampled.sampleOffset ?? 0));
-        for (let sample = 0; sample < pointSampleCount; sample += 1) {
-          const point = sample * pointSiteCount + slot;
-          const offset = point * 3;
-          positions[offset] = cRe;
-          positions[offset + 1] = cIm;
-          positions[offset + 2] = sampled.samples[sampleOffset + sample];
-          pointPeriods[point] = sampled.period;
-          pointCentres[point] = sampled.sampleCentres?.[sampleOffset + sample] ?? sampled.interior;
-          pointBoundaries[point] = sampled.boundary;
-          if (sampled.period === 0) {
-            pointWeights[point] = cloudBandCoverage(periodicDistance) * siteWeight;
+        const boundedCells = new Int32Array(cellCount);
+        let boundedCount = 0;
+        for (let index = 0; index < cellCount; index += 1) {
+          if (escaped[index] === 0) {
+            boundedCells[boundedCount] = index;
+            boundedCount += 1;
           }
         }
-      }
+        const pointSampleCount = boundedCount === 0
+          ? sampleCount
+          : Math.max(1, Math.min(sampleCount, Math.floor(pointBudget / boundedCount)));
+        const pointSiteCount = boundedCount + bandSamples.length + cloudSamples.length;
 
-      let submittedPositions: Float32Array = positions;
-      let submittedPeriods: Float32Array = pointPeriods;
-      let submittedCentres: Float32Array = pointCentres;
-      let submittedBoundaries: Float32Array = pointBoundaries;
-      let submittedWeights: Float32Array = pointWeights;
-      let submittedSiteCount = pointSiteCount;
-      let submittedSampleCount = pointSampleCount;
-      let submittedPointBudget = pointBudget
-        + (bandSamples.length + cloudSamples.length) * pointSampleCount;
-      let submittedBoundaryDetailBaseCells = pointSiteCount;
-      let submittedBoundaryDetailActive = false;
-      let submittedBandPointCount =
-        (bandBaseCellCount + bandSamples.length) * pointSampleCount;
-      let submittedHybridCloudPointCount =
-        (chaoticBaseCells.length + bandSamples.length + cloudSamples.length)
-        * pointSampleCount;
+        // The stacked cloud is written only when the live cloud is unavailable.
+        const writeStackedCloud = (): {
+          positions: Float32Array;
+          periods: Float32Array;
+          centres: Float32Array;
+          boundaries: Float32Array;
+          weights: Float32Array;
+        } => {
+          const fullPointCount = pointSiteCount * pointSampleCount;
+          const positions = new Float32Array(fullPointCount * 3);
+          const pointPeriods = new Float32Array(fullPointCount);
+          const pointCentres = new Float32Array(fullPointCount);
+          const pointBoundaries = new Float32Array(fullPointCount);
+          const pointWeights = new Float32Array(fullPointCount).fill(1);
+          for (let slot = 0; slot < boundedCount; slot += 1) {
+            const sourceCell = boundedCells[slot];
+            const x = sourceCell % sampleWidth;
+            const y = (sourceCell - x) / sampleWidth;
+            writePointSite(slot, x, y, {
+              samples,
+              sampleCentres,
+              sampleOffset: sourceCell * sampleCount,
+              period: periods[sourceCell],
+              interior: centres[sourceCell],
+              boundary: boundaries[sourceCell],
+              escaped: false,
+            }, periodicDistances[sourceCell], 1);
+          }
+          for (let index = 0; index < bandSamples.length; index += 1) {
+            const band = bandSamples[index];
+            writePointSite(
+              boundedCount + index,
+              band.x,
+              band.y,
+              band.sample,
+              periodicDistanceAtGrid(band.x, band.y),
+              ORBIT_SURFACE_BAND_SAMPLE_WEIGHT,
+            );
+          }
+          for (let index = 0; index < cloudSamples.length; index += 1) {
+            const cloud = cloudSamples[index];
+            writePointSite(
+              boundedCount + bandSamples.length + index,
+              cloud.x,
+              cloud.y,
+              cloud.sample,
+              periodicDistanceAtGrid(cloud.x, cloud.y),
+              REFINE_POINT_WEIGHT,
+            );
+          }
 
-      let submittedDrawnPointCount: number | null = null;
-
-      let packedCloud: OrbitCloudBuffers | null = null;
-      let fixedDetailPacked = false;
-      if (liveSampler) {
-        try {
-          const liveCloud = buildGpuOrbitCloud(liveSampler, {
-            sampleWidth: cloudPlan.sampleWidth,
-            sampleHeight: cloudPlan.sampleHeight,
-            sampleCount,
-            warmupIterations,
-            realSliceOnly: false,
-            maxSlots: cloudPlan.gpuMaxSlots,
-            gpuPointBudget: cloudPlan.gpuPointBudget,
-            baseSlotCap: cloudPlan.baseSlotCap,
-            refineActive: cloudPlan.refineActive,
-            refineRowBudget: cloudPlan.refineRowBudget,
-            refineCandidateCap: cloudPlan.refineCandidateCap,
-            refineCandidateCapFor: cloudPlan.candidateCapFor,
-            refineWarmup: cloudPlan.refineWarmup,
-            refineSubdivision: REFINE_SUBDIVISION,
-            boundaryDetailActive: cloudPlan.boundaryDetailActive,
-            boundaryDetailRing: cloudPlan.boundaryDetailRing,
-            boundaryDetailCandidateCap: cloudPlan.boundaryDetailCandidateCap,
-            boundaryDetailWarmup: BOUNDARY_DETAIL_WARMUP,
-            boundaryDetailSubdivision: BOUNDARY_DETAIL_SUBDIVISION,
-            boundaryDetailPointWeight: BOUNDARY_DETAIL_POINT_WEIGHT,
-            retainSiteCoordinates: bulbSheets !== null,
-          });
-          if (liveCloud) {
-            // The exact site coordinates serve this build only.
-            const { siteCoordinates, ...resolvedCloud } = liveCloud;
-            const liveSlotCount = resolvedCloud.slotCount;
-            const coarseCellOfPoint = (point: number): number => {
-              const positionOffset = point * 3;
-              const gridX = Math.max(
-                0,
-                Math.min(
-                  sampleWidth - 1,
-                  Math.floor(
-                    ((resolvedCloud.positions[positionOffset] - RE_MIN) / (RE_MAX - RE_MIN))
-                      * sampleWidth,
-                  ),
-                ),
-              );
-              const gridY = Math.max(
-                0,
-                Math.min(
-                  sampleHeight - 1,
-                  Math.floor(
-                    ((resolvedCloud.positions[positionOffset + 1] - IM_MIN) / (IM_MAX - IM_MIN))
-                      * sampleHeight,
-                  ),
-                ),
-              );
-              return gridY * sampleWidth + gridX;
-            };
-            // The coarse-period rewrite is per point, since a packed slot holds
-            // several cells. A slot is replaceable only when every row it
-            // holds is periodic on the coarse grid (the sheet draws them all);
-            // a chaotic cell fills a slot alone, so chaotic sites are the
-            // slots whose first row is a chaotic cell on a chaotic coarse cell.
-            //
-            // With a sheet drawn, a point gives way only to a sheet of its own
-            // period: it keeps one minus that sheet's coverage at its c. A
-            // point the sampler found no period for goes only where the exact
-            // classifier accepted the cell (its orbit has converged onto the
-            // sheet); elsewhere it is the slow-converging fringe and keeps
-            // every dot. A slot is replaceable when every row is fully covered.
-            const replaceableSlots: number[] = [];
-            let chaoticSites = 0;
-            const sheetCoverage = sheetCoverageAt;
-            for (let slot = 0; slot < liveSlotCount; slot += 1) {
-              let allPeriodic = true;
-              let firstRowChaotic = false;
-              for (let row = 0; row < sampleCount; row += 1) {
-                const point = row * liveSlotCount + slot;
-                if (resolvedCloud.sampleIndices[point] >= sampleCount) continue;
-                const coarseCell = coarseCellOfPoint(point);
-                const period = coarsePeriod(coarseCell);
-                if (sheetCoverage) {
-                  const ownPeriod = resolvedCloud.periods[point];
-                  const sheetPeriod = meshPeriods ? meshPeriods[coarseCell] : period;
-                  const cullable = ownPeriod > 0
-                    ? ownPeriod === sheetPeriod
-                    : period > 0 && classifiedPeriods[coarseCell] === period;
-                  const cover = cullable
-                    ? sheetCoverage(
-                        resolvedCloud.positions[point * 3],
-                        resolvedCloud.positions[point * 3 + 1],
-                        coarseCell,
-                      )
-                    : 0;
-                  resolvedCloud.weights[point] *= 1 - cover;
-                  if (!(cullable && cover >= 0.999)) {
-                    allPeriodic = false;
-                    if (row === 0 && ownPeriod <= 0 && period <= 0) firstRowChaotic = true;
-                  }
-                  continue;
-                }
-                if (period > 0) {
-                  resolvedCloud.periods[point] = period;
-                } else {
-                  allPeriodic = false;
-                  if (row === 0 && resolvedCloud.periods[point] <= 0) firstRowChaotic = true;
-                }
-              }
-              if (allPeriodic) replaceableSlots.push(slot);
-              else if (firstRowChaotic) chaoticSites += 1;
-            }
-
-            let replacedBandSites = 0;
-            let replacedCloudSites = 0;
-            let replacement = 0;
-            for (const [samplesToInsert, siteWeight, isBand] of [
-              [bandSamples, ORBIT_SURFACE_BAND_SAMPLE_WEIGHT, true],
-              [cloudSamples, REFINE_POINT_WEIGHT, false],
-            ] as const) {
-              for (const item of samplesToInsert) {
-                const slot = replaceableSlots[replacement];
-                if (slot === undefined) break;
-                replacement += 1;
-                overwriteLiveCloudSlot(slot, item, siteWeight);
-                if (isBand) replacedBandSites += 1;
-                else replacedCloudSites += 1;
+          function writePointSite(
+            slot: number,
+            x: number,
+            y: number,
+            sampled: OrbitSurfaceSample,
+            periodicDistance: number,
+            siteWeight: number,
+          ): void {
+            const cRe = cellCoordinate(RE_MIN, RE_MAX, x, sampleWidth);
+            const cIm = y === Math.floor(sampleHeight / 2)
+              ? 0
+              : cellCoordinate(IM_MIN, IM_MAX, y, sampleHeight);
+            const sampleOffset = Math.max(0, Math.floor(sampled.sampleOffset ?? 0));
+            for (let sample = 0; sample < pointSampleCount; sample += 1) {
+              const point = sample * pointSiteCount + slot;
+              const offset = point * 3;
+              positions[offset] = cRe;
+              positions[offset + 1] = cIm;
+              positions[offset + 2] = sampled.samples[sampleOffset + sample];
+              pointPeriods[point] = sampled.period;
+              pointCentres[point] = sampled.sampleCentres?.[sampleOffset + sample] ?? sampled.interior;
+              pointBoundaries[point] = sampled.boundary;
+              if (sampled.period === 0) {
+                pointWeights[point] = cloudBandCoverage(periodicDistance) * siteWeight;
               }
             }
+          }
+          return {
+            positions,
+            periods: pointPeriods,
+            centres: pointCentres,
+            boundaries: pointBoundaries,
+            weights: pointWeights,
+          };
+        };
 
-            let drawnPoints = 0;
-            for (let point = 0; point < liveSlotCount * sampleCount; point += 1) {
-              if (resolvedCloud.sampleIndices[point] >= sampleCount) continue;
-              if (resolvedCloud.weights[point] > 0) drawnPoints += 1;
-            }
+        let submittedPositions: Float32Array = new Float32Array(0);
+        let submittedPeriods: Float32Array = new Float32Array(0);
+        let submittedCentres: Float32Array = new Float32Array(0);
+        let submittedBoundaries: Float32Array = new Float32Array(0);
+        let submittedWeights: Float32Array = new Float32Array(0);
+        let submittedSiteCount = pointSiteCount;
+        let submittedSampleCount = pointSampleCount;
+        let submittedPointBudget = pointBudget
+          + (bandSamples.length + cloudSamples.length) * pointSampleCount;
+        let submittedBoundaryDetailBaseCells = pointSiteCount;
+        let submittedBoundaryDetailActive = false;
+        let submittedBandPointCount =
+          (bandBaseCellCount + bandSamples.length) * pointSampleCount;
+        let submittedHybridCloudPointCount =
+          (chaoticBaseCells.length + bandSamples.length + cloudSamples.length)
+          * pointSampleCount;
 
-            let uploadCloud: OrbitCloudBuffers;
-            if (bulbSheets && siteCoordinates) {
-              // A replaced slot now holds a band or cloud site, not the cell
-              // the sampler placed there.
-              for (let index = 0; index < replacement; index += 1) {
-                const slot = replaceableSlots[index];
-                siteCoordinates[slot * 2] = Number.NaN;
-                siteCoordinates[slot * 2 + 1] = Number.NaN;
-              }
-              // A broken layout throws past here into the stacked fallback,
-              // which restores the shared mesh alone.
-              const fixed = applyHybridFixedDetail({
-                cloud: resolvedCloud,
-                siteCoordinates,
-                sampler: liveSampler,
-                outlines: bulbSheets.outlines,
-                warmupIterations,
-                refineWarmup: cloudPlan.refineWarmup,
-                cellWidth: (RE_MAX - RE_MIN) / cloudPlan.sampleWidth,
-                cellHeight: (IM_MAX - IM_MIN) / cloudPlan.sampleHeight,
-                drawnPoints,
-                coarseCellOf: coarseCellOfPoint,
-                sheetPeriods: meshPeriods,
-                sheetCoverage,
-              });
-              uploadCloud = fixed.cloud;
-              drawnPoints = fixed.drawnPoints;
-              fixedDetailPacked = true;
-            } else {
-              uploadCloud = withoutIdleDarkSlots(replacement);
-            }
-            packedCloud = uploadCloud;
-            this.pointCoverageCull = sheetCoverage !== null;
-            submittedDrawnPointCount = drawnPoints;
-            submittedPositions = uploadCloud.positions;
-            submittedPeriods = uploadCloud.periods;
-            submittedCentres = uploadCloud.centres;
-            submittedBoundaries = uploadCloud.boundaries;
-            submittedWeights = uploadCloud.weights;
-            submittedSiteCount = uploadCloud.slotCount;
-            submittedSampleCount = sampleCount;
-            submittedPointBudget = cloudPlan.gpuPointBudget;
-            submittedBoundaryDetailBaseCells = uploadCloud.boundaryDetailBaseSlots;
-            submittedBoundaryDetailActive = cloudPlan.boundaryDetailActive;
-            submittedBandPointCount =
-              (bandBaseCellCount + replacedBandSites) * sampleCount;
-            submittedHybridCloudPointCount = fixedDetailPacked
-              ? chaoticRowsOf(uploadCloud)
-              : (chaoticSites + replacedBandSites + replacedCloudSites)
-                * sampleCount;
-            this.samplingPath = "gpu-sampled";
+        let submittedDrawnPointCount: number | null = null;
 
-            // The fixed pass settles or drops sites the site count above
-            // still treats as chaotic, so its layout counts its own rows.
-            function chaoticRowsOf(cloud: OrbitCloudBuffers): number {
-              let rows = 0;
-              for (let point = 0; point < cloud.weights.length; point += 1) {
-                if (
-                  cloud.periods[point] === 0 &&
-                  cloud.weights[point] > 0 &&
-                  cloud.sampleIndices[point] < sampleCount
-                ) rows += 1;
-              }
-              return rows;
-            }
-
-            // A replaced slot becomes one chaotic site: all sampleCount rows,
-            // sample indices 0..sampleCount-1, whatever it held before.
-            function overwriteLiveCloudSlot(
-              slot: number,
-              item: { x: number; y: number; sample: OrbitSurfaceSample },
-              siteWeight: number,
-            ): void {
-              const cRe = cellCoordinate(RE_MIN, RE_MAX, item.x, sampleWidth);
-              const cIm = item.y === Math.floor(sampleHeight / 2)
-                ? 0
-                : cellCoordinate(IM_MIN, IM_MAX, item.y, sampleHeight);
-              const sampleOffset = Math.max(
-                0,
-                Math.floor(item.sample.sampleOffset ?? 0),
-              );
-              const coverage = cloudBandCoverage(
-                periodicDistanceAtGrid(item.x, item.y),
-              );
-              for (let sample = 0; sample < sampleCount; sample += 1) {
-                const point = sample * liveSlotCount + slot;
+        let packedCloud: OrbitCloudBuffers | null = null;
+        let fixedDetailPacked = false;
+        if (liveSampler) {
+          try {
+            const liveCloud = buildGpuOrbitCloud(liveSampler, {
+              sampleWidth: cloudPlan.sampleWidth,
+              sampleHeight: cloudPlan.sampleHeight,
+              sampleCount,
+              warmupIterations,
+              realSliceOnly: false,
+              maxSlots: cloudPlan.gpuMaxSlots,
+              gpuPointBudget: cloudPlan.gpuPointBudget,
+              baseSlotCap: cloudPlan.baseSlotCap,
+              refineActive: cloudPlan.refineActive,
+              refineRowBudget: cloudPlan.refineRowBudget,
+              refineCandidateCap: cloudPlan.refineCandidateCap,
+              refineCandidateCapFor: cloudPlan.candidateCapFor,
+              refineWarmup: cloudPlan.refineWarmup,
+              refineSubdivision: REFINE_SUBDIVISION,
+              boundaryDetailActive: cloudPlan.boundaryDetailActive,
+              boundaryDetailRing: cloudPlan.boundaryDetailRing,
+              boundaryDetailCandidateCap: cloudPlan.boundaryDetailCandidateCap,
+              boundaryDetailWarmup: BOUNDARY_DETAIL_WARMUP,
+              boundaryDetailSubdivision: BOUNDARY_DETAIL_SUBDIVISION,
+              boundaryDetailPointWeight: BOUNDARY_DETAIL_POINT_WEIGHT,
+              retainSiteCoordinates: bulbSheets !== null,
+            });
+            if (liveCloud) {
+              // The exact site coordinates serve this build only.
+              const { siteCoordinates, ...resolvedCloud } = liveCloud;
+              const liveSlotCount = resolvedCloud.slotCount;
+              const coarseCellOfPoint = (point: number): number => {
                 const positionOffset = point * 3;
-                resolvedCloud.positions[positionOffset] = cRe;
-                resolvedCloud.positions[positionOffset + 1] = cIm;
-                resolvedCloud.positions[positionOffset + 2] =
-                  item.sample.samples[sampleOffset + sample];
-                resolvedCloud.periods[point] = 0;
-                resolvedCloud.centres[point] = item.sample.sampleCentres?.[sampleOffset + sample] ?? item.sample.interior;
-                resolvedCloud.boundaries[point] = item.sample.boundary;
-                resolvedCloud.weights[point] = coverage * siteWeight;
-                if (resolvedCloud.sampleIndices[point] >= sampleCount) {
-                  resolvedCloud.rowsBySampleIndex[sample] += 1;
-                }
-                resolvedCloud.sampleIndices[point] = sample;
-              }
-            }
-
-            // A replaceable slot the re-use left idle, with every row hidden
-            // or at weight 0, draws nothing in any mode, so it is not
-            // uploaded. Kept slots keep their order, so each tier stays one
-            // contiguous range; the shader's density hash sees the new slot
-            // numbers.
-            function withoutIdleDarkSlots(firstIdle: number): OrbitCloudBuffers {
-              const rows = sampleCount;
-              const drop = new Uint8Array(liveSlotCount);
-              let dropped = 0;
-              for (let index = firstIdle; index < replaceableSlots.length; index += 1) {
-                const slot = replaceableSlots[index];
-                let lit = false;
-                for (let row = 0; row < rows && !lit; row += 1) {
-                  const point = row * liveSlotCount + slot;
-                  lit = resolvedCloud.sampleIndices[point] < rows
-                    && resolvedCloud.weights[point] !== 0;
-                }
-                if (!lit) {
-                  drop[slot] = 1;
-                  dropped += 1;
-                }
-              }
-              if (dropped === 0) return resolvedCloud;
-
-              const kept = liveSlotCount - dropped;
-              const oldDetailBase = resolvedCloud.boundaryDetailBaseSlots;
-              let keptBelowDetail = 0;
-              for (let slot = 0; slot < oldDetailBase; slot += 1) {
-                if (!drop[slot]) keptBelowDetail += 1;
-              }
-              const positions = new Float32Array(kept * rows * 3);
-              const periods = new Float32Array(kept * rows);
-              const centres = new Float32Array(kept * rows);
-              const boundaries = new Float32Array(kept * rows);
-              const weights = new Float32Array(kept * rows);
-              const sampleIndices = new Float32Array(kept * rows);
-              const rowsBySampleIndex = new Uint32Array(rows);
-              let to = 0;
-              for (let row = 0; row < rows; row += 1) {
-                const rowStart = row * liveSlotCount;
-                for (let slot = 0; slot < liveSlotCount; slot += 1) {
-                  if (drop[slot]) continue;
-                  const from = rowStart + slot;
-                  positions[to * 3] = resolvedCloud.positions[from * 3];
-                  positions[to * 3 + 1] = resolvedCloud.positions[from * 3 + 1];
-                  positions[to * 3 + 2] = resolvedCloud.positions[from * 3 + 2];
-                  periods[to] = resolvedCloud.periods[from];
-                  centres[to] = resolvedCloud.centres[from];
-                  boundaries[to] = resolvedCloud.boundaries[from];
-                  weights[to] = resolvedCloud.weights[from];
-                  const sampleIndex = resolvedCloud.sampleIndices[from];
-                  sampleIndices[to] = sampleIndex;
-                  if (sampleIndex < rows) rowsBySampleIndex[sampleIndex] += 1;
-                  to += 1;
-                }
-              }
-              return {
-                ...resolvedCloud,
-                positions,
-                periods,
-                centres,
-                boundaries,
-                weights,
-                sampleIndices,
-                rowsBySampleIndex,
-                slotCount: kept,
-                boundaryDetailBaseSlots: oldDetailBase > 0 ? keptBelowDetail : 0,
+                const gridX = Math.max(
+                  0,
+                  Math.min(
+                    sampleWidth - 1,
+                    Math.floor(
+                      ((resolvedCloud.positions[positionOffset] - RE_MIN) / (RE_MAX - RE_MIN))
+                        * sampleWidth,
+                    ),
+                  ),
+                );
+                const gridY = Math.max(
+                  0,
+                  Math.min(
+                    sampleHeight - 1,
+                    Math.floor(
+                      ((resolvedCloud.positions[positionOffset + 1] - IM_MIN) / (IM_MAX - IM_MIN))
+                        * sampleHeight,
+                    ),
+                  ),
+                );
+                return gridY * sampleWidth + gridX;
               };
-            }
-          }
-        } catch (error) {
-          console.warn(
-            "logistic-mandelbrot: live cloud parity unavailable; using hybrid fallback",
-            error,
-          );
-        }
-      }
+              // The coarse-period rewrite is per point, since a packed slot holds
+              // several cells. A slot is replaceable only when every row it
+              // holds is periodic on the coarse grid (the sheet draws them all);
+              // a chaotic cell fills a slot alone, so chaotic sites are the
+              // slots whose first row is a chaotic cell on a chaotic coarse cell.
+              //
+              // With a sheet drawn, a point gives way only to a sheet of its own
+              // period: it keeps one minus that sheet's coverage at its c. A
+              // point the sampler found no period for goes only where the exact
+              // classifier accepted the cell (its orbit has converged onto the
+              // sheet); elsewhere it is the slow-converging fringe and keeps
+              // every dot. A slot is replaceable when every row is fully covered.
+              const replaceableSlots: number[] = [];
+              let chaoticSites = 0;
+              const sheetCoverage = sheetCoverageAt;
+              for (let slot = 0; slot < liveSlotCount; slot += 1) {
+                let allPeriodic = true;
+                let firstRowChaotic = false;
+                for (let row = 0; row < sampleCount; row += 1) {
+                  const point = row * liveSlotCount + slot;
+                  if (resolvedCloud.sampleIndices[point] >= sampleCount) continue;
+                  const coarseCell = coarseCellOfPoint(point);
+                  const period = coarsePeriod(coarseCell);
+                  if (sheetCoverage) {
+                    const ownPeriod = resolvedCloud.periods[point];
+                    const sheetPeriod = meshPeriods ? meshPeriods[coarseCell] : period;
+                    const cullable = ownPeriod > 0
+                      ? ownPeriod === sheetPeriod
+                      : period > 0 && classifiedPeriods[coarseCell] === period;
+                    const cover = cullable
+                      ? sheetCoverage(
+                          resolvedCloud.positions[point * 3],
+                          resolvedCloud.positions[point * 3 + 1],
+                          coarseCell,
+                        )
+                      : 0;
+                    resolvedCloud.weights[point] *= 1 - cover;
+                    if (!(cullable && cover >= 0.999)) {
+                      allPeriodic = false;
+                      if (row === 0 && ownPeriod <= 0 && period <= 0) firstRowChaotic = true;
+                    }
+                    continue;
+                  }
+                  if (period > 0) {
+                    resolvedCloud.periods[point] = period;
+                  } else {
+                    allPeriodic = false;
+                    if (row === 0 && resolvedCloud.periods[point] <= 0) firstRowChaotic = true;
+                  }
+                }
+                if (allPeriodic) replaceableSlots.push(slot);
+                else if (firstRowChaotic) chaoticSites += 1;
+              }
 
-      const gl = this.gl;
-      if (packedCloud) {
-        this.applyLiveCloud(packedCloud, "hybrid orbit3d upload");
-        this.fixedDetailLayout = fixedDetailPacked;
-      } else {
-        if (bulbSheets && parentMesh) {
-          // The bulb sheets belong to the fixed layout; the stacked fallback
-          // draws the shared mesh alone, as before.
-          const restored = this.uploadSurfaceMesh(parentMesh);
-          mesh = parentMesh;
-          this.triangleCount = restored ? parentMesh.indices.length / 3 : 0;
-          this.pointHybridCull = restored;
+              let replacedBandSites = 0;
+              let replacedCloudSites = 0;
+              let replacement = 0;
+              for (const [samplesToInsert, siteWeight, isBand] of [
+                [bandSamples, ORBIT_SURFACE_BAND_SAMPLE_WEIGHT, true],
+                [cloudSamples, REFINE_POINT_WEIGHT, false],
+              ] as const) {
+                for (const item of samplesToInsert) {
+                  const slot = replaceableSlots[replacement];
+                  if (slot === undefined) break;
+                  replacement += 1;
+                  overwriteLiveCloudSlot(slot, item, siteWeight);
+                  if (isBand) replacedBandSites += 1;
+                  else replacedCloudSites += 1;
+                }
+              }
+
+              let drawnPoints = 0;
+              for (let point = 0; point < liveSlotCount * sampleCount; point += 1) {
+                if (resolvedCloud.sampleIndices[point] >= sampleCount) continue;
+                if (resolvedCloud.weights[point] > 0) drawnPoints += 1;
+              }
+
+              let uploadCloud: OrbitCloudBuffers;
+              if (bulbSheets && siteCoordinates) {
+                // A replaced slot now holds a band or cloud site, not the cell
+                // the sampler placed there.
+                for (let index = 0; index < replacement; index += 1) {
+                  const slot = replaceableSlots[index];
+                  siteCoordinates[slot * 2] = Number.NaN;
+                  siteCoordinates[slot * 2 + 1] = Number.NaN;
+                }
+                // A broken layout throws past here into the stacked fallback,
+                // which restores the shared mesh alone.
+                const fixed = applyHybridFixedDetail({
+                  cloud: resolvedCloud,
+                  siteCoordinates,
+                  sampler: liveSampler,
+                  outlines: bulbSheets.outlines,
+                  warmupIterations,
+                  refineWarmup: cloudPlan.refineWarmup,
+                  cellWidth: (RE_MAX - RE_MIN) / cloudPlan.sampleWidth,
+                  cellHeight: (IM_MAX - IM_MIN) / cloudPlan.sampleHeight,
+                  drawnPoints,
+                  coarseCellOf: coarseCellOfPoint,
+                  sheetPeriods: meshPeriods,
+                  sheetCoverage,
+                });
+                uploadCloud = fixed.cloud;
+                drawnPoints = fixed.drawnPoints;
+                fixedDetailPacked = true;
+              } else {
+                uploadCloud = withoutIdleDarkSlots(replacement);
+              }
+              packedCloud = uploadCloud;
+              this.pointCoverageCull = sheetCoverage !== null;
+              submittedDrawnPointCount = drawnPoints;
+              submittedPositions = uploadCloud.positions;
+              submittedPeriods = uploadCloud.periods;
+              submittedCentres = uploadCloud.centres;
+              submittedBoundaries = uploadCloud.boundaries;
+              submittedWeights = uploadCloud.weights;
+              submittedSiteCount = uploadCloud.slotCount;
+              submittedSampleCount = sampleCount;
+              submittedPointBudget = cloudPlan.gpuPointBudget;
+              submittedBoundaryDetailBaseCells = uploadCloud.boundaryDetailBaseSlots;
+              submittedBoundaryDetailActive = cloudPlan.boundaryDetailActive;
+              submittedBandPointCount =
+                (bandBaseCellCount + replacedBandSites) * sampleCount;
+              submittedHybridCloudPointCount = fixedDetailPacked
+                ? chaoticRowsOf(uploadCloud)
+                : (chaoticSites + replacedBandSites + replacedCloudSites)
+                  * sampleCount;
+              this.samplingPath = "gpu-sampled";
+
+              // The fixed pass settles or drops sites the site count above
+              // still treats as chaotic, so its layout counts its own rows.
+              function chaoticRowsOf(cloud: OrbitCloudBuffers): number {
+                let rows = 0;
+                for (let point = 0; point < cloud.weights.length; point += 1) {
+                  if (
+                    cloud.periods[point] === 0 &&
+                    cloud.weights[point] > 0 &&
+                    cloud.sampleIndices[point] < sampleCount
+                  ) rows += 1;
+                }
+                return rows;
+              }
+
+              // A replaced slot becomes one chaotic site: all sampleCount rows,
+              // sample indices 0..sampleCount-1, whatever it held before.
+              function overwriteLiveCloudSlot(
+                slot: number,
+                item: { x: number; y: number; sample: OrbitSurfaceSample },
+                siteWeight: number,
+              ): void {
+                const cRe = cellCoordinate(RE_MIN, RE_MAX, item.x, sampleWidth);
+                const cIm = item.y === Math.floor(sampleHeight / 2)
+                  ? 0
+                  : cellCoordinate(IM_MIN, IM_MAX, item.y, sampleHeight);
+                const sampleOffset = Math.max(
+                  0,
+                  Math.floor(item.sample.sampleOffset ?? 0),
+                );
+                const coverage = cloudBandCoverage(
+                  periodicDistanceAtGrid(item.x, item.y),
+                );
+                for (let sample = 0; sample < sampleCount; sample += 1) {
+                  const point = sample * liveSlotCount + slot;
+                  const positionOffset = point * 3;
+                  resolvedCloud.positions[positionOffset] = cRe;
+                  resolvedCloud.positions[positionOffset + 1] = cIm;
+                  resolvedCloud.positions[positionOffset + 2] =
+                    item.sample.samples[sampleOffset + sample];
+                  resolvedCloud.periods[point] = 0;
+                  resolvedCloud.centres[point] = item.sample.sampleCentres?.[sampleOffset + sample] ?? item.sample.interior;
+                  resolvedCloud.boundaries[point] = item.sample.boundary;
+                  resolvedCloud.weights[point] = coverage * siteWeight;
+                  if (resolvedCloud.sampleIndices[point] >= sampleCount) {
+                    resolvedCloud.rowsBySampleIndex[sample] += 1;
+                  }
+                  resolvedCloud.sampleIndices[point] = sample;
+                }
+              }
+
+              // A replaceable slot the re-use left idle, with every row hidden
+              // or at weight 0, draws nothing in any mode, so it is not
+              // uploaded. Kept slots keep their order, so each tier stays one
+              // contiguous range; the shader's density hash sees the new slot
+              // numbers.
+              function withoutIdleDarkSlots(firstIdle: number): OrbitCloudBuffers {
+                const rows = sampleCount;
+                const drop = new Uint8Array(liveSlotCount);
+                let dropped = 0;
+                for (let index = firstIdle; index < replaceableSlots.length; index += 1) {
+                  const slot = replaceableSlots[index];
+                  let lit = false;
+                  for (let row = 0; row < rows && !lit; row += 1) {
+                    const point = row * liveSlotCount + slot;
+                    lit = resolvedCloud.sampleIndices[point] < rows
+                      && resolvedCloud.weights[point] !== 0;
+                  }
+                  if (!lit) {
+                    drop[slot] = 1;
+                    dropped += 1;
+                  }
+                }
+                if (dropped === 0) return resolvedCloud;
+
+                const kept = liveSlotCount - dropped;
+                const oldDetailBase = resolvedCloud.boundaryDetailBaseSlots;
+                let keptBelowDetail = 0;
+                for (let slot = 0; slot < oldDetailBase; slot += 1) {
+                  if (!drop[slot]) keptBelowDetail += 1;
+                }
+                const positions = new Float32Array(kept * rows * 3);
+                const periods = new Float32Array(kept * rows);
+                const centres = new Float32Array(kept * rows);
+                const boundaries = new Float32Array(kept * rows);
+                const weights = new Float32Array(kept * rows);
+                const sampleIndices = new Float32Array(kept * rows);
+                const rowsBySampleIndex = new Uint32Array(rows);
+                let to = 0;
+                for (let row = 0; row < rows; row += 1) {
+                  const rowStart = row * liveSlotCount;
+                  for (let slot = 0; slot < liveSlotCount; slot += 1) {
+                    if (drop[slot]) continue;
+                    const from = rowStart + slot;
+                    positions[to * 3] = resolvedCloud.positions[from * 3];
+                    positions[to * 3 + 1] = resolvedCloud.positions[from * 3 + 1];
+                    positions[to * 3 + 2] = resolvedCloud.positions[from * 3 + 2];
+                    periods[to] = resolvedCloud.periods[from];
+                    centres[to] = resolvedCloud.centres[from];
+                    boundaries[to] = resolvedCloud.boundaries[from];
+                    weights[to] = resolvedCloud.weights[from];
+                    const sampleIndex = resolvedCloud.sampleIndices[from];
+                    sampleIndices[to] = sampleIndex;
+                    if (sampleIndex < rows) rowsBySampleIndex[sampleIndex] += 1;
+                    to += 1;
+                  }
+                }
+                return {
+                  ...resolvedCloud,
+                  positions,
+                  periods,
+                  centres,
+                  boundaries,
+                  weights,
+                  sampleIndices,
+                  rowsBySampleIndex,
+                  slotCount: kept,
+                  boundaryDetailBaseSlots: oldDetailBase > 0 ? keptBelowDetail : 0,
+                };
+              }
+            }
+          } catch (error) {
+            console.warn(
+              "logistic-mandelbrot: live cloud parity unavailable; using hybrid fallback",
+              error,
+            );
+          }
         }
-        // The fallback cloud stays stacked: sampleCount rows per site, a
-        // constant sample index of 0 and the draw-range prefix for Plotted
-        // iterations, exactly as before.
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.pointBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, submittedPositions, gl.STATIC_DRAW);
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.periodBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, submittedPeriods, gl.STATIC_DRAW);
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.centreBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, submittedCentres, gl.STATIC_DRAW);
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.boundaryBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, submittedBoundaries, gl.STATIC_DRAW);
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.weightBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, submittedWeights, gl.STATIC_DRAW);
-        this.configurePointAttributes("stacked-live");
-        this.releaseDetailBlock();
-        this.resetLayoutStats();
-        this.fullPointCount = submittedSiteCount * submittedSampleCount;
-        this.buildBytes = submittedPositions.byteLength
+
+        const gl = this.gl;
+        if (packedCloud) {
+          this.applyLiveCloud(packedCloud, "hybrid orbit3d upload");
+          this.fixedDetailLayout = fixedDetailPacked;
+        } else {
+          if (bulbSheets && parentMesh) {
+            // The bulb sheets belong to the fixed layout; the stacked fallback
+            // draws the shared mesh alone, as before.
+            const restored = this.uploadSurfaceMesh(parentMesh);
+            mesh = parentMesh;
+            this.triangleCount = restored ? parentMesh.indices.length / 3 : 0;
+            this.pointHybridCull = restored;
+          }
+          this.fixedDetailLayout = false;
+          const stacked = writeStackedCloud();
+          submittedPositions = stacked.positions;
+          submittedPeriods = stacked.periods;
+          submittedCentres = stacked.centres;
+          submittedBoundaries = stacked.boundaries;
+          submittedWeights = stacked.weights;
+          // The fallback cloud stays stacked: sampleCount rows per site, a
+          // constant sample index of 0 and the draw-range prefix for Plotted
+          // iterations, exactly as before.
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.pointBuffer);
+          gl.bufferData(gl.ARRAY_BUFFER, submittedPositions, gl.STATIC_DRAW);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.periodBuffer);
+          gl.bufferData(gl.ARRAY_BUFFER, submittedPeriods, gl.STATIC_DRAW);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.centreBuffer);
+          gl.bufferData(gl.ARRAY_BUFFER, submittedCentres, gl.STATIC_DRAW);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.boundaryBuffer);
+          gl.bufferData(gl.ARRAY_BUFFER, submittedBoundaries, gl.STATIC_DRAW);
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.weightBuffer);
+          gl.bufferData(gl.ARRAY_BUFFER, submittedWeights, gl.STATIC_DRAW);
+          this.configurePointAttributes("stacked-live");
+          this.releaseDetailBlock();
+          this.resetLayoutStats();
+          this.fullPointCount = submittedSiteCount * submittedSampleCount;
+          this.buildBytes = submittedPositions.byteLength
+            + submittedPeriods.byteLength
+            + submittedCentres.byteLength
+            + submittedBoundaries.byteLength
+            + submittedWeights.byteLength;
+          this.mainBoundBytes = this.buildBytes;
+        }
+        this.bandPointCount = submittedBandPointCount;
+        this.hybridCloudPointCountBefore =
+          (chaoticBaseCells.length + bandSamples.length) * pointSampleCount;
+        this.hybridCloudPointCount = submittedHybridCloudPointCount;
+        if (submittedDrawnPointCount === null) {
+          // The stacked fallback keeps today's cull: with a sheet drawn, every
+          // periodic point is hidden.
+          let drawnPoints = 0;
+          for (let point = 0; point < submittedWeights.length; point += 1) {
+            if (submittedWeights[point] <= 0) continue;
+            if (this.pointHybridCull && submittedPeriods[point] > 0.5) continue;
+            drawnPoints += 1;
+          }
+          submittedDrawnPointCount = drawnPoints;
+        }
+        this.hybridDrawnPointCount = submittedDrawnPointCount;
+        this.pointBudget = submittedPointBudget;
+        this.sampleCount = submittedSampleCount;
+        this.visibleIterations = Math.min(plottedIterations, submittedSampleCount);
+        this.boundaryDetailBaseCellCount = submittedBoundaryDetailBaseCells;
+        this.boundaryDetail = submittedBoundaryDetailActive ? "active" : "off";
+        this.refreshPointCount();
+
+        const orderedSlices = [...sliceDurations].sort((left, right) => left - right);
+        const middle = Math.floor(orderedSlices.length / 2);
+        this.buildMedianSliceMs = orderedSlices.length === 0
+          ? 0
+          : orderedSlices.length % 2 === 0
+            ? (orderedSlices[middle - 1] + orderedSlices[middle]) / 2
+            : orderedSlices[middle];
+        this.buildMaxSliceMs = orderedSlices.at(-1) ?? 0;
+        this.finalisationMs = sheetStageMs + performance.now() - cloudStageStart;
+        this.peakGeometryBytes = submittedPositions.byteLength
           + submittedPeriods.byteLength
           + submittedCentres.byteLength
           + submittedBoundaries.byteLength
-          + submittedWeights.byteLength;
-        this.mainBoundBytes = this.buildBytes;
-      }
-      this.bandPointCount = submittedBandPointCount;
-      this.hybridCloudPointCountBefore =
-        (chaoticBaseCells.length + bandSamples.length) * pointSampleCount;
-      this.hybridCloudPointCount = submittedHybridCloudPointCount;
-      if (submittedDrawnPointCount === null) {
-        // The stacked fallback keeps today's cull: with a sheet drawn, every
-        // periodic point is hidden.
-        let drawnPoints = 0;
-        for (let point = 0; point < submittedWeights.length; point += 1) {
-          if (submittedWeights[point] <= 0) continue;
-          if (this.pointHybridCull && submittedPeriods[point] > 0.5) continue;
-          drawnPoints += 1;
-        }
-        submittedDrawnPointCount = drawnPoints;
-      }
-      this.hybridDrawnPointCount = submittedDrawnPointCount;
-      this.pointBudget = submittedPointBudget;
-      this.sampleCount = submittedSampleCount;
-      this.visibleIterations = Math.min(plottedIterations, submittedSampleCount);
-      this.boundaryDetailBaseCellCount = submittedBoundaryDetailBaseCells;
-      this.boundaryDetail = submittedBoundaryDetailActive ? "active" : "off";
-      this.refreshPointCount();
+          + submittedWeights.byteLength
+          + (mesh ? orbitSurfaceMeshBytes(mesh) : 0);
+        this.buildTimer = null;
+        this.building = false;
+        this.pendingSlice = null;
+      };
 
-      const orderedSlices = [...sliceDurations].sort((left, right) => left - right);
-      const middle = Math.floor(orderedSlices.length / 2);
-      this.buildMedianSliceMs = orderedSlices.length === 0
-        ? 0
-        : orderedSlices.length % 2 === 0
-          ? (orderedSlices[middle - 1] + orderedSlices[middle]) / 2
-          : orderedSlices[middle];
-      this.buildMaxSliceMs = orderedSlices.at(-1) ?? 0;
-      this.finalisationMs = performance.now() - finalisationStart;
-      this.peakGeometryBytes = submittedPositions.byteLength
-        + submittedPeriods.byteLength
-        + submittedCentres.byteLength
-        + submittedBoundaries.byteLength
-        + submittedWeights.byteLength
-        + (mesh ? orbitSurfaceMeshBytes(mesh) : 0);
-      this.buildTimer = null;
-      this.building = false;
-      this.pendingSlice = null;
+      // With the sheets uploaded and a live sampler to build the points,
+      // the sheets are presented before the point pass runs. A hidden page
+      // presents nothing and runs no animation frames, so it goes straight on.
+      if (surfaceReady && liveSampler && document.visibilityState !== "hidden") {
+        this.pendingSlice = null;
+        this.buildTimer = null;
+        this.sheetPresentation.schedule(generation, finaliseCloud);
+      } else {
+        finaliseCloud();
+      }
     };
 
     this.pendingSlice = buildSlice;
@@ -4960,17 +5077,25 @@ export class Orbit3DPointCloud {
    * by one-shot render paths (thumbnails) that cannot wait for timer slices.
    */
   finishBuild(): void {
-    while (this.building && this.pendingSlice) {
+    while (this.building) {
       if (this.buildTimer !== null) {
         window.clearTimeout(this.buildTimer);
         this.buildTimer = null;
       }
-      this.pendingSlice(Number.POSITIVE_INFINITY);
+      if (this.sheetPresentation.drain()) continue;
+      const slice = this.pendingSlice;
+      if (!slice) return;
+      slice(Number.POSITIVE_INFINITY);
     }
+  }
+
+  private isCurrentBuild(generation: number): boolean {
+    return generation === this.buildGeneration && !this.gl.isContextLost();
   }
 
   cancelBuild(): void {
     this.buildGeneration += 1;
+    this.sheetPresentation.cancel();
     if (this.buildTimer !== null) {
       window.clearTimeout(this.buildTimer);
       this.buildTimer = null;
