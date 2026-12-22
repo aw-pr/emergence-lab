@@ -10,9 +10,11 @@
 - **Run branch:** autometta/222-picture-photographs
 - **Worker effort:** medium
 - **Verifier effort:** high
+- **Worktree dependencies:** local-copy
 - **Verifier panel:** false
 - **Recovery attempts:** 10
 - **Recovery attempt:** 1
+- **Fix rounds:** 3
 - **Path claims:** scripts/build-weights-targets.mjs, src/sims/weights-as-tissue/targets.ts, src/sims/weights-as-tissue/kernel.ts, src/sims/network-merging/kernel.ts, src/app/presets.ts
 - **Dispatch:** serial
 - **Amendment authority:** park
