@@ -62,8 +62,12 @@ const STRANGER_OVER_SIBLING = 1.4;
 // At an end of the slider the blend panel and its parent show one network;
 // at the midpoint the same reading is about 0.013.
 const ENDS_AGREE = 0.0003;
-// The share of the blend's colour values above 0.15 just after the page opens.
+// The share of the blend's colour values above 0.15 once a picture has formed:
+// 0.03 at 8 training steps, 0.27 at 48 and 0.28 to 0.31 from there to the fork.
 const OPENING_LIT_ABOVE = 0.22;
+// The blend has to be lit by this training step, the fork, long before training
+// ends at 900. Counted in steps, not seconds, so a slow host reads the same.
+const OPENING_BEFORE_STEP = 300;
 // How far the sweep moves the blend from the learnt frame.
 const SWEEP_MOVES_AT_LEAST = 0.041;
 // The share of a thumbnail's lit pixels whose right-hand neighbour is the same
@@ -632,10 +636,12 @@ contract("223 q8: Network Merging opens live, both parents learn upright, the bl
   await open(page, MERGING);
   const g = await geometry(page, MERGING);
   drawnOnTheGraphicsCard(g, "Network Merging");
-  await page.waitForTimeout(1500);
-  const opening = panel(await shot(page, "merging/03-opening"), g, "blend");
-  const lit = opening.filter((v) => v > 0.15).length / VALUES;
-  expect(lit, `the blend draws from the start: ${lit} of its values are lit, above ${OPENING_LIT_ABOVE}`).toBeGreaterThan(OPENING_LIT_ABOVE);
+  await expect.poll(async () => panel(await shot(page), g, "blend").filter((v) => v > 0.15).length / VALUES, {
+    timeout: PATIENCE, intervals: [250], message: `the blend draws: more than ${OPENING_LIT_ABOVE} of its values are lit`,
+  }).toBeGreaterThan(OPENING_LIT_ABOVE);
+  await shot(page, "merging/03-opening");
+  const openedBy = await iterations(page);
+  expect(openedBy, `the blend draws from the start: lit by training step ${openedBy}, before ${OPENING_BEFORE_STEP}`).toBeLessThan(OPENING_BEFORE_STEP);
   const [monarch, elephant] = [artwork("monarch"), artwork("elephant")];
   await reaches(page, g, [["a", monarch, PARENT.monarch], ["b", elephant, PARENT.elephant]],
     `both parents learn, A to within ${PARENT.monarch} and B to within ${PARENT.elephant} (received: the larger error as a share of its bound)`);
