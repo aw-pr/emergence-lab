@@ -27,7 +27,7 @@ const FULL_OBJECT = {
 };
 type Values = Record<string, number | boolean | string>;
 
-async function fresh(browser: Browser, tablet = false, stored?: Values): Promise<{ page: Page; errors: string[] }> {
+async function fresh(browser: Browser, tablet = false, stored?: Values | string): Promise<{ page: Page; errors: string[] }> {
   const context = await browser.newContext({
     viewport: tablet ? { width: 1366, height: 1024 } : { width: 1440, height: 900 },
     deviceScaleFactor: 2, hasTouch: tablet, isMobile: tablet,
@@ -37,7 +37,8 @@ async function fresh(browser: Browser, tablet = false, stored?: Values): Promise
   page.on("pageerror", (error) => errors.push(error.message));
   if (stored) {
     await page.goto("/");
-    await page.evaluate(([key, value]) => localStorage.setItem(key, value), [KEY, JSON.stringify(stored)] as const);
+    const raw = typeof stored === "string" ? stored : JSON.stringify(stored);
+    await page.evaluate(([key, value]) => localStorage.setItem(key, value), [KEY, raw] as const);
   }
   return { page, errors };
 }
@@ -175,12 +176,26 @@ for (const [name, stored, expected, reveal] of [
   });
 }
 
-run("C6: a preset link opens its own preset, not Cascade", async ({ browser }) => {
+run("C5: a saved item the app cannot read counts as nothing saved", async ({ browser }) => {
+  const { page, errors } = await fresh(browser, false, "{not json");
+  await open(page);
+  await expect(page.getByLabel("Kernel preset")).toHaveValue("cascade");
+  await holds(page, CASCADE, "Cascade over an unreadable item");
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+
+run("C6: a preset link opens its own preset, not Cascade, and resets as today", async ({ browser }) => {
   const { page, errors } = await fresh(browser);
   await open(page, "#/" + SLUG + "?preset=full-object");
   await expect(page.getByLabel("Kernel preset")).toHaveValue(DEFAULT);
   await holds(page, FULL_OBJECT, "The full object");
   expect(await saved(page)).toBeNull();
+  await openControls(page);
+  await page.getByRole("button", { name: "Reset to defaults" }).dispatchEvent("click");
+  await expect(page.getByLabel("Kernel preset")).toHaveValue(DEFAULT);
+  await holds(page, KERNEL, "a preset link's Reset still gives the Kernel default");
+  expect(await saved(page), "a preset link's Reset saves nothing").toBeNull();
   expect(errors).toEqual([]);
   await page.context().close();
 });
