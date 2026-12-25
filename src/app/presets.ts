@@ -810,7 +810,7 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
         realSliceOnly: false,
         exposure: 1.35,
         pointDensity: 1,
-        colourMode: "mono",
+        colourMode: "inside-out",
       },
     },
   ],
@@ -1065,4 +1065,13 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
 
 export function presetsFor(slug: string): readonly ParamPreset[] {
   return PRESETS[slug] ?? [];
+}
+
+/** Simulations that open on a preset, by preset id, when nothing is saved. */
+const OPENING_PRESET_IDS: Readonly<Record<string, string>> = {
+  "logistic-mandelbrot": "cascade",
+};
+
+export function openingPresetFor(slug: string): ParamPreset | undefined {
+  return presetsFor(slug).find((preset) => preset.id === OPENING_PRESET_IDS[slug]);
 }

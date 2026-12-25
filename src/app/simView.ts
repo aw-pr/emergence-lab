@@ -31,6 +31,7 @@ import {
   loadCustomObstacleLayouts,
   loadRenderOptions,
   loadResolution,
+  loadValues,
   saveCustomObstacleLayout,
   saveCustomObstacleField,
   type CustomObstacleLayoutSlot,
@@ -107,7 +108,7 @@ const VIEW_PARAM_KEYS: Readonly<Record<string, readonly string[]>> = {
 import type { ParamDescriptor, SimKernel, SimParams } from "./types.ts";
 import { createMetricsChart } from "./metricsChart.ts";
 import { sampledMetricSchema } from "./metricsHistory.ts";
-import { presetsFor, type ParamPreset } from "./presets.ts";
+import { openingPresetFor, presetsFor, type ParamPreset } from "./presets.ts";
 import {
   channelMappingFor,
   defaultColourOptionsFor,
@@ -490,12 +491,26 @@ export async function renderSimView(
     ...tierParamOverridesFor(slug, tier),
     ...(variantDef?.params ?? {}),
   };
+  const openingPreset = options.presetId === undefined && variant === undefined
+    ? openingPresetFor(slug)
+    : undefined;
+  const opensOnPreset = openingPreset !== undefined && loadValues(slug) === null;
+  // The preset's values sit over the factory's, and the device tier's over
+  // both. Tier keys are read from factoryParams at call time because the CPU
+  // fallback amends them after the renderer starts.
+  const openingValues = (): SimParams => ({
+    ...factoryParams,
+    ...openingPreset?.params,
+    ...Object.fromEntries(Object.keys(tierParamOverridesFor(slug, tier))
+      .map((key) => [key, factoryParams[key]])),
+  });
   const selfSortingGpu = slug === "self-sorting-cells" && tier === "desktop" &&
     navigator.maxTouchPoints === 0 && simulationRendererOverrideFromUrl() !== "cpu";
   const restored: SimParams = snapshot ? { ...snapshot.params } : restorePersistedParams(
     slug,
     editableSchema,
-    selfSortingGpu ? { ...factoryParams, cellSize: 1 } : factoryParams,
+    selfSortingGpu ? { ...factoryParams, cellSize: 1 }
+      : opensOnPreset ? openingValues() : factoryParams,
   );
   // Only withdraw an implicit one-point opening. An explicitly saved 1
   // survives even if GPU setup fails on this device or a later reset.
@@ -711,6 +726,11 @@ export async function renderSimView(
     paramPresets: presetsFor(slug),
     initialParams: params,
     defaultParams: factoryParams,
+    openingPreset: openingPreset && {
+      id: openingPreset.id,
+      params: openingValues(),
+      shown: opensOnPreset,
+    },
     initialStepsPerFrame: stepsPerFrame,
     defaultStepsPerFrame: speedProfile.initial,
     stepsControl: speedProfile.control,
