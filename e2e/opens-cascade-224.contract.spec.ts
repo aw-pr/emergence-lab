@@ -6,13 +6,14 @@ const run = process.env.OPENS_224 === "1" ? test : test.skip;
 const SLUG = "logistic-mandelbrot";
 const KEY = "el:values:" + SLUG;
 const DEFAULT = "__default__";
-// The Cascade preset as it stands in src/app/presets.ts on the base. The preset also sets
+// The Cascade preset as this card leaves it: the base's values with colourMode changed from
+// "mono" to "inside-out". The preset also sets
 // plottedIterations 1 and cascadeReveal true, which the running reveal then moves: it counts
 // plottedIterations up to sampleCount and switches cascadeReveal off, so those two are read
 // through revealEnds and never as fixed values.
 const CASCADE = {
   warmupIterations: 1500, sampleCount: 48, cascadeDuration: 18, realAxisSweep: true,
-  sweepSpeed: 0.12, realSliceOnly: false, exposure: 1.35, pointDensity: 1, colourMode: "mono",
+  sweepSpeed: 0.12, realSliceOnly: false, exposure: 1.35, pointDensity: 1, colourMode: "inside-out",
 };
 // The same keys under today's Kernel default on a desktop, whose reveal ends at 8.
 const KERNEL = {
