@@ -212,7 +212,7 @@ export class WeightsAsTissueKernel implements SimKernel {
       key: "target",
       label: "Target picture",
       type: "enum",
-      default: "butterfly",
+      default: "monarch",
       options: TARGET_IDS,
       info: "Choose the picture the network learns to draw. Changing it starts a new network.",
       group: "Picture",
@@ -293,7 +293,7 @@ export class WeightsAsTissueKernel implements SimKernel {
   private panels = EMPTY_LAYOUT;
   private initialised = false;
   private seed = 1;
-  private targetId: TargetId = "butterfly";
+  private targetId: TargetId = "monarch";
   private target = targetRgb(this.targetId);
   private lesionSize = 0;
   private healingCount = 0;
@@ -319,9 +319,9 @@ export class WeightsAsTissueKernel implements SimKernel {
     this.keepTraining = params.keepTraining !== false;
 
     const seed = numberParam(params.seed, 1, 0, 0xffffffff) >>> 0;
-    const targetId = params.target === "planarian" || params.target === "aw-mark"
+    const targetId = params.target === "elephant" || params.target === "aw-mark"
       ? params.target
-      : "butterfly";
+      : "monarch";
     const lesionSize = numberParam(params.openingLesion, 0, 0, 0.9);
     const gridChanged = width !== this.width || height !== this.height;
     if (this.initialised && !gridChanged &&

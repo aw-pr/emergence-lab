@@ -56,8 +56,8 @@ interface Layout {
 }
 
 const EMPTY: Layout = { a: null, blend: null, b: null };
-const TARGET_A = targetRgb("butterfly");
-const TARGET_B = targetRgb("planarian");
+const TARGET_A = targetRgb("monarch");
+const TARGET_B = targetRgb("elephant");
 const MIXTURE = TARGET_A.map((value, i) => (value + TARGET_B[i]) / 2);
 const FORK = 300;
 const FINISH = 900;
@@ -100,7 +100,7 @@ export class NetworkMergingKernel implements SimKernel {
     { key: "mode", label: "Parents", type: "enum", default: "siblings", options: ["siblings", "strangers"],
       group: "Training", info: "Siblings share their early training. Strangers start independently. Changing parents restarts training." },
     { key: "blend", label: "Blend", type: "number", default: 0.5, min: 0, max: 1, step: 0.01,
-      live: true, group: "Blend", info: "Switch off the sweep to hold a blend. Zero gives the butterfly and one gives the planarian once learnt." },
+      live: true, group: "Blend", info: "Switch off the sweep to hold a blend. Zero gives the monarch and one gives the elephant once learnt." },
     { key: "autoSweep", label: "Sweep", type: "boolean", default: true,
       live: true, group: "Blend", info: "Move the blend continuously between the two parents." },
     { key: "sweepSteps", label: "Steps per sweep", type: "number", default: 480, min: 120, max: 1800, step: 30,
@@ -109,8 +109,8 @@ export class NetworkMergingKernel implements SimKernel {
       live: true, group: "Training", info: "Take more training steps per frame to learn both pictures sooner. Training ends at step 900." },
   ];
   readonly metricSchema: readonly MetricDescriptor[] = [
-    { key: "lossA", label: "Butterfly loss", featured: true },
-    { key: "lossB", label: "Planarian loss" },
+    { key: "lossA", label: "Monarch loss", featured: true },
+    { key: "lossB", label: "Elephant loss" },
   ];
 
   readonly networks = {

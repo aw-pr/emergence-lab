@@ -9,10 +9,10 @@ export interface ParamPreset {
 
 const PRESETS: Record<string, readonly ParamPreset[]> = {
   "weights-as-tissue": [
-    { id: "butterfly", label: "Butterfly", params: { target: "butterfly", openingLesion: 0 } },
-    { id: "planarian", label: "Planarian", params: { target: "planarian", openingLesion: 0 } },
+    { id: "monarch", label: "Monarch", params: { target: "monarch", openingLesion: 0 } },
+    { id: "elephant", label: "Elephant", params: { target: "elephant", openingLesion: 0 } },
     { id: "aw-mark", label: "AW mark", params: { target: "aw-mark", openingLesion: 0 } },
-    { id: "heavy-damage", label: "Heavy damage", params: { target: "butterfly", openingLesion: 0.6 } },
+    { id: "heavy-damage", label: "Heavy damage", params: { target: "monarch", openingLesion: 0.6 } },
   ],
   "naming-game": NAMING_GAME_RECORDINGS.map(({ id, title, synthetic }) => ({
     id,
