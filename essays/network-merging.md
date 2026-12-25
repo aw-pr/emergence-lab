@@ -2,23 +2,23 @@
 title: Network Merging
 family: Neural Networks
 slug: network-merging
-subtitle: Can you turn a butterfly into a planarian by averaging two networks?
+subtitle: Can you turn a butterfly into an elephant by averaging two networks?
 ---
 
 # Network Merging
 
 Watch the wings of the butterfly. Once the outer pictures have sharpened,
 turn off Sweep and move Blend slowly from zero to one. In the middle panel the
-orange of the wings breaks up into a mottle of the planarian's blue. Halfway
-along, the outline of the wings and their dark spots still hold, and the
-planarian's orange spot sits in the middle of the body. The small marker
+orange of the wings fades as the grey of the elephant comes through. Halfway
+along, you can still pick out both subjects laid over each other. The small marker
 beneath the picture tells you how far you have travelled.
 
 ## Where the middle picture comes from
 
 Each network learns to answer one question for each of the 65,536 pixels of a
-256 by 256 drawing. What colour belongs here? A learns the butterfly and B learns
-the planarian. To draw the middle panel, a third network takes a fraction of
+256 by 256 picture. What colour belongs here? Both pictures are cut from
+photographs: A learns a monarch butterfly seen from above and B learns a grey
+bull elephant walking towards the camera, both on black. To draw the middle panel, a third network takes a fraction of
 each corresponding weight and bias from A and B. At a blend of 0.5 it uses
 their arithmetic mean. It then predicts the colours for itself. In a browser
 with WebGL2 all three pictures are drawn on the graphics card, each network
@@ -27,13 +27,13 @@ page shows coarser pictures of 64 by 64 samples, redrawing a quarter of them
 each frame.
 
 With the **Siblings** preset, the first 300 training steps teach one network
-the average of the two artworks. That faint double image appears in all three
+the average of the two pictures. That faint double image appears in all three
 panels. Two copies then practise separately for 600 steps, one on each
-artwork. Enough of their early learning survives that you can still pick out
+picture. Enough of their early learning survives that you can still pick out
 both subjects halfway along the sweep.
 
 Choose **Strangers** and let the two ends sharpen again. Both networks get 900
-steps to learn their artworks, each from its own random starting weights. The
+steps to learn their pictures, each from its own random starting weights. The
 middle now tends towards a muddy patch, a square of speckled colour with
 neither subject in it. A hidden neuron in A can learn a wing spot while the
 neuron in the same position in B learns an unrelated feature.
@@ -44,9 +44,9 @@ but averaging corresponding weights depends on the order.
 ## Reading the losses
 
 Each curve follows the middle picture through time. For one curve the reference
-is the original butterfly, for the other it is the original planarian. Each
+is the original monarch, for the other it is the original elephant. Each
 value is the average squared difference across 12,288 red, green and blue
-values, read at 64 by 64 sample points of the 256 by 256 drawings, with
+values, read at 64 by 64 sample points of the 256 by 256 pictures, with
 transparent pixels composited over black, so it is a sample of the whole
 error. A low value means a close match.
 Once training ends, the parents stay fixed, so each rise and fall during a

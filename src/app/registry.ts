@@ -455,7 +455,7 @@ const CATALOGUE: readonly SimEntry[] = [
     slug: "network-merging",
     name: "Network Merging",
     family: "Neural Networks",
-    subtitle: "Can you turn a butterfly into a planarian by averaging two networks?",
+    subtitle: "Can you turn a butterfly into an elephant by averaging two networks?",
     description:
       "Watch two networks learn a picture each. Slide between their weights and see what survives when the networks share a starting point or learn independently.",
     load: async () => {
@@ -493,7 +493,7 @@ const CATALOGUE: readonly SimEntry[] = [
     family: "Neural Networks",
     subtitle: "A network learns to draw a butterfly. Brush away its weights and watch the drawing change.",
     description:
-      "Coloured static resolves into an orange butterfly with a blue spot on each wing. Damage the weights that draw it, then watch the network learn its shape again.",
+      "Coloured static resolves into a monarch butterfly, its orange wings veined and edged in black. Damage the weights that draw it, then watch the network learn its shape again.",
     load: async () => {
       const mod = await import("../sims/weights-as-tissue/kernel.ts");
       return pickKernelExport(mod as Record<string, unknown>);
