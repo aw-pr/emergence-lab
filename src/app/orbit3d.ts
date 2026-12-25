@@ -103,7 +103,12 @@ in float a_weight;
 // sampleCount and is never drawn. Stacked clouds (prebaked, hybrid fallback)
 // bind a constant 0 and keep their draw-range prefix instead.
 in float a_sampleIndex;
+// May be fractional: the row the Cascade reveal is adding is lit by the
+// fraction, so a layer swells in instead of landing.
 uniform float u_visibleIterations;
+// While a build's points are arriving: x is the share of points fully in, y
+// the share that have begun. Both zero once the cloud is whole.
+uniform vec2 u_arrival;
 // 1 for a stacked cloud, whose period-q cell lands sampleCount/q coincident
 // samples on each sheet dot; 0 for a packed cloud, where nothing stacks.
 uniform float u_stackedEnergy;
@@ -153,6 +158,18 @@ ${ORBIT_CYCLE_SELECTOR_GLSL}
 // square-root growth card 92 settled on at 1, constant size at 0.
 const float POINT_FLUX_EXPONENT = 2.0;
 
+// A point's place in the arrival order, 0 to 1: an integer hash of its own
+// index, so the order follows nothing in the picture.
+float arrivalOrder(int index) {
+  uint x = uint(index);
+  x ^= x >> 16;
+  x *= 0x7feb352du;
+  x ^= x >> 15;
+  x *= 0x846ca68bu;
+  x ^= x >> 16;
+  return float(x >> 8) / 16777216.0;
+}
+
 // Categorical hues for periods 1..7 drawn from the repo's ramp language
 // (viridis teal/green, twilight blue/violet, plasma rose, amber, ice cyan);
 // periods above seven reuse the wheel. Every hue is softened toward white in
@@ -169,7 +186,19 @@ vec3 periodHue(int p) {
 }
 
 void main() {
-  if (a_sampleIndex >= u_visibleIterations) {
+  // Squared, here and for the arrival ramp: the tone map ends in a gamma, so
+  // light on screen rises evenly when the energy rises as a square.
+  float presence = clamp(u_visibleIterations - a_sampleIndex, 0.0, 1.0);
+  presence *= presence;
+  if (u_arrival.y > u_arrival.x) {
+    float ramp = clamp(
+      (u_arrival.y - arrivalOrder(gl_VertexID)) / (u_arrival.y - u_arrival.x),
+      0.0,
+      1.0
+    );
+    presence *= ramp * ramp;
+  }
+  if (presence <= 0.0) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     gl_PointSize = 0.0;
     return;
@@ -233,7 +262,7 @@ void main() {
   float boundaryDetailOpacity = cellId >= u_boundaryDetailBaseCellCount
     ? u_boundaryDetailOpacity
     : 1.0;
-  v_energy *= a_weight * boundaryDetailOpacity;
+  v_energy *= a_weight * boundaryDetailOpacity * presence;
   if (u_colourMode == 0) {
     int p = int(period + 0.5);
     vec3 hue = p <= 0 ? vec3(0.44, 0.47, 0.53) : periodHue(p);
@@ -374,6 +403,8 @@ uniform sampler2D u_palette;
 uniform float u_phase;
 uniform float u_paletteReverse;
 uniform float u_cycleBands;
+// May be fractional, as in the point shader: the sheet rank the Cascade
+// reveal is adding is lit by the fraction.
 uniform float u_visibleIterations;
 uniform float u_markerRe;
 uniform float u_fanActive;
@@ -390,6 +421,9 @@ out vec2 v_grid;
 // shader colours a point.
 out vec4 v_sheet;
 out float v_period;
+// How much of its layer's energy the Cascade reveal has shown, 0 to 1. Flat,
+// so a whole layer is exactly 1 on every fragment.
+flat out float v_layer;
 ${INSIDE_OUT_GLSL}
 vec3 periodHue(int p) {
   int index = (p - 1) % 7;
@@ -403,7 +437,9 @@ vec3 periodHue(int p) {
 }
 
 void main() {
-  if (a_rank + 0.5 >= u_visibleIterations) {
+  v_layer = clamp(u_visibleIterations - a_rank, 0.0, 1.0);
+  v_layer *= v_layer;
+  if (v_layer <= 0.0) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     v_world = vec3(0.0);
     v_normal = vec3(0.0, 1.0, 0.0);
@@ -495,7 +531,11 @@ in float v_markerGlow;
 in vec2 v_grid;
 in vec4 v_sheet;
 in float v_period;
+flat in float v_layer;
 out vec4 outColor;
+// The share of the sheets' energy a build's opening fade still holds back;
+// zero once they are whole.
+uniform float u_arrivalDim;
 uniform highp int u_colourMode;
 uniform sampler2D u_palette;
 uniform float u_phase;
@@ -626,7 +666,8 @@ vec3 sheetLight(vec3 normal) {
 
 void main() {
   vec3 normal = normalize(v_normal);
-  float coverage = v_period > u_ownOutlinePeriod ? 1.0 : edgeCutCoverage();
+  float coverage = (v_period > u_ownOutlinePeriod ? 1.0 : edgeCutCoverage())
+    * v_layer * (1.0 - u_arrivalDim);
   if (u_diagnosticMode == 1) {
     vec3 flatColour = vec3(0.42, 0.78, 0.94);
     outColor = vec4(flatColour * u_opacity, u_opacity) * coverage;
@@ -1237,7 +1278,10 @@ export interface Orbit3DStats {
   /** Points submitted to the draw. */
   pointCount: number;
   pointBudget: number;
+  /** True until the build's sheets and points have finished arriving. */
   building: boolean;
+  /** True from the cloud's first frame until its points have finished arriving. */
+  pointsArriving: boolean;
   /** Cells of the candidate grid the live build sampled (sampleWidth times sampleHeight). */
   candidateCells: number;
   /** Candidate cells that did not escape. */
@@ -1343,6 +1387,7 @@ interface SurfaceResources {
   edgeFieldUniform: WebGLUniformLocation;
   edgeFeatherUniform: WebGLUniformLocation;
   ownOutlinePeriodUniform: WebGLUniformLocation;
+  arrivalDimUniform: WebGLUniformLocation;
 }
 
 export interface Orbit3DMarkerReadout {
@@ -1373,9 +1418,104 @@ const ANIMATION_FRAME_CLOCK: FrameClock = {
   cancel: (handle) => cancelAnimationFrame(handle),
 };
 
+export const ORBIT3D_SHEET_FADE_MS = 600;
+// The point pass blocks the page for seconds, so it waits for the sheets'
+// fade to be presented whole, and never longer than this.
+export const ORBIT3D_POINT_PASS_MAX_WAIT_MS = 700;
+export const ORBIT3D_POINT_ARRIVAL_MS = 3000;
+export const ORBIT3D_POINT_RAMP_MS = 200;
+export const ORBIT3D_MAX_FRAME_MOTION_SECONDS = 0.1;
+
+/** The sheets' light on screen, 0 to 1, a time into their fade. */
+export function orbit3dSheetFade(elapsedMs: number): number {
+  const t = Math.min(1, Math.max(0, elapsedMs / ORBIT3D_SHEET_FADE_MS));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * The energy that puts a share of a picture's light on screen: the tone map
+ * ends in a 1/2.2 gamma, which this undoes.
+ */
+export function orbit3dEnergyForLight(light: number): number {
+  return Math.min(1, Math.max(0, light)) ** 2.2;
+}
+
+/**
+ * The point shader's arrival window a time into the sprinkle: the share of
+ * points fully in, then the share that have begun. A point whose place in
+ * the order is h begins one ramp before the first share reaches h and is
+ * whole when it does. Tone mapping saturates, so a share rising in a
+ * straight line would put most of the light on screen at once; the fourth
+ * power holds it back.
+ */
+export function orbit3dPointArrival(elapsedMs: number): [number, number] {
+  const elapsed = Math.max(0, elapsedMs);
+  const whole = Math.min(1, elapsed / ORBIT3D_POINT_ARRIVAL_MS) ** 4;
+  const begun = ((elapsed + ORBIT3D_POINT_RAMP_MS) / ORBIT3D_POINT_ARRIVAL_MS) ** 4;
+  return [whole, begun];
+}
+
+/**
+ * True while the point pass should wait for the sheets' fade: from their
+ * first frame until two frames have drawn them whole, the first of which
+ * has then been presented. Sheets no frame has drawn have no fade to wait
+ * for.
+ */
+export function orbit3dPointPassHeld(
+  sinceSheetsFirstFrameMs: number | null,
+  wholeSheetFrames: number,
+): boolean {
+  return sinceSheetsFirstFrameMs !== null &&
+    wholeSheetFrames < 2 &&
+    sinceSheetsFirstFrameMs < ORBIT3D_POINT_PASS_MAX_WAIT_MS;
+}
+
+/**
+ * The seconds of camera, sweep and reveal motion one frame may carry, so a
+ * frame that follows a busy stretch pauses them instead of catching up.
+ */
+export function orbit3dFrameMotion(dt: number): number {
+  return Math.min(ORBIT3D_MAX_FRAME_MOTION_SECONDS, Math.max(0, dt));
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+}
+
+/**
+ * Times an arrival from the frame after the one that first shows it. That
+ * first frame pays for the new buffers, so it shows nothing yet and the
+ * clock starts once it has been presented.
+ */
+export class ArrivalClock {
+  private first: number | null = null;
+  private start: number | null = null;
+
+  get firstFrameAt(): number | null {
+    return this.first;
+  }
+
+  reset(): void {
+    this.first = null;
+    this.start = null;
+  }
+
+  /** Milliseconds into the arrival for a frame drawn at `now`. */
+  frame(now: number): number {
+    if (this.first === null) {
+      this.first = now;
+      return 0;
+    }
+    if (this.start === null) this.start = now;
+    return Math.max(0, now - this.start);
+  }
+}
+
 /**
  * Holds one build continuation until two animation frames have passed, so
- * what the build has already uploaded is presented before the rest runs.
+ * what the build has already uploaded is presented before the rest runs, and
+ * then frame by frame for as long as its `hold` asks.
  * At most one continuation is pending; scheduling replaces it, and each runs
  * at most once, whether its frames arrive or it is drained. A continuation
  * whose generation is no longer current when its turn comes is dropped.
@@ -1398,18 +1538,24 @@ export class PresentedFrameYield {
     return this.entry !== null;
   }
 
-  schedule(generation: number, run: () => void): void {
+  schedule(generation: number, run: () => void, hold?: () => boolean): void {
     this.cancel();
     const entry = { generation, run };
     this.entry = entry;
-    this.handle = this.clock.request(() => {
-      if (this.entry !== entry) return;
+    const wait = (frames: number): void => {
       this.handle = this.clock.request(() => {
         if (this.entry !== entry) return;
-        this.handle = null;
-        this.take();
+        if (frames > 1) {
+          wait(frames - 1);
+        } else if (hold?.() && this.isCurrent(generation)) {
+          wait(1);
+        } else {
+          this.handle = null;
+          this.take();
+        }
       });
-    });
+    };
+    wait(2);
   }
 
   /** Run the pending continuation now; false when nothing was pending. */
@@ -1476,6 +1622,7 @@ export class Orbit3DPointCloud {
   private readonly paletteReverseUniform: WebGLUniformLocation;
   private readonly sampleCountUniform: WebGLUniformLocation;
   private readonly visibleIterationsUniform: WebGLUniformLocation;
+  private readonly arrivalUniform: WebGLUniformLocation;
   private readonly stackedEnergyUniform: WebGLUniformLocation;
   private readonly drawDensityUniform: WebGLUniformLocation;
   private readonly boundaryDetailBaseCellCountUniform: WebGLUniformLocation;
@@ -1569,6 +1716,15 @@ export class Orbit3DPointCloud {
   private readonly sheetPresentation = new PresentedFrameYield(
     (generation) => this.isCurrentBuild(generation),
   );
+  // True from the start of a hybrid build until a frame has drawn its sheets
+  // and points whole; never set for a visitor who prefers reduced motion.
+  private easedArrival = false;
+  private readonly sheetArrival = new ArrivalClock();
+  private readonly pointArrival = new ArrivalClock();
+  private wholeSheetFrames = 0;
+  // The Cascade reveal's place among the layers; its fraction lights the
+  // layer after the whole ones while it still belongs to their count.
+  private revealPosition = 0;
   private samplingPath: Orbit3DStats["samplingPath"] = "cpu-sampled";
   private boundaryDetail: Orbit3DStats["boundaryDetail"] = "off";
   private boundaryDetailBaseCellCount = 0;
@@ -1707,6 +1863,10 @@ export class Orbit3DPointCloud {
     this.visibleIterationsUniform = requireResource(
       gl.getUniformLocation(this.pointProgram, "u_visibleIterations"),
       "orbit3d visible-iterations uniform",
+    );
+    this.arrivalUniform = requireResource(
+      gl.getUniformLocation(this.pointProgram, "u_arrival"),
+      "orbit3d arrival uniform",
     );
     this.stackedEnergyUniform = requireResource(
       gl.getUniformLocation(this.pointProgram, "u_stackedEnergy"),
@@ -1873,7 +2033,8 @@ export class Orbit3DPointCloud {
     return {
       pointCount: this.pointCount,
       pointBudget: this.pointBudget,
-      building: this.building,
+      building: this.building || this.easedArrival,
+      pointsArriving: this.easedArrival && !this.building && this.fullPointCount > 0,
       candidateCells: this.candidateCells,
       boundedCandidates: this.boundedCandidates,
       baseCells: this.baseCells,
@@ -2113,6 +2274,45 @@ export class Orbit3DPointCloud {
       1,
     );
     this.refreshPointCount();
+  }
+
+  /** The Cascade reveal's position in layers, fraction included. */
+  setRevealPosition(position: number): void {
+    this.revealPosition = Number.isFinite(position) ? position : 0;
+  }
+
+  /** How far the reveal is into the layer after `wholeLayers`, 0 to 1. */
+  private revealFraction(wholeLayers: number): number {
+    const whole = Math.floor(this.revealPosition);
+    return whole === wholeLayers ? this.revealPosition - whole : 0;
+  }
+
+  private beginArrival(): void {
+    this.easedArrival = !prefersReducedMotion();
+    this.sheetArrival.reset();
+    this.pointArrival.reset();
+    this.wholeSheetFrames = 0;
+  }
+
+  /** The sheets' light on screen in a frame drawn at `now`, 0 to 1. */
+  private sheetFadeAt(now: number): number {
+    if (!this.easedArrival) return 1;
+    const fade = orbit3dSheetFade(this.sheetArrival.frame(now));
+    if (fade >= 1) this.wholeSheetFrames += 1;
+    return fade;
+  }
+
+  private pointPassHeld(now: number): boolean {
+    const first = this.sheetArrival.firstFrameAt;
+    return this.easedArrival &&
+      orbit3dPointPassHeld(first === null ? null : now - first, this.wholeSheetFrames);
+  }
+
+  /** The point shader's arrival window in a frame drawn at `now`; zeros once the cloud is whole. */
+  private pointArrivalAt(now: number): [number, number] {
+    if (!this.easedArrival) return [0, 0];
+    const window = orbit3dPointArrival(this.pointArrival.frame(now));
+    return window[0] < 1 ? window : [0, 0];
   }
 
   /**
@@ -2396,6 +2596,7 @@ export class Orbit3DPointCloud {
     viewportHeight = height,
   ): void {
     this.cancelBuild();
+    this.easedArrival = false;
     this.resetBoundaryDetailFade();
     this.manualCameraDistance = false;
     this.buildFailed = false;
@@ -2473,6 +2674,7 @@ export class Orbit3DPointCloud {
           );
           this.surfaceResourceFailed = true;
           this.surfaceFallback = "surface-allocation";
+          this.easedArrival = false;
         }
       }
     }
@@ -3202,6 +3404,7 @@ export class Orbit3DPointCloud {
     this.surfaceCloudCellCount = cloudPlan.sampleWidth * cloudPlan.sampleHeight;
     this.edgeFieldReady = false;
     this.building = true;
+    this.beginArrival();
 
     const buildSlice = (budgetMs: number): void => {
       if (generation !== this.buildGeneration) return;
@@ -4938,12 +5141,17 @@ export class Orbit3DPointCloud {
       };
 
       // With the sheets uploaded and a live sampler to build the points,
-      // the sheets are presented before the point pass runs. A hidden page
-      // presents nothing and runs no animation frames, so it goes straight on.
+      // the sheets are presented, and their fade played out, before the
+      // point pass runs. A hidden page presents nothing and runs no animation frames, so it
+      // goes straight on.
       if (surfaceReady && liveSampler && document.visibilityState !== "hidden") {
         this.pendingSlice = null;
         this.buildTimer = null;
-        this.sheetPresentation.schedule(generation, finaliseCloud);
+        this.sheetPresentation.schedule(
+          generation,
+          finaliseCloud,
+          () => this.pointPassHeld(performance.now()),
+        );
       } else {
         finaliseCloud();
       }
@@ -5077,6 +5285,8 @@ export class Orbit3DPointCloud {
    * by one-shot render paths (thumbnails) that cannot wait for timer slices.
    */
   finishBuild(): void {
+    // A one-shot render shows the build whole, with no fade and no wait.
+    this.easedArrival = false;
     while (this.building) {
       if (this.buildTimer !== null) {
         window.clearTimeout(this.buildTimer);
@@ -5221,6 +5431,7 @@ export class Orbit3DPointCloud {
   ): boolean {
     if (!this.available || !this.ensureAccumulationTarget(width, height)) return false;
     const gl = this.gl;
+    const now = performance.now();
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.accumulationFbo);
     gl.viewport(0, 0, this.targetWidth, this.targetHeight);
     gl.clearColor(0, 0, 0, 0);
@@ -5282,6 +5493,7 @@ export class Orbit3DPointCloud {
       cycleBands,
       pointSize,
       pointEdgeGlow,
+      now,
     );
     gl.depthMask(true);
     gl.disable(gl.DEPTH_TEST);
@@ -5307,7 +5519,27 @@ export class Orbit3DPointCloud {
     gl.uniform1f(this.zoomGrowthUniform, Math.min(1, Math.max(0, zoomGrowth)));
     gl.uniform1f(this.paletteReverseUniform, paletteReverse ? 1 : 0);
     gl.uniform1f(this.sampleCountUniform, Math.max(1, this.sampleCount));
-    gl.uniform1f(this.visibleIterationsUniform, Math.max(1, this.visibleIterations));
+    const visibleIterations = Math.max(1, this.visibleIterations);
+    gl.uniform1f(
+      this.visibleIterationsUniform,
+      Math.min(
+        Math.max(1, this.sampleCount),
+        visibleIterations + this.revealFraction(this.surfaceVisibleIterations),
+      ),
+    );
+    const cloudShown = !this.building && this.fullPointCount > 0;
+    const [arrivedShare, begunShare] = cloudShown ? this.pointArrivalAt(now) : [0, 0];
+    gl.uniform2f(this.arrivalUniform, arrivedShare, begunShare);
+    // The arrival is over on the frame that draws the sheets and the points
+    // whole; a build that left no cloud has nothing more to show.
+    if (
+      this.easedArrival &&
+      !this.building &&
+      begunShare === 0 &&
+      (surfaceDrawn === null || surfaceDrawn >= 1)
+    ) {
+      this.easedArrival = false;
+    }
     gl.uniform1f(this.stackedEnergyUniform, this.layout === "stacked" ? 1 : 0);
     gl.uniform1f(
       this.drawDensityUniform,
@@ -5343,7 +5575,7 @@ export class Orbit3DPointCloud {
     );
     gl.uniform1f(
       this.hybridModeUniform,
-      surfaceDrawn && this.pointHybridCull
+      surfaceDrawn !== null && this.pointHybridCull
         ? (this.pointCoverageCull ? 2 : 1)
         : 0,
     );
@@ -5434,6 +5666,7 @@ export class Orbit3DPointCloud {
     return true;
   }
 
+  /** Draws the sheets and returns their arrival strength, or null when none were drawn. */
   private drawSurface(
     viewProjection: Float32Array,
     colourMode: Orbit3DColourMode,
@@ -5446,7 +5679,8 @@ export class Orbit3DPointCloud {
     cycleBands: number,
     pointSize: number,
     edgeGlow: number,
-  ): boolean {
+    now: number,
+  ): number | null {
     const surface = this.surface;
     if (
       this.geometryMode === "hybrid" &&
@@ -5464,7 +5698,7 @@ export class Orbit3DPointCloud {
       !this.edgeFieldReady ||
       this.triangleCount <= 0
     ) {
-      return false;
+      return null;
     }
     const gl = this.gl;
     const opacity = Math.min(1, Math.max(0.1, opacityValue));
@@ -5490,10 +5724,13 @@ export class Orbit3DPointCloud {
     gl.uniform1f(surface.phaseUniform, phase);
     gl.uniform1f(surface.cycleBandsUniform, cycleBands);
     gl.uniform1f(surface.paletteReverseUniform, paletteReverse ? 1 : 0);
+    const surfaceVisibleIterations = Math.max(1, this.surfaceVisibleIterations);
     gl.uniform1f(
       surface.visibleIterationsUniform,
-      Math.max(1, this.surfaceVisibleIterations),
+      surfaceVisibleIterations + this.revealFraction(this.surfaceVisibleIterations),
     );
+    const fade = this.sheetFadeAt(now);
+    gl.uniform1f(surface.arrivalDimUniform, 1 - orbit3dEnergyForLight(fade));
     gl.uniform1f(surface.markerReUniform, this.marker.re);
     gl.uniform1f(surface.fanActiveUniform, fanActive ? 1 : 0);
     gl.uniform1f(
@@ -5535,9 +5772,9 @@ export class Orbit3DPointCloud {
       this.surfaceResourceFailed = true;
       this.surfaceFallback = "surface-draw";
       this.triangleCount = 0;
-      return false;
+      return null;
     }
-    return true;
+    return fade;
   }
 
   private resetBoundaryDetailFade(): void {
@@ -6016,6 +6253,7 @@ function createSurfaceResources(
       edgeFieldUniform: uniform("u_edgeField"),
       edgeFeatherUniform: uniform("u_edgeFeatherPx"),
       ownOutlinePeriodUniform: uniform("u_ownOutlinePeriod"),
+      arrivalDimUniform: uniform("u_arrivalDim"),
     };
     gl.useProgram(program);
     gl.uniform1i(resources.paletteUniform, 3);

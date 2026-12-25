@@ -2730,3 +2730,219 @@ test("a lost context drops the held pass and finishBuild returns instead of spin
   frames.frame();
   assert.equal(cloudPasses(), 0);
 });
+
+const near = (actual, expected, message) =>
+  assert.ok(Math.abs(actual - expected) < 1e-9, `${message}: ${actual} against ${expected}`);
+
+test("the sheets' light follows a smoothstep over 600 ms", () => {
+  assert.equal(orbit3d.ORBIT3D_SHEET_FADE_MS, 600);
+  assert.equal(orbit3d.orbit3dSheetFade(-20), 0);
+  assert.equal(orbit3d.orbit3dSheetFade(0), 0);
+  near(orbit3d.orbit3dSheetFade(150), 0.15625, "a quarter of the way");
+  near(orbit3d.orbit3dSheetFade(300), 0.5, "the middle");
+  assert.equal(orbit3d.orbit3dSheetFade(600), 1);
+  assert.equal(orbit3d.orbit3dSheetFade(5000), 1);
+  // The tone map's gamma is undone, so the light on screen follows the curve.
+  assert.equal(orbit3d.orbit3dEnergyForLight(0), 0);
+  near(orbit3d.orbit3dEnergyForLight(0.5), 0.5 ** 2.2, "half the light");
+  assert.equal(orbit3d.orbit3dEnergyForLight(1), 1);
+});
+
+test("the share of points in is the fourth power of the time over 3 s", () => {
+  assert.equal(orbit3d.ORBIT3D_POINT_ARRIVAL_MS, 3000);
+  const [startWhole, startBegun] = orbit3d.orbit3dPointArrival(0);
+  assert.equal(startWhole, 0);
+  assert.ok(startBegun > 0 && startBegun < 1e-4, "next to nothing has begun on the first frame");
+  const [middleWhole, middleBegun] = orbit3d.orbit3dPointArrival(1500);
+  near(middleWhole, 1 / 16, "the middle");
+  near(middleBegun, ((1500 + orbit3d.ORBIT3D_POINT_RAMP_MS) / 3000) ** 4, "one ramp ahead");
+  const [endWhole, endBegun] = orbit3d.orbit3dPointArrival(3000);
+  assert.equal(endWhole, 1);
+  assert.ok(endBegun > 1, "the last point in the order is whole at the end");
+  assert.equal(orbit3d.orbit3dPointArrival(9000)[0], 1);
+  let previous = -1;
+  for (let ms = 0; ms <= 3000; ms += 50) {
+    const [whole, begun] = orbit3d.orbit3dPointArrival(ms);
+    assert.ok(whole > previous && begun > whole, `rising, with a ramp, at ${ms} ms`);
+    previous = whole;
+  }
+});
+
+test("the arrival order is a hash of the point's index and layers have a fractional edge", () => {
+  const { pointVertex, surfaceVertex } = orbit3d.ORBIT3D_SHADER_SOURCES;
+  assert.match(pointVertex, /arrivalOrder\(gl_VertexID\)/);
+  assert.match(pointVertex, /clamp\(u_visibleIterations - a_sampleIndex, 0\.0, 1\.0\)/);
+  assert.match(surfaceVertex, /clamp\(u_visibleIterations - a_rank, 0\.0, 1\.0\)/);
+});
+
+test("an arrival's clock starts on the frame after the one that first shows it", () => {
+  const clock = new orbit3d.ArrivalClock();
+  assert.equal(clock.firstFrameAt, null);
+  assert.equal(clock.frame(1000), 0);
+  assert.equal(clock.firstFrameAt, 1000);
+  assert.equal(clock.frame(1400), 0, "the first frame's own cost is not counted");
+  assert.equal(clock.frame(1700), 300);
+  clock.reset();
+  assert.equal(clock.firstFrameAt, null);
+  assert.equal(clock.frame(5000), 0);
+});
+
+// The renderer's own arrival state on the stand-in buildLifecycle makes,
+// started as a hybrid build starts it.
+function arrivingBuild(options) {
+  const lifecycle = buildLifecycle(options);
+  Object.assign(lifecycle.renderer, {
+    sheetArrival: new orbit3d.ArrivalClock(),
+    pointArrival: new orbit3d.ArrivalClock(),
+    fullPointCount: 0,
+    detailRingCells: [],
+    detailRingBoundedCells: [],
+  });
+  lifecycle.renderer.beginArrival();
+  return lifecycle;
+}
+
+test("a build's sheets and points ease in and it reports building until they are whole", () => {
+  const { renderer } = arrivingBuild();
+  assert.equal(renderer.easedArrival, true);
+  assert.equal(renderer.sheetFadeAt(100), 0);
+  assert.equal(renderer.sheetFadeAt(116), 0);
+  near(renderer.sheetFadeAt(416), 0.5, "the sheets' middle");
+  assert.equal(renderer.pointPassHeld(416), true);
+  assert.equal(renderer.sheetFadeAt(716), 1);
+  assert.equal(renderer.pointPassHeld(716), true, "the whole frame has not been presented yet");
+  assert.equal(renderer.sheetFadeAt(733), 1);
+  assert.equal(renderer.pointPassHeld(733), false);
+
+  renderer.building = false;
+  renderer.fullPointCount = 1000;
+  assert.deepEqual(renderer.pointArrivalAt(6000).map((share) => share > 0), [false, true]);
+  renderer.pointArrivalAt(6016);
+  near(renderer.pointArrivalAt(7516)[0], 1 / 16, "the points' middle");
+  assert.equal(renderer.stats.building, true, "the cloud is uploaded but still arriving");
+  assert.equal(renderer.stats.pointsArriving, true);
+  assert.equal(renderer.ready, true, "ready keeps its meaning");
+  assert.deepEqual(renderer.pointArrivalAt(9016), [0, 0], "whole: the shader's window closes");
+});
+
+test("the point pass waits for the sheets' fade, at most 0.7 s, and not for sheets never drawn", () => {
+  assert.equal(orbit3d.orbit3dPointPassHeld(null, 0), false);
+  assert.equal(orbit3d.orbit3dPointPassHeld(0, 0), true);
+  assert.equal(orbit3d.orbit3dPointPassHeld(640, 1), true);
+  assert.equal(orbit3d.orbit3dPointPassHeld(650, 2), false);
+  assert.equal(orbit3d.orbit3dPointPassHeld(699, 0), true);
+  assert.equal(orbit3d.orbit3dPointPassHeld(orbit3d.ORBIT3D_POINT_PASS_MAX_WAIT_MS, 0), false);
+});
+
+test("the held point pass runs once when its hold lets go, and a replaced build, a lost context and a cancel drop it", () => {
+  const frames = manualFrames();
+  let generation = 1;
+  let held = true;
+  let runs = 0;
+  const gate = new orbit3d.PresentedFrameYield((g) => g === generation, frames.clock);
+  gate.schedule(1, () => { runs += 1; }, () => held);
+  for (let frame = 0; frame < 6; frame += 1) frames.frame();
+  assert.equal(runs, 0);
+  assert.equal(frames.queuedCount(), 1, "one frame request while it is held");
+  held = false;
+  frames.frame();
+  assert.equal(runs, 1);
+  assert.equal(frames.queuedCount(), 0);
+  frames.frame();
+  assert.equal(runs, 1);
+
+  held = true;
+  gate.schedule(1, () => { runs += 1; }, () => held);
+  frames.frame();
+  frames.frame();
+  generation = 2;
+  frames.frame();
+  frames.frame();
+  assert.equal(runs, 1, "a build that is no longer current is dropped, not held");
+  assert.equal(frames.queuedCount(), 0);
+  assert.equal(gate.pending, false);
+
+  gate.schedule(2, () => { runs += 1; }, () => held);
+  frames.frame();
+  frames.frame();
+  frames.frame();
+  gate.cancel();
+  assert.equal(frames.queuedCount(), 0);
+  frames.frame();
+  assert.equal(runs, 1);
+
+  gate.schedule(2, () => { runs += 1; }, () => held);
+  frames.frame();
+  frames.frame();
+  assert.equal(gate.drain(), true, "a drain does not wait on the hold");
+  assert.equal(runs, 2);
+  assert.equal(frames.queuedCount(), 0);
+  assert.equal(gate.drain(), false);
+
+  const lost = buildLifecycle({ contextLost: true });
+  let lostRuns = 0;
+  lost.renderer.sheetPresentation.schedule(4, () => { lostRuns += 1; }, () => true);
+  for (let frame = 0; frame < 4; frame += 1) lost.frames.frame();
+  assert.equal(lostRuns, 0);
+  assert.equal(lost.frames.queuedCount(), 0, "a lost context stops the wait");
+});
+
+test("reduced motion shows sheets and points whole on their first frame, with no wait", () => {
+  const hadWindow = Object.hasOwn(globalThis, "window");
+  const previous = globalThis.window;
+  globalThis.window = { matchMedia: (query) => ({ matches: query.includes("prefers-reduced-motion: reduce") }) };
+  try {
+    const { renderer } = arrivingBuild();
+    assert.equal(renderer.easedArrival, false);
+    assert.equal(renderer.sheetFadeAt(100), 1);
+    assert.equal(renderer.pointPassHeld(100), false);
+    renderer.building = false;
+    renderer.fullPointCount = 1000;
+    assert.deepEqual(renderer.pointArrivalAt(100), [0, 0]);
+    assert.equal(renderer.stats.building, false);
+    assert.equal(renderer.stats.pointsArriving, false);
+  } finally {
+    if (hadWindow) globalThis.window = previous;
+    else delete globalThis.window;
+  }
+});
+
+test("finishBuild ends the easing: no wait for the fade, everything whole at once", () => {
+  const { frames, renderer } = arrivingBuild();
+  let pointPasses = 0;
+  renderer.pendingSlice = () => {
+    renderer.pendingSlice = null;
+    renderer.sheetPresentation.schedule(
+      renderer.buildGeneration,
+      () => {
+        pointPasses += 1;
+        renderer.building = false;
+        renderer.fullPointCount = 1000;
+      },
+      () => renderer.pointPassHeld(200),
+    );
+  };
+  renderer.pendingSlice(8);
+  assert.equal(renderer.sheetFadeAt(100), 0);
+  frames.frame();
+  frames.frame();
+  frames.frame();
+  assert.equal(pointPasses, 0, "held while the sheets fade");
+  renderer.finishBuild();
+  assert.equal(pointPasses, 1);
+  assert.equal(renderer.building, false);
+  assert.equal(frames.queuedCount(), 0);
+  assert.equal(renderer.sheetFadeAt(120), 1);
+  assert.deepEqual(renderer.pointArrivalAt(120), [0, 0]);
+  assert.equal(renderer.stats.building, false);
+  assert.equal(renderer.stats.pointsArriving, false);
+});
+
+test("one frame carries at most 0.1 s of camera, sweep and reveal motion", () => {
+  assert.equal(orbit3d.ORBIT3D_MAX_FRAME_MOTION_SECONDS, 0.1);
+  assert.equal(orbit3d.orbit3dFrameMotion(1 / 60), 1 / 60);
+  assert.equal(orbit3d.orbit3dFrameMotion(0.1), 0.1);
+  assert.equal(orbit3d.orbit3dFrameMotion(4.9), 0.1, "a busy frame pauses the motion");
+  assert.equal(orbit3d.orbit3dFrameMotion(0), 0);
+  assert.equal(orbit3d.orbit3dFrameMotion(-1), 0);
+});

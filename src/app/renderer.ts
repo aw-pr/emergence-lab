@@ -15,6 +15,7 @@ import {
   type RendererBackend,
 } from "./rendererBackend.ts";
 import { createWebGLRendererBackend } from "./webglRenderer.ts";
+import { orbit3dFrameMotion } from "./orbit3d.ts";
 import type { SimKernel, SimParams } from "./types.ts";
 import { historyOnReinit, sampledMetricSchema } from "./metricsHistory.ts";
 import type { QualityProfile } from "./qualityProfiles.ts";
@@ -359,10 +360,10 @@ export class Renderer {
         booleanParam(this.params, "cascadeReveal", false) &&
         !booleanParam(previous, "cascadeReveal", false);
       if (cascadeStarted) {
-        this.cascadePosition = 1;
+        this.setCascadePosition(1);
         this.params.plottedIterations = 1;
       } else if (!booleanParam(this.params, "cascadeReveal", false)) {
-        this.cascadePosition = numericParam(this.params, "plottedIterations", 1);
+        this.setCascadePosition(numericParam(this.params, "plottedIterations", 1));
       }
 
       const sweepStarted =
@@ -672,7 +673,7 @@ export class Renderer {
     const dt = Math.max(0, (timestamp - this.lastTimestamp) / 1000);
     this.lastTimestamp = timestamp;
     this.elapsedTime += dt;
-    this.advanceOrbit3dAnimations(dt);
+    this.advanceOrbit3dAnimations(orbit3dFrameMotion(dt));
 
     this.stepAccumulator += this.stepsPerFrame;
     const stepCount = Math.floor(this.stepAccumulator);
@@ -756,13 +757,18 @@ export class Renderer {
   private prepareOrbit3dAnimations(): void {
     if (this.renderMode !== "orbit3d") return;
     if (booleanParam(this.params, "cascadeReveal", false)) {
-      this.cascadePosition = 1;
+      this.setCascadePosition(1);
       this.params.plottedIterations = 1;
     } else {
-      this.cascadePosition = numericParam(this.params, "plottedIterations", 1);
+      this.setCascadePosition(numericParam(this.params, "plottedIterations", 1));
     }
     this.sweepRe = ORBIT_SWEEP_START;
     this.sweepHold = 0;
+  }
+
+  private setCascadePosition(position: number): void {
+    this.cascadePosition = position;
+    this.backend.setOrbit3dRevealPosition?.(position);
   }
 
   private applyOrbit3dCameraPose(): void {
@@ -794,10 +800,10 @@ export class Renderer {
         Math.min(96, Math.round(numericParam(this.params, "sampleCount", 1))),
       );
       const duration = Math.max(0.1, numericParam(this.params, "cascadeDuration", 12));
-      this.cascadePosition = Math.min(
+      this.setCascadePosition(Math.min(
         sampleCount,
         this.cascadePosition + dt * Math.max(0, sampleCount - 1) / duration,
-      );
+      ));
       const plottedIterations = Math.max(1, Math.floor(this.cascadePosition));
       if (this.params.plottedIterations !== plottedIterations) {
         this.params = { ...this.params, plottedIterations };

@@ -2160,6 +2160,10 @@ export class WebGLRendererBackend implements RendererBackend {
     return true;
   }
 
+  setOrbit3dRevealPosition(position: number): void {
+    this.orbit3d?.setRevealPosition(position);
+  }
+
   orbit3dReady(): boolean {
     return this.orbit3d?.ready === true;
   }
@@ -2257,6 +2261,7 @@ export class WebGLRendererBackend implements RendererBackend {
     delete canvas.dataset.orbit3dBoundaryDetailOpacity;
     delete canvas.dataset.orbit3dPointBudget;
     delete canvas.dataset.orbit3dBuild;
+    delete canvas.dataset.orbit3dArrival;
     delete canvas.dataset.orbit3dBoundaryDetail;
     delete canvas.dataset.orbit3dGeometry;
     delete canvas.dataset.orbit3dTriangles;
@@ -2499,6 +2504,8 @@ export class WebGLRendererBackend implements RendererBackend {
     canvas.dataset.orbit3dBoundaryDetailOpacity = String(this.orbit3d.boundaryDetailOpacity);
     canvas.dataset.orbit3dPointBudget = String(stats.pointBudget);
     canvas.dataset.orbit3dBuild = stats.building ? "building" : "complete";
+    if (stats.pointsArriving) canvas.dataset.orbit3dArrival = "points";
+    else delete canvas.dataset.orbit3dArrival;
     canvas.dataset.orbit3dSampler = stats.samplingPath;
     canvas.dataset.orbit3dBoundaryDetail = stats.boundaryDetail;
     canvas.dataset.orbit3dGeometry = stats.geometryMode;

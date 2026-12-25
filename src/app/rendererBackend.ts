@@ -95,6 +95,9 @@ export interface RendererBackend {
   ): Orbit3DMarkerSnapshot | null;
   setOrbit3dMarker?(re: number, im: number): Orbit3DMarkerSnapshot | null;
   updateOrbit3dParams?(params: SimParams): boolean;
+  /** The Cascade reveal's position in layers; its fraction lights the layer
+   * being added. */
+  setOrbit3dRevealPosition?(position: number): void;
   orbit3dReady?(): boolean;
   orbit3dOrbit?(deltaAzimuth: number, deltaElevation: number): void;
   orbit3dSyncCameraToSweep?(progress: number, maxDelta: number): void;
