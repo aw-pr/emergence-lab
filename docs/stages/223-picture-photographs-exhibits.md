@@ -167,3 +167,7 @@ Write `state/envelopes/223-picture-photographs-exhibits.json` with `stage_id`, `
 ## Family-specific notes
 
 Both seats need a browser and this card declares Requires GUI. A Codex seat reaches the headless graphics browser only because of that line; without the two Chromium flags WebGL2 sims crash headless. Running the commands writes git-ignored output (`.test-build/`, `dist/`, `test-results/`, `state/uat/`); that is expected and is not a change to the tree. Run everything in the foreground and write the envelope as the final action.
+
+## Recovery log
+
+- Fixer round 1, dispatched 2026-12-25T03:01:13Z on base dcbcccbbeae87124d59c404fffc8250ca27e1109. Fixed from b1045fbb0fa6d120f18ddf1d524f5ed74c10d8c1 (wip/223-picture-photographs-exhibits-attempt-1) in a6931c41d4fd9f1e0543a471089e74bc8706de15. Unnecessary substitution of words in sentences that remain true of the photographs when updating the subjects.. Evidence in state/uat/223-picture-photographs-exhibits/fix/1/evidence.md.
