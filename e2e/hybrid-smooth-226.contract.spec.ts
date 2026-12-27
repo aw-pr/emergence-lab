@@ -210,7 +210,7 @@ function flows(build: Build, label: string): boolean {
     over50: gaps.filter((gap) => gap > 50).length, over100: gaps.filter((gap) => gap > 100).length,
     over200: gaps.filter((gap) => gap > 200).length,
   }));
-  expect(gaps[0], label + ": longest gap between frames, ms").toBeLessThanOrEqual(700);
+  expect(gaps[0], label + ": longest gap between frames, ms").toBeLessThanOrEqual(600);
   return gaps.filter((gap) => gap > 200).length <= 1;
 }
 // Light over time: the sheets' own from the frames without points, the points' own from the
