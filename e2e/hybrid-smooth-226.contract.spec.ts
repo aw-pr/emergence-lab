@@ -1,0 +1,426 @@
+import { execFileSync } from "node:child_process";
+import { createReadStream, existsSync, mkdirSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { extname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+import { test, expect, type Browser, type Page, type Request, type Route } from "@playwright/test";
+
+// AUTOMETTA-CONTRACT-BEGIN card=docs/stages/226-hybrid-smooth-startup.md
+const run = process.env.SMOOTH_226 === "1" ? test : test.skip;
+const SLUG = "logistic-mandelbrot";
+const KEY = "el:values:" + SLUG;
+type Values = Record<string, number | boolean | string>;
+// Nothing in the picture moves by itself under these settings, so every change in the
+// light on screen during a build is the build arriving.
+const STILL: Values = {
+  warmupIterations: 1500, sampleCount: 48, plottedIterations: 48, cascadeReveal: false,
+  realAxisSweep: false, realSliceOnly: false, exposure: 1.35, pointDensity: 1,
+  colourMode: "period", autoRotate: false,
+};
+// One row per frame the page presents. `build` and the spinner are read while the frame is
+// drawn, so they describe the frame before. `e` is the light added since the last frame that
+// drew neither sheets nor cloud, summed over every second pixel each way; it is read only in
+// the light cases, because reading a frame back stalls the page behind the sampling work.
+interface Row {
+  t: number; e: number; sheets: boolean; cloud: boolean; build: string | undefined;
+  spin: string; glow: number;
+}
+interface Options {
+  size?: "desktop" | "tablet" | "4k"; reduced?: boolean; light?: boolean; watch?: boolean;
+  noWorker?: boolean; stored?: Values | null; query?: string;
+}
+const SIZES = {
+  desktop: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, hasTouch: false, isMobile: false },
+  tablet: { viewport: { width: 1366, height: 1024 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
+  "4k": { viewport: { width: 3840, height: 2000 }, deviceScaleFactor: 1, hasTouch: false, isMobile: false },
+};
+
+async function install(page: Page, options: Options): Promise<void> {
+  await page.addInitScript(({ light, watch, noWorker }) => {
+    const w = window as any, proto = WebGL2RenderingContext.prototype;
+    const indexed = proto.drawElements, arrays = proto.drawArrays;
+    const log = w.__smooth226 = {
+      rows: [] as unknown[], workers: [] as string[], messages: 0,
+      want: false, still: null as null | { lit: number; hash: string },
+    };
+    const Real = w.Worker;
+    if (noWorker) delete w.Worker;
+    else if (watch && Real) {
+      w.Worker = class extends Real {
+        constructor(url: string | URL, settings?: WorkerOptions) {
+          super(url, settings);
+          log.workers.push(String(url));
+          (this as unknown as Worker).addEventListener("message", () => { log.messages += 1; });
+        }
+      };
+    }
+    let sheets = false, cloud = false, blank: Uint8Array | null = null, spare: Uint8Array | null = null;
+    const ours = (gl: WebGL2RenderingContext) => (gl.canvas as HTMLCanvasElement).matches?.(".sim-view__canvas");
+    proto.drawElements = function (mode: number, count: number, type: number, offset: number) {
+      indexed.call(this, mode, count, type, offset);
+      if (mode === this.TRIANGLES && count >= 100_000 && ours(this)) sheets = true;
+    };
+    proto.drawArrays = function (mode: number, first: number, count: number) {
+      arrays.call(this, mode, first, count);
+      if (!ours(this)) return;
+      if (mode === this.POINTS && count > 10_000) cloud = true;
+      // The tone-map pass to the page's own framebuffer ends a presented frame.
+      if (mode !== this.TRIANGLE_STRIP || count !== 4 ||
+        this.getParameter(this.DRAW_FRAMEBUFFER_BINDING) !== null || log.rows.length >= 60_000) return;
+      const t = performance.now();
+      const c = this.canvas as HTMLCanvasElement;
+      const W = this.drawingBufferWidth, H = this.drawingBufferHeight;
+      let e = 0;
+      if (light || log.want) {
+        if (blank && blank.length !== W * H * 4) blank = null;
+        if (!spare || spare.length !== W * H * 4) spare = new Uint8Array(W * H * 4);
+        const px = spare;
+        this.readPixels(0, 0, W, H, this.RGBA, this.UNSIGNED_BYTE, px);
+        if (log.want) {
+          log.want = false;
+          let lit = 0, hash = 0x811c9dc5;
+          const words = new Uint32Array(px.buffer);
+          for (let i = 0; i < words.length; i += 1) hash = Math.imul(hash ^ words[i], 0x01000193);
+          for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] > 150) lit += 1;
+          log.still = { lit: lit / words.length, hash: (hash >>> 0).toString(16) };
+        }
+        if (!sheets && !cloud) {
+          spare = blank;
+          blank = px;
+        } else if (blank) {
+          for (let y = 0; y < H; y += 2) {
+            for (let i = y * W * 4, end = i + W * 4; i < end; i += 8) {
+              const d = px[i] + px[i + 1] + px[i + 2] - blank[i] - blank[i + 1] - blank[i + 2];
+              if (d > 0) e += d;
+            }
+          }
+        } else e = -1;
+      }
+      const spinner = (c.getRootNode() as ParentNode).querySelector(".sim-view__build-spinner");
+      const style = spinner ? getComputedStyle(spinner) : null;
+      log.rows.push({
+        t, e, sheets, cloud, build: c.dataset.orbit3dBuild,
+        spin: !style ? "missing" : style.display === "none" ? "none" : style.visibility,
+        glow: Number(style?.opacity ?? 0),
+      });
+      sheets = false; cloud = false;
+    };
+  }, { light: options.light === true, watch: options.watch === true, noWorker: options.noWorker === true });
+}
+async function start(browser: Browser, options: Options = {}, before?: (page: Page) => Promise<unknown>):
+Promise<{ page: Page; errors: string[] }> {
+  const context = await browser.newContext({
+    ...SIZES[options.size ?? "desktop"], reducedMotion: options.reduced ? "reduce" : "no-preference",
+  });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  if (options.stored !== null) {
+    await page.evaluate(([key, value]) => localStorage.setItem(key, value),
+      [KEY, JSON.stringify(options.stored ?? STILL)] as const);
+  }
+  await install(page, options);
+  await page.goto("about:blank");
+  await before?.(page);
+  await page.goto("/" + (options.query ?? "") + "#/" + SLUG);
+  return { page, errors };
+}
+const rowsOf = (page: Page): Promise<Row[]> => page.evaluate(() => (window as any).__smooth226.rows as Row[]);
+async function settled(page: Page, sampler = "gpu-sampled", rest = 1500): Promise<Row[]> {
+  const canvas = page.locator(".sim-view__canvas");
+  await expect(canvas).toHaveAttribute("data-orbit3d-build", "complete", { timeout: 150_000 });
+  await expect(canvas).toHaveAttribute("data-orbit3d-geometry", "hybrid");
+  await expect(canvas).toHaveAttribute("data-orbit3d-sampler", sampler);
+  await page.waitForTimeout(rest);
+  return rowsOf(page);
+}
+/** The settled frame: the share of its pixels that are lit, and a hash of all of them. */
+async function still(page: Page): Promise<{ lit: number; hash: string }> {
+  await page.evaluate(() => { const log = (window as any).__smooth226; log.still = null; log.want = true; });
+  await page.waitForFunction(() => (window as any).__smooth226.still !== null);
+  return page.evaluate(() => (window as any).__smooth226.still);
+}
+async function changeSamples(page: Page, value: string): Promise<number> {
+  const before = (await rowsOf(page)).length;
+  await page.locator('[data-param-key="sampleCount"]').evaluate((node, next) => {
+    const input = node as HTMLInputElement;
+    input.value = next;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }, value);
+  await expect(page.locator(".sim-view__canvas")).toHaveAttribute("data-orbit3d-build", "building", { timeout: 20_000 });
+  return before;
+}
+// The last build in the rows: a run of frames with nothing drawn, then sheets, then cloud.
+interface Build { rows: Row[]; s: number; c: number; done: number }
+function lastBuild(all: Row[], label: string): Build {
+  let from = all.length - 1;
+  while (from > 0 && (all[from].sheets || all[from].cloud)) from -= 1;
+  while (from > 0 && !all[from - 1].sheets && !all[from - 1].cloud) from -= 1;
+  const rows = all.slice(from);
+  const s = rows.findIndex((row) => row.sheets), c = rows.findIndex((row) => row.cloud);
+  expect(rows[0].sheets || rows[0].cloud, label + ": an empty frame before the build").toBe(false);
+  expect(s, label + ": sheets drawn").toBeGreaterThan(0);
+  expect(c, label + ": sheets drawn before the cloud").toBeGreaterThan(s);
+  const done = rows.findIndex((row, index) => index > c && row.build === "complete");
+  expect(done, label + ": the build reports complete").toBeGreaterThan(c);
+  const begun = rows.findIndex((row) => row.build === "building");
+  expect(begun, label + ": the build reports building before the sheets show").toBeLessThanOrEqual(s);
+  expect(rows.slice(begun, done).every((row) => row.build === "building"),
+    label + ": building on every frame until complete").toBe(true);
+  return { rows: rows.slice(begun), s: s - begun, c: c - begun, done: done - begun };
+}
+function spins(build: Build, label: string): void {
+  const { rows, s, done } = build;
+  // Criterion 4: the spinner turns for as long as the build runs, and then goes.
+  const lost = rows.slice(0, done).filter((row) => row.spin !== "visible").length;
+  expect(lost, label + ": frames without the spinner before complete").toBe(0);
+  expect(Math.min(...rows.slice(s, done).map((row) => row.glow)), label + ": the spinner's opacity under the picture")
+    .toBeGreaterThanOrEqual(0.5);
+  const after = rows.filter((row) => row.t >= rows[done].t + 600);
+  expect(after.length, label + ": frames watched after complete").toBeGreaterThan(20);
+  expect(after.every((row) => row.spin === "hidden"), label + ": no spinner over the finished picture").toBe(true);
+}
+function flows(build: Build, label: string): void {
+  const { rows, s, c, done } = build;
+  const gaps = rows.slice(s + 1, done + 1).map((row, index) => row.t - rows[s + index].t).sort((a, b) => b - a);
+  console.log(label, JSON.stringify({
+    frames: gaps.length, sheetsToCloudMs: Math.round(rows[c].t - rows[s].t),
+    sheetsToCompleteMs: Math.round(rows[done].t - rows[s].t), median: gaps[gaps.length >> 1],
+    longest: gaps.slice(0, 6).map(Math.round),
+    over50: gaps.filter((gap) => gap > 50).length, over100: gaps.filter((gap) => gap > 100).length,
+    over200: gaps.filter((gap) => gap > 200).length,
+  }));
+  // Criterion 1: the page never freezes once the sheets show.
+  expect(gaps[0], label + ": longest gap between frames, ms").toBeLessThanOrEqual(700);
+  expect(gaps.filter((gap) => gap > 200).length, label + ": gaps longer than 200 ms").toBeLessThanOrEqual(1);
+}
+const at = (rows: Row[], from: number, ms: number): Row => {
+  let index = from;
+  while (index + 1 < rows.length && rows[index + 1].t <= rows[from].t + ms) index += 1;
+  return rows[index];
+};
+const reaches = (rows: Row[], from: number, level: number): number =>
+  (rows.slice(from).find((row) => row.e >= level)?.t ?? Number.POSITIVE_INFINITY) - rows[from].t;
+interface Light { S: number; C: number; T: number }
+function lightOf(build: Build, label: string): Light {
+  const { rows, s, c } = build;
+  expect(rows.every((row, index) => index < s || row.e >= 0), label + ": every frame measured").toBe(true);
+  const S = rows[c - 1].e, T = rows[rows.length - 1].e, C = T - S;
+  expect(S, label + ": the sheets add light").toBeGreaterThan(1_000_000);
+  expect(C, label + ": the cloud adds light").toBeGreaterThan(0.2 * T);
+  return { S, C, T };
+}
+// Criterion 7, and the reference the eased build is read against: under reduced motion the
+// same page draws its sheets whole, so their full light is known.
+function lands(build: Build, label: string): Light {
+  const { rows, s, c, done } = build;
+  const light = lightOf(build, label);
+  console.log(label, JSON.stringify({ ...light, sheetsFirst: rows[s].e / light.S,
+    cloudFirst: (rows[c].e - light.S) / light.C, completeFrames: done - c }));
+  expect(rows[s].e, label + ": the sheets land whole").toBeGreaterThanOrEqual(0.98 * light.S);
+  expect(rows[c].e - light.S, label + ": the cloud lands whole").toBeGreaterThanOrEqual(0.98 * light.C);
+  expect(done - c, label + ": complete follows the cloud's first frame").toBeLessThanOrEqual(3);
+  return light;
+}
+function eases(build: Build, whole: Light, label: string): void {
+  const { rows, s, c, done } = build;
+  const { S, C, T } = lightOf(build, label);
+  let fall = 0;
+  for (let index = s + 1; index <= done; index += 1) fall = Math.max(fall, rows[index - 1].e - rows[index].e);
+  console.log(label, JSON.stringify({
+    frames: rows.length, sheetsFirst: rows[s].e / whole.S, sheets150: at(rows, s, 150).e / whole.S,
+    sheets90ms: reaches(rows, s, 0.9 * whole.S), sheetsToCloudMs: rows[c].t - rows[s].t,
+    sheetsAtCloud: S / whole.S, fall: fall / whole.S,
+    cloudFirst: (rows[c].e - S) / C, cloud750: (at(rows, c, 750).e - S) / C,
+    cloud90ms: reaches(rows, c, S + 0.9 * C), completeMs: rows[done].t - rows[c].t,
+    completeAt: (rows[done].e - S) / C, settledToReduced: T / whole.T,
+  }));
+  // Criterion 2: the sheets brighten from nothing while the points are made.
+  expect(rows[s].e, label + ": the sheets' first frame is faint").toBeLessThanOrEqual(0.15 * whole.S);
+  expect(at(rows, s, 150).e, label + ": the sheets are still rising after 150 ms").toBeLessThanOrEqual(0.65 * whole.S);
+  expect(reaches(rows, s, 0.9 * whole.S), label + ": the sheets take at least 250 ms").toBeGreaterThanOrEqual(250);
+  expect(S, label + ": the sheets are up before the points start").toBeGreaterThanOrEqual(0.9 * whole.S);
+  expect(fall, label + ": the picture never dims while it builds").toBeLessThanOrEqual(0.02 * whole.S);
+  // Criterion 3: the points thicken from nothing, and complete means the settled picture.
+  expect(rows[c].e - S, label + ": the cloud's first frame adds little").toBeLessThanOrEqual(0.1 * C);
+  expect(at(rows, c, 750).e - S, label + ": the cloud is under half way after 750 ms").toBeLessThanOrEqual(0.5 * C);
+  expect(reaches(rows, c, S + 0.9 * C), label + ": the cloud takes at least 1.5 s").toBeGreaterThanOrEqual(1500);
+  expect(reaches(rows, c, S + 0.9 * C), label + ": the cloud is in within 6.5 s").toBeLessThanOrEqual(6500);
+  expect(rows[done].e, label + ": complete only once the picture has settled").toBeGreaterThanOrEqual(S + 0.98 * C);
+  const tail = rows.filter((row) => row.t >= rows[rows.length - 1].t - 1000).map((row) => row.e);
+  expect(Math.max(...tail) - Math.min(...tail), label + ": the settled picture holds still").toBeLessThanOrEqual(0.005 * T);
+  expect(Math.abs(T - whole.T), label + ": the settled picture has the light it has without easing")
+    .toBeLessThanOrEqual(0.01 * whole.T);
+}
+
+for (const size of ["desktop", "tablet", "4k"] as const) {
+  run("frames " + size + ": no freeze and a spinner until complete" + (size === "desktop" ? ", and again after a setting change" : ""),
+    async ({ browser }) => {
+      const { page, errors } = await start(browser, { size });
+      const first = lastBuild(await settled(page), size + " first build");
+      flows(first, size + " first build");
+      spins(first, size + " first build");
+      if (size === "desktop") {
+        // Criterion 5: a later build runs the same way. Only frames after the change count.
+        const before = await changeSamples(page, "32");
+        const rows = (await settled(page)).slice(before);
+        expect(rows.filter((row) => !row.sheets && !row.cloud).length, "the picture clears for the rebuild").toBeGreaterThan(20);
+        const again = lastBuild(rows, "rebuild");
+        flows(again, "rebuild");
+        spins(again, "rebuild");
+      }
+      expect(errors).toEqual([]);
+      await page.context().close();
+    });
+}
+
+for (const size of ["desktop", "tablet"] as const) {
+  run("light " + size + ": whole at once under reduced motion, otherwise sheets and points ease in" +
+    (size === "desktop" ? ", and again after a setting change" : ""), async ({ browser }) => {
+    const wholes: Light[] = [];
+    for (const reduced of [true, false]) {
+      const { page, errors } = await start(browser, { size, reduced, light: true });
+      const label = size + (reduced ? " reduced motion" : "");
+      const judge = (build: Build, step: number, name: string) => {
+        if (reduced) wholes.push(lands(build, name));
+        else eases(build, wholes[step], name);
+      };
+      judge(lastBuild(await settled(page), label + " first build"), 0, label + " first build");
+      console.log(label, "still", JSON.stringify(await still(page)));
+      if (size === "desktop") {
+        const before = await changeSamples(page, "32");
+        const rows = (await settled(page)).slice(before);
+        expect(rows.filter((row) => !row.sheets && !row.cloud).length, "the picture clears for the rebuild").toBeGreaterThan(20);
+        judge(lastBuild(rows, label + " rebuild"), 1, label + " rebuild");
+      }
+      expect(errors).toEqual([]);
+      await page.context().close();
+    }
+  });
+}
+
+run("neighbour: no freeze and a spinner until complete beside a second page", async ({ browser }) => {
+  // Criterion 6: another page of the lab is drawing its own finished picture throughout.
+  const other = await start(browser, { stored: null });
+  await settled(other.page);
+  const drawn = (await rowsOf(other.page)).length;
+  const { page, errors } = await start(browser);
+  const build = lastBuild(await settled(page), "neighbour");
+  const shared = (await rowsOf(other.page)).length - drawn;
+  console.log("neighbour frames", shared);
+  expect(shared, "frames the other page drew meanwhile").toBeGreaterThan(100);
+  flows(build, "neighbour");
+  spins(build, "neighbour");
+  expect(errors).toEqual([]);
+  await page.context().close();
+  await other.page.context().close();
+});
+
+// Criterion 8: a build whose worker cannot help still finishes, with its spinner and picture.
+async function finishes(page: Page, errors: string[], label: string): Promise<{ ms: number; lit: number }> {
+  const build = lastBuild(await settled(page), label);
+  spins(build, label);
+  const { lit, hash } = await still(page);
+  const ms = build.rows[build.done].t;
+  console.log(label, JSON.stringify({ completeMs: Math.round(ms), lit, hash }));
+  expect(lit, label + ": the share of the picture that is lit").toBeGreaterThan(0.05);
+  expect(errors, label + ": page errors").toEqual([]);
+  return { ms, lit };
+}
+const forWorker = async (request: Request): Promise<boolean> =>
+  (await request.allHeaders())["sec-fetch-dest"] === "worker";
+
+run("no worker: the build completes without the Worker constructor", async ({ browser }) => {
+  const { page, errors } = await start(browser, { noWorker: true });
+  expect(await page.evaluate(() => typeof Worker), "Worker is gone").toBe("undefined");
+  await finishes(page, errors, "no Worker");
+  await page.context().close();
+});
+run("blocked worker: the build completes when the worker script cannot load", async ({ browser }) => {
+  let blocked = 0;
+  const { page, errors } = await start(browser, { watch: true }, (target) => target.route("**/*", async (route: Route) => {
+    if (!await forWorker(route.request())) return route.fallback();
+    blocked += 1;
+    return route.abort();
+  }));
+  await finishes(page, errors, "blocked worker");
+  expect(blocked, "worker scripts blocked").toBeGreaterThan(0);
+  expect(await page.evaluate(() => (window as any).__smooth226.messages), "worker messages").toBe(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.context().close();
+});
+run("silent worker: the build completes when the worker never answers", async ({ browser }) => {
+  const working = await start(browser, { watch: true });
+  const usual = await finishes(working.page, working.errors, "working worker");
+  expect(await working.page.evaluate(() => (window as any).__smooth226.messages), "a working worker answers").toBeGreaterThan(0);
+  await working.page.context().close();
+  let silenced = 0;
+  const { page, errors } = await start(browser, { watch: true }, (target) => target.route("**/*", async (route: Route) => {
+    if (!await forWorker(route.request())) return route.fallback();
+    silenced += 1;
+    return route.fulfill({ contentType: "text/javascript", body: "export {};" });
+  }));
+  const quiet = await finishes(page, errors, "silent worker");
+  expect(silenced, "worker scripts silenced").toBeGreaterThan(0);
+  expect(await page.evaluate(() => (window as any).__smooth226.messages), "worker messages").toBe(0);
+  expect(quiet.ms / usual.ms, "time to complete over the time with a working worker").toBeLessThanOrEqual(3);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.context().close();
+});
+
+run("CPU sampler: the build completes with a picture", async ({ browser }) => {
+  const { page, errors } = await start(browser, { query: "?orbit3dSampler=cpu" });
+  await settled(page, "cpu-sampled");
+  const { lit } = await still(page);
+  console.log("cpu", JSON.stringify({ lit }));
+  expect(lit, "the share of the picture that is lit").toBeGreaterThan(0.05);
+  expect(errors).toEqual([]);
+  await page.context().close();
+});
+
+// Criterion 9: the library a host page embeds, built and laid out by the repo's own script.
+run("embed: the published library starts its worker", async ({ browser }) => {
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const host = join(root, "test-results/hybrid-smooth-226-host");
+  mkdirSync(join(host, "public/labs"), { recursive: true });
+  execFileSync("npm", ["run", "publish:site"], { cwd: root, env: { ...process.env, PROMO_FLOW_DIR: host }, stdio: "pipe" });
+  const types: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png" };
+  const server = createServer((request, response) => {
+    const path = normalize(decodeURIComponent(new URL(request.url ?? "/", "http://host").pathname));
+    if (path === "/labs/run") {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end('<!doctype html><body style="margin:0"><script type="module">' +
+        'const lab = await import("/labs/lib/emergence-lab.js"); const tag = lab.defineLabElement();' +
+        'const node = document.createElement(tag); node.style.cssText = "display:block;height:100vh"; document.body.append(node);</script>');
+      return;
+    }
+    const file = join(host, "public", path);
+    if (!existsSync(file) || !statSync(file).isFile()) { response.writeHead(404); response.end(); return; }
+    response.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream" });
+    createReadStream(file).pipe(response);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const context = await browser.newContext(SIZES.desktop);
+  const page = await context.newPage();
+  const errors: string[] = [], missing: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("response", (reply) => { if (reply.status() >= 400 && /\.js$/.test(new URL(reply.url()).pathname)) missing.push(new URL(reply.url()).pathname); });
+  await install(page, { watch: true });
+  await page.goto("http://127.0.0.1:" + (server.address() as AddressInfo).port + "/labs/run#/" + SLUG);
+  await settled(page);
+  const { workers, messages } = await page.evaluate(() => {
+    const { workers, messages } = (window as any).__smooth226;
+    return { workers, messages };
+  });
+  console.log("embed", JSON.stringify({ workers, messages, missing }));
+  expect(missing, "scripts the host does not have").toEqual([]);
+  expect(workers.length, "workers started by the embedded lab").toBeGreaterThan(0);
+  expect(messages, "messages the embedded lab had from its worker").toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+  await context.close();
+  await new Promise((resolve) => server.close(resolve));
+});
+// AUTOMETTA-CONTRACT-END
