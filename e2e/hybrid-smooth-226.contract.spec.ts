@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { test, expect, type Browser, type Page, type Request, type Route } from "@playwright/test";
+import { test, expect, type Browser, type Page } from "@playwright/test";
 
 // AUTOMETTA-CONTRACT-BEGIN card=docs/stages/226-hybrid-smooth-startup.md
 const run = process.env.SMOOTH_226 === "1" ? test : test.skip;
@@ -22,13 +22,15 @@ const STILL: Values = {
 // drawn, so they describe the frame before. `e` is the light added since the last frame that
 // drew neither sheets nor cloud, summed over every second pixel each way; it is read only in
 // the light cases, because reading a frame back stalls the page behind the sampling work.
+// There every second frame with a cloud is `bare`: its points are left out, so the light of
+// the sheets and the light of the points are known apart while both are changing.
 interface Row {
-  t: number; e: number; sheets: boolean; cloud: boolean; build: string | undefined;
+  t: number; e: number; sheets: boolean; cloud: boolean; bare: boolean; build: string | undefined;
   spin: string; glow: number;
 }
 interface Options {
   size?: "desktop" | "tablet" | "4k"; reduced?: boolean; light?: boolean; watch?: boolean;
-  noWorker?: boolean; stored?: Values | null; query?: string;
+  noWorker?: boolean; cut?: boolean; stored?: Values | null; query?: string;
 }
 const SIZES = {
   desktop: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, hasTouch: false, isMobile: false },
@@ -36,8 +38,11 @@ const SIZES = {
   "4k": { viewport: { width: 3840, height: 2000 }, deviceScaleFactor: 1, hasTouch: false, isMobile: false },
 };
 
+// Added to a worker script's address so that a route can tell it from every other request.
+const CUT = "smooth226-worker";
+
 async function install(page: Page, options: Options): Promise<void> {
-  await page.addInitScript(({ light, watch, noWorker }) => {
+  await page.addInitScript(({ light, watch, noWorker, cut }) => {
     const w = window as any, proto = WebGL2RenderingContext.prototype;
     const indexed = proto.drawElements, arrays = proto.drawArrays;
     const log = w.__smooth226 = {
@@ -49,22 +54,24 @@ async function install(page: Page, options: Options): Promise<void> {
     else if (watch && Real) {
       w.Worker = class extends Real {
         constructor(url: string | URL, settings?: WorkerOptions) {
-          super(url, settings);
+          super(cut ? url + (String(url).includes("?") ? "&" : "?") + cut : url, settings);
           log.workers.push(String(url));
           (this as unknown as Worker).addEventListener("message", () => { log.messages += 1; });
         }
       };
     }
-    let sheets = false, cloud = false, blank: Uint8Array | null = null, spare: Uint8Array | null = null;
+    let sheets = false, cloud = false, cloudFrames = 0, blank: Uint8Array | null = null, spare: Uint8Array | null = null;
     const ours = (gl: WebGL2RenderingContext) => (gl.canvas as HTMLCanvasElement).matches?.(".sim-view__canvas");
     proto.drawElements = function (mode: number, count: number, type: number, offset: number) {
       indexed.call(this, mode, count, type, offset);
       if (mode === this.TRIANGLES && count >= 100_000 && ours(this)) sheets = true;
     };
     proto.drawArrays = function (mode: number, first: number, count: number) {
-      arrays.call(this, mode, first, count);
+      const points = mode === this.POINTS && count > 10_000 && ours(this);
+      const bare = light && cloudFrames % 2 === 1;
+      if (!(points && bare)) arrays.call(this, mode, first, count);
+      if (points) cloud = true;
       if (!ours(this)) return;
-      if (mode === this.POINTS && count > 10_000) cloud = true;
       // The tone-map pass to the page's own framebuffer ends a presented frame.
       if (mode !== this.TRIANGLE_STRIP || count !== 4 ||
         this.getParameter(this.DRAW_FRAMEBUFFER_BINDING) !== null || log.rows.length >= 60_000) return;
@@ -72,17 +79,21 @@ async function install(page: Page, options: Options): Promise<void> {
       const c = this.canvas as HTMLCanvasElement;
       const W = this.drawingBufferWidth, H = this.drawingBufferHeight;
       let e = 0;
-      if (light || log.want) {
+      const want = log.want && !(cloud && bare);
+      const first = watch && !blank && !sheets && !cloud;
+      if (light || want || first) {
         if (blank && blank.length !== W * H * 4) blank = null;
         if (!spare || spare.length !== W * H * 4) spare = new Uint8Array(W * H * 4);
         const px = spare;
         this.readPixels(0, 0, W, H, this.RGBA, this.UNSIGNED_BYTE, px);
-        if (log.want) {
+        if (want) {
           log.want = false;
           let lit = 0, hash = 0x811c9dc5;
           const words = new Uint32Array(px.buffer);
           for (let i = 0; i < words.length; i += 1) hash = Math.imul(hash ^ words[i], 0x01000193);
-          for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] > 150) lit += 1;
+          for (let i = 0; blank && i < px.length; i += 4) {
+            if (Math.abs(px[i] + px[i + 1] + px[i + 2] - blank[i] - blank[i + 1] - blank[i + 2]) > 30) lit += 1;
+          }
           log.still = { lit: lit / words.length, hash: (hash >>> 0).toString(16) };
         }
         if (!sheets && !cloud) {
@@ -100,13 +111,14 @@ async function install(page: Page, options: Options): Promise<void> {
       const spinner = (c.getRootNode() as ParentNode).querySelector(".sim-view__build-spinner");
       const style = spinner ? getComputedStyle(spinner) : null;
       log.rows.push({
-        t, e, sheets, cloud, build: c.dataset.orbit3dBuild,
+        t, e, sheets, cloud, bare: cloud && bare, build: c.dataset.orbit3dBuild,
         spin: !style ? "missing" : style.display === "none" ? "none" : style.visibility,
         glow: Number(style?.opacity ?? 0),
       });
+      cloudFrames = cloud ? cloudFrames + 1 : 0;
       sheets = false; cloud = false;
     };
-  }, { light: options.light === true, watch: options.watch === true, noWorker: options.noWorker === true });
+  }, { light: options.light === true, watch: options.watch === true, noWorker: options.noWorker === true, cut: options.cut ? CUT : "" });
 }
 async function start(browser: Browser, options: Options = {}, before?: (page: Page) => Promise<unknown>):
 Promise<{ page: Page; errors: string[] }> {
@@ -136,7 +148,7 @@ async function settled(page: Page, sampler = "gpu-sampled", rest = 1500): Promis
   await page.waitForTimeout(rest);
   return rowsOf(page);
 }
-/** The settled frame: the share of its pixels that are lit, and a hash of all of them. */
+/** The settled frame: the share of its pixels that differ from the empty frame, and a hash of all of them. */
 async function still(page: Page): Promise<{ lit: number; hash: string }> {
   await page.evaluate(() => { const log = (window as any).__smooth226; log.still = null; log.want = true; });
   await page.waitForFunction(() => (window as any).__smooth226.still !== null);
@@ -197,63 +209,77 @@ function flows(build: Build, label: string): void {
   expect(gaps[0], label + ": longest gap between frames, ms").toBeLessThanOrEqual(700);
   expect(gaps.filter((gap) => gap > 200).length, label + ": gaps longer than 200 ms").toBeLessThanOrEqual(1);
 }
-const at = (rows: Row[], from: number, ms: number): Row => {
-  let index = from;
-  while (index + 1 < rows.length && rows[index + 1].t <= rows[from].t + ms) index += 1;
-  return rows[index];
-};
-const reaches = (rows: Row[], from: number, level: number): number =>
-  (rows.slice(from).find((row) => row.e >= level)?.t ?? Number.POSITIVE_INFINITY) - rows[from].t;
-interface Light { S: number; C: number; T: number }
+// Light over time: the sheets' own from the frames without points, the points' own from the
+// frames with them, less the sheets' light at that moment.
+interface Mark { t: number; e: number }
+interface Light { sheets: Mark[]; points: Mark[]; S: number; C: number; T: number; still: number }
+const at = (marks: Mark[], ms: number): number => marks.filter((mark) => mark.t <= marks[0].t + ms).pop()!.e;
+const reaches = (marks: Mark[], level: number): number =>
+  (marks.find((mark) => mark.e >= level)?.t ?? Number.POSITIVE_INFINITY) - marks[0].t;
+const falls = (marks: Mark[]): number =>
+  marks.reduce((most, mark, index) => Math.max(most, index ? marks[index - 1].e - mark.e : 0), 0);
 function lightOf(build: Build, label: string): Light {
   const { rows, s, c } = build;
   expect(rows.every((row, index) => index < s || row.e >= 0), label + ": every frame measured").toBe(true);
-  const S = rows[c - 1].e, T = rows[rows.length - 1].e, C = T - S;
+  const sheets = rows.slice(s).filter((row) => !row.cloud || row.bare).map(({ t, e }) => ({ t, e }));
+  const whole = rows.slice(c).filter((row) => row.cloud && !row.bare);
+  let next = 0;
+  const points = whole.map(({ t, e }) => {
+    while (next < sheets.length - 1 && sheets[next].t < t) next += 1;
+    const b = sheets[next], a = sheets[Math.max(0, next - 1)];
+    const part = b.t > a.t ? Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t))) : 1;
+    return { t, e: e - (a.e + (b.e - a.e) * part) };
+  });
+  const S = sheets[sheets.length - 1].e, T = whole[whole.length - 1].e, C = T - S;
   expect(S, label + ": the sheets add light").toBeGreaterThan(1_000_000);
   expect(C, label + ": the cloud adds light").toBeGreaterThan(0.2 * T);
-  return { S, C, T };
+  const tail = whole.filter((row) => row.t >= whole[whole.length - 1].t - 1000).map((row) => row.e);
+  return { sheets, points, S, C, T, still: Math.max(...tail) - Math.min(...tail) };
 }
 // Criterion 7, and the reference the eased build is read against: under reduced motion the
-// same page draws its sheets whole, so their full light is known.
+// same page draws its sheets and points whole.
 function lands(build: Build, label: string): Light {
-  const { rows, s, c, done } = build;
   const light = lightOf(build, label);
-  console.log(label, JSON.stringify({ ...light, sheetsFirst: rows[s].e / light.S,
-    cloudFirst: (rows[c].e - light.S) / light.C, completeFrames: done - c }));
-  expect(rows[s].e, label + ": the sheets land whole").toBeGreaterThanOrEqual(0.98 * light.S);
-  expect(rows[c].e - light.S, label + ": the cloud lands whole").toBeGreaterThanOrEqual(0.98 * light.C);
-  expect(done - c, label + ": complete follows the cloud's first frame").toBeLessThanOrEqual(3);
+  const { sheets, points, S, C, T } = light;
+  const frames = build.done - build.c;
+  console.log(label, JSON.stringify({ S, C, T, sheetsFirst: sheets[0].e / S, cloudFirst: points[0].e / C, completeFrames: frames }));
+  expect(sheets[0].e, label + ": the sheets land whole").toBeGreaterThanOrEqual(0.98 * S);
+  expect(points[0].e, label + ": the cloud lands whole").toBeGreaterThanOrEqual(0.98 * C);
+  expect(frames, label + ": complete follows the cloud's first frame").toBeLessThanOrEqual(3);
   return light;
 }
-function eases(build: Build, whole: Light, label: string): void {
+function eases(build: Build, full: Light, label: string): void {
   const { rows, s, c, done } = build;
-  const { S, C, T } = lightOf(build, label);
-  let fall = 0;
-  for (let index = s + 1; index <= done; index += 1) fall = Math.max(fall, rows[index - 1].e - rows[index].e);
+  const light = lightOf(build, label);
+  const { S, C } = full, sheets = light.sheets;
+  // Points drawn with no light yet have not started.
+  const points = light.points.slice(light.points.findIndex((mark) => mark.e > 0.001 * C));
+  const sheetsUp = reaches(sheets, 0.9 * S), pointsStart = points[0].t - sheets[0].t;
+  const finished = light.points.filter((mark) => mark.t <= rows[done].t).pop()!.e;
   console.log(label, JSON.stringify({
-    frames: rows.length, sheetsFirst: rows[s].e / whole.S, sheets150: at(rows, s, 150).e / whole.S,
-    sheets90ms: reaches(rows, s, 0.9 * whole.S), sheetsToCloudMs: rows[c].t - rows[s].t,
-    sheetsAtCloud: S / whole.S, fall: fall / whole.S,
-    cloudFirst: (rows[c].e - S) / C, cloud750: (at(rows, c, 750).e - S) / C,
-    cloud90ms: reaches(rows, c, S + 0.9 * C), completeMs: rows[done].t - rows[c].t,
-    completeAt: (rows[done].e - S) / C, settledToReduced: T / whole.T,
+    frames: rows.length, sheetsFirst: sheets[0].e / S, sheets150: at(sheets, 150) / S, sheets90ms: Math.round(sheetsUp),
+    cloudDrawnMs: Math.round(rows[c].t - rows[s].t), pointsStartMs: Math.round(pointsStart), sheetsAtPoints: at(sheets, pointsStart) / S,
+    sheetsFall: falls(sheets) / S, pointsFall: falls(points) / C,
+    pointsFirst: points[0].e / C, points750: at(points, 750) / C, points90ms: Math.round(reaches(points, 0.9 * C)),
+    completeMs: Math.round(rows[done].t - points[0].t), completeAt: finished / C,
+    hold: light.still / full.T, settledToReduced: light.T / full.T,
   }));
   // Criterion 2: the sheets brighten from nothing while the points are made.
-  expect(rows[s].e, label + ": the sheets' first frame is faint").toBeLessThanOrEqual(0.15 * whole.S);
-  expect(at(rows, s, 150).e, label + ": the sheets are still rising after 150 ms").toBeLessThanOrEqual(0.65 * whole.S);
-  expect(reaches(rows, s, 0.9 * whole.S), label + ": the sheets take at least 250 ms").toBeGreaterThanOrEqual(250);
-  expect(S, label + ": the sheets are up before the points start").toBeGreaterThanOrEqual(0.9 * whole.S);
-  expect(fall, label + ": the picture never dims while it builds").toBeLessThanOrEqual(0.02 * whole.S);
+  expect(sheets[0].e, label + ": the sheets' first frame is faint").toBeLessThanOrEqual(0.15 * S);
+  expect(at(sheets, 150), label + ": the sheets are still rising after 150 ms").toBeLessThanOrEqual(0.65 * S);
+  expect(sheetsUp, label + ": the sheets take at least 250 ms").toBeGreaterThanOrEqual(250);
+  expect(sheetsUp, label + ": the sheets are up before the points start").toBeLessThanOrEqual(pointsStart);
+  expect(falls(sheets), label + ": the sheets never dim while they build").toBeLessThanOrEqual(0.02 * S);
   // Criterion 3: the points thicken from nothing, and complete means the settled picture.
-  expect(rows[c].e - S, label + ": the cloud's first frame adds little").toBeLessThanOrEqual(0.1 * C);
-  expect(at(rows, c, 750).e - S, label + ": the cloud is under half way after 750 ms").toBeLessThanOrEqual(0.5 * C);
-  expect(reaches(rows, c, S + 0.9 * C), label + ": the cloud takes at least 1.5 s").toBeGreaterThanOrEqual(1500);
-  expect(reaches(rows, c, S + 0.9 * C), label + ": the cloud is in within 6.5 s").toBeLessThanOrEqual(6500);
-  expect(rows[done].e, label + ": complete only once the picture has settled").toBeGreaterThanOrEqual(S + 0.98 * C);
-  const tail = rows.filter((row) => row.t >= rows[rows.length - 1].t - 1000).map((row) => row.e);
-  expect(Math.max(...tail) - Math.min(...tail), label + ": the settled picture holds still").toBeLessThanOrEqual(0.005 * T);
-  expect(Math.abs(T - whole.T), label + ": the settled picture has the light it has without easing")
-    .toBeLessThanOrEqual(0.01 * whole.T);
+  expect(points[0].e, label + ": the cloud's first frame adds little").toBeLessThanOrEqual(0.1 * C);
+  expect(at(points, 750), label + ": the cloud is under half way after 750 ms").toBeLessThanOrEqual(0.5 * C);
+  expect(reaches(points, 0.9 * C), label + ": the cloud takes at least 1.5 s").toBeGreaterThanOrEqual(1500);
+  expect(reaches(points, 0.9 * C), label + ": the cloud is in within 6.5 s").toBeLessThanOrEqual(6500);
+  expect(falls(points), label + ": the cloud never dims while it arrives").toBeLessThanOrEqual(0.02 * C);
+  expect(finished, label + ": complete only once the picture has settled").toBeGreaterThanOrEqual(0.98 * C);
+  expect(light.still, label + ": the settled picture holds still").toBeLessThanOrEqual(0.005 * full.T);
+  expect(Math.abs(light.T - full.T), label + ": the settled picture has the light it has without easing")
+    .toBeLessThanOrEqual(0.01 * full.T);
 }
 
 for (const size of ["desktop", "tablet", "4k"] as const) {
@@ -319,6 +345,7 @@ run("neighbour: no freeze and a spinner until complete beside a second page", as
   await other.page.context().close();
 });
 
+const LEAST_COVER = 0.05;
 // Criterion 8: a build whose worker cannot help still finishes, with its spinner and picture.
 async function finishes(page: Page, errors: string[], label: string): Promise<{ ms: number; lit: number }> {
   const build = lastBuild(await settled(page), label);
@@ -326,23 +353,21 @@ async function finishes(page: Page, errors: string[], label: string): Promise<{ 
   const { lit, hash } = await still(page);
   const ms = build.rows[build.done].t;
   console.log(label, JSON.stringify({ completeMs: Math.round(ms), lit, hash }));
-  expect(lit, label + ": the share of the picture that is lit").toBeGreaterThan(0.05);
+  expect(lit, label + ": the share of the frame the picture covers").toBeGreaterThan(LEAST_COVER);
   expect(errors, label + ": page errors").toEqual([]);
   return { ms, lit };
 }
-const forWorker = async (request: Request): Promise<boolean> =>
-  (await request.allHeaders())["sec-fetch-dest"] === "worker";
+const forWorker = (url: URL): boolean => url.search.includes(CUT);
 
 run("no worker: the build completes without the Worker constructor", async ({ browser }) => {
-  const { page, errors } = await start(browser, { noWorker: true });
+  const { page, errors } = await start(browser, { noWorker: true, watch: true });
   expect(await page.evaluate(() => typeof Worker), "Worker is gone").toBe("undefined");
   await finishes(page, errors, "no Worker");
   await page.context().close();
 });
 run("blocked worker: the build completes when the worker script cannot load", async ({ browser }) => {
   let blocked = 0;
-  const { page, errors } = await start(browser, { watch: true }, (target) => target.route("**/*", async (route: Route) => {
-    if (!await forWorker(route.request())) return route.fallback();
+  const { page, errors } = await start(browser, { watch: true, cut: true }, (target) => target.route(forWorker, (route) => {
     blocked += 1;
     return route.abort();
   }));
@@ -358,8 +383,7 @@ run("silent worker: the build completes when the worker never answers", async ({
   expect(await working.page.evaluate(() => (window as any).__smooth226.messages), "a working worker answers").toBeGreaterThan(0);
   await working.page.context().close();
   let silenced = 0;
-  const { page, errors } = await start(browser, { watch: true }, (target) => target.route("**/*", async (route: Route) => {
-    if (!await forWorker(route.request())) return route.fallback();
+  const { page, errors } = await start(browser, { watch: true, cut: true }, (target) => target.route(forWorker, (route) => {
     silenced += 1;
     return route.fulfill({ contentType: "text/javascript", body: "export {};" });
   }));
@@ -372,11 +396,11 @@ run("silent worker: the build completes when the worker never answers", async ({
 });
 
 run("CPU sampler: the build completes with a picture", async ({ browser }) => {
-  const { page, errors } = await start(browser, { query: "?orbit3dSampler=cpu" });
+  const { page, errors } = await start(browser, { query: "?orbit3dSampler=cpu", watch: true });
   await settled(page, "cpu-sampled");
   const { lit } = await still(page);
   console.log("cpu", JSON.stringify({ lit }));
-  expect(lit, "the share of the picture that is lit").toBeGreaterThan(0.05);
+  expect(lit, "the share of the frame the picture covers").toBeGreaterThan(LEAST_COVER);
   expect(errors).toEqual([]);
   await page.context().close();
 });
