@@ -91,6 +91,8 @@ export interface OrbitBulbMeshResult {
   mesh: OrbitSurfaceMesh;
   outlines: OrbitBulbOutlines;
   accepted: OrbitBulbSeed[];
+  /** Each accepted outline, in the form outlinesOf takes. */
+  acceptedOutlines: Pick<OrbitBulbSheet, "seed" | "outline">[];
   rejected: Array<{ seed: OrbitBulbSeed; reason: OrbitBulbRejection }>;
   /** Triangles the accepted bulbs added. */
   triangles: number;
@@ -280,8 +282,8 @@ function joined<T extends Float32Array | Uint32Array>(
  * Even-odd test against each accepted outline of the period, after a cheap
  * box test around the bulb's centre.
  */
-function outlinesOf(sheets: readonly OrbitBulbSheet[]): OrbitBulbOutlines {
-  const byPeriod = new Map<number, OrbitBulbSheet[]>();
+export function outlinesOf(sheets: readonly Pick<OrbitBulbSheet, "seed" | "outline">[]): OrbitBulbOutlines {
+  const byPeriod = new Map<number, Pick<OrbitBulbSheet, "seed" | "outline">[]>();
   for (const sheet of sheets) {
     const list = byPeriod.get(sheet.seed.period) ?? [];
     list.push(sheet);
@@ -392,6 +394,7 @@ export function appendOrbitBulbSheets(
     mesh,
     outlines: outlinesOf(accepted),
     accepted: accepted.map((sheet) => sheet.seed),
+    acceptedOutlines: accepted.map(({ seed, outline }) => ({ seed, outline })),
     rejected,
     triangles,
   };

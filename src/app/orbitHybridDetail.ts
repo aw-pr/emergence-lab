@@ -24,6 +24,7 @@
  * the sampler is passed in.
  */
 import { SlotPacker, distinctPointCount } from "./orbitPacking.ts";
+import { type BuildPace, type PacedSteps, chunked, runSteps, syncPace } from "./pacedSteps.ts";
 import type { OrbitBulbOutlines } from "./orbitBulbs.ts";
 
 /** The only sample count the fixed layout is built for. */
@@ -71,6 +72,25 @@ export interface HybridDetailSampler {
     warmupIterations: number,
     sampleCount: number,
   ): HybridDetailSample | null;
+  /** The same sample taken in steps; a sampler without it is called whole. */
+  sampleSteps?(
+    coordinates: Float64Array,
+    warmupIterations: number,
+    sampleCount: number,
+    pace: BuildPace,
+  ): PacedSteps<HybridDetailSample | null>;
+}
+
+function* sampleWith(
+  sampler: HybridDetailSampler,
+  coordinates: Float64Array,
+  warmupIterations: number,
+  sampleCount: number,
+  pace: BuildPace,
+): PacedSteps<HybridDetailSample | null> {
+  return sampler.sampleSteps
+    ? yield* sampler.sampleSteps(coordinates, warmupIterations, sampleCount, pace)
+    : sampler.sample(coordinates, warmupIterations, sampleCount);
 }
 
 export interface HybridFixedDetailInput<Cloud extends HybridDetailCloud> {
@@ -222,6 +242,13 @@ interface DetailJobs {
 export function applyHybridFixedDetail<Cloud extends HybridDetailCloud>(
   input: HybridFixedDetailInput<Cloud>,
 ): HybridFixedDetailResult<Cloud> {
+  return runSteps(applyHybridFixedDetailSteps(input, syncPace()));
+}
+
+export function* applyHybridFixedDetailSteps<Cloud extends HybridDetailCloud>(
+  input: HybridFixedDetailInput<Cloud>,
+  pace: BuildPace,
+): PacedSteps<HybridFixedDetailResult<Cloud>> {
   const { cloud, siteCoordinates: coordinates, sampler, outlines } = input;
   const sampleCount = cloud.sampleCount;
   if (sampleCount !== HYBRID_DETAIL_SAMPLE_COUNT) {
@@ -261,6 +288,7 @@ export function applyHybridFixedDetail<Cloud extends HybridDetailCloud>(
   let recheckCount = 0;
   const recheckSlots = new Int32Array(raisedBase);
   for (let slot = 0; slot < raisedBase; slot += 1) {
+    if ((slot & 0x1fff) === 0x1fff) yield "chunk";
     if (periods[slot] !== 0 || !Number.isFinite(coordinates[slot * 2])) continue;
     let lit = false;
     for (let row = 0; row < sampleCount && !lit; row += 1) lit = drawn(row * slotCount + slot);
@@ -271,14 +299,16 @@ export function applyHybridFixedDetail<Cloud extends HybridDetailCloud>(
   if (recheckCount > 0) {
     const targets = new Float64Array(recheckCount * 2);
     for (let site = 0; site < recheckCount; site += 1) {
+      if ((site & 0x1fff) === 0x1fff) yield "chunk";
       const slot = recheckSlots[site];
       targets[site * 2] = coordinates[slot * 2];
       targets[site * 2 + 1] = coordinates[slot * 2 + 1];
     }
-    const settledSample = sampler.sample(targets, HYBRID_DETAIL_SETTLE_ITERATIONS, sampleCount);
+    const settledSample = yield* sampleWith(sampler, targets, HYBRID_DETAIL_SETTLE_ITERATIONS, sampleCount, pace);
     if (settledSample) {
       stats.recheckSampled = true;
       for (let site = 0; site < recheckCount; site += 1) {
+        if ((site & 0x1fff) === 0x1fff) yield "chunk";
         const slot = recheckSlots[site];
         settled[slot] = 1;
         stats.rechecked += 1;
@@ -309,16 +339,19 @@ export function applyHybridFixedDetail<Cloud extends HybridDetailCloud>(
   }
 
   // 2. An accepted bulb's own sheet draws its points.
-  for (let point = 0; point < weights.length; point += 1) {
-    if (periods[point] <= sampleCount || !drawn(point)) continue;
-    if (outlines.contains(positions[point * 3], positions[point * 3 + 1], periods[point])) {
-      hide(point);
-      stats.suppressed += 1;
+  yield* chunked(weights.length, 1 << 17, (from, to) => {
+    for (let point = from; point < to; point += 1) {
+      if (periods[point] <= sampleCount || !drawn(point)) continue;
+      if (outlines.contains(positions[point * 3], positions[point * 3 + 1], periods[point])) {
+        hide(point);
+        stats.suppressed += 1;
+      }
     }
-  }
+  });
 
   // 3. Resample the long cycles.
-  const jobs = detailJobs(input, settled);
+  const jobs = yield* detailJobs(input, settled, pace);
+  yield "chunk";
   stats.sites = jobs?.original ?? 0;
   stats.children = jobs ? jobs.slots.length - jobs.original : 0;
   const bySlot = new Int32Array(slotCount).fill(-1);
@@ -326,11 +359,12 @@ export function applyHybridFixedDetail<Cloud extends HybridDetailCloud>(
   const extraCounts = new Uint8Array(jobs?.slots.length ?? 0);
   if (jobs) {
     stats.detailSampled = true;
-    stats.offGridSampled = moveOffGrid(input, jobs, stats);
+    stats.offGridSampled = yield* moveOffGrid(input, jobs, stats, pace);
     const { slots, input: sites, original } = jobs;
     const jobCount = slots.length;
     const childCount = new Uint8Array(original);
     for (let job = 0; job < jobCount; job += 1) {
+      if ((job & 0x1fff) === 0x1fff) yield "chunk";
       const slot = slots[job];
       const period = periods[slot];
       const child = job >= original;
@@ -349,6 +383,7 @@ export function applyHybridFixedDetail<Cloud extends HybridDetailCloud>(
       stats.added += extraCounts[job];
     }
     for (let job = 0; job < original; job += 1) {
+      if ((job & 0x1fff) === 0x1fff) yield "chunk";
       const slot = slots[job];
       if (bySlot[slot] !== job) continue;
       const period = periods[slot];
@@ -368,7 +403,8 @@ export function applyHybridFixedDetail<Cloud extends HybridDetailCloud>(
     drawnPoints += stats.added;
   }
 
-  const packed = packHybridDetail(cloud, jobs, bySlot, phases, extraCounts, drawnPoints);
+  yield "chunk";
+  const packed = yield* packHybridDetail(cloud, jobs, bySlot, phases, extraCounts, drawnPoints);
   return { cloud: packed, drawnPoints, stats };
 }
 
@@ -376,10 +412,11 @@ export function applyHybridFixedDetail<Cloud extends HybridDetailCloud>(
  * Sites of period 9 to 32 with their 32-sample resample, plus the child
  * sites; null when there are none or a resample failed.
  */
-function detailJobs<Cloud extends HybridDetailCloud>(
+function* detailJobs<Cloud extends HybridDetailCloud>(
   input: HybridFixedDetailInput<Cloud>,
   settled: Uint8Array,
-): DetailJobs | null {
+  pace: BuildPace,
+): PacedSteps<DetailJobs | null> {
   const { cloud, siteCoordinates: coordinates } = input;
   const { periods, weights, positions } = cloud;
   const slotCount = cloud.slotCount;
@@ -387,6 +424,7 @@ function detailJobs<Cloud extends HybridDetailCloud>(
   const sampleCount = cloud.sampleCount;
   let original = 0;
   for (let slot = 0; slot < slotCount; slot += 1) {
+    if ((slot & 0xffff) === 0xffff) yield "chunk";
     if (isDetailSite(slot)) original += 1;
   }
   if (original === 0) return null;
@@ -396,6 +434,7 @@ function detailJobs<Cloud extends HybridDetailCloud>(
   const parents = new Int32Array(childCap);
   let jobCount = 0;
   for (let slot = 0; slot < slotCount; slot += 1) {
+    if ((slot & 0x3fff) === 0x3fff) yield "chunk";
     if (!isDetailSite(slot)) continue;
     slots[jobCount] = slot;
     sites[jobCount * 2] = coordinates[slot * 2];
@@ -403,6 +442,7 @@ function detailJobs<Cloud extends HybridDetailCloud>(
     jobCount += 1;
   }
   for (let job = 0; job < original && jobCount - original < childCap; job += 1) {
+    if ((job & 0x1fff) === 0x1fff) yield "chunk";
     const slot = slots[job];
     if (
       slot >= raisedBase ||
@@ -425,6 +465,7 @@ function detailJobs<Cloud extends HybridDetailCloud>(
   const limit = HYBRID_DETAIL_PERIOD_LIMIT;
   const groups = new Map<number, number[]>();
   for (let job = 0; job < jobCount; job += 1) {
+    if ((job & 0x1fff) === 0x1fff) yield "chunk";
     const slot = slots[job];
     const iterations = job >= original || slot >= raisedBase || settled[slot]
       ? HYBRID_DETAIL_SETTLE_ITERATIONS
@@ -448,12 +489,14 @@ function detailJobs<Cloud extends HybridDetailCloud>(
   for (const [iterations, list] of groups) {
     const targets = new Float64Array(list.length * 2);
     for (let index = 0; index < list.length; index += 1) {
+      if ((index & 0x1fff) === 0x1fff) yield "chunk";
       targets[index * 2] = sites[list[index] * 2];
       targets[index * 2 + 1] = sites[list[index] * 2 + 1];
     }
-    const block = input.sampler.sample(targets, iterations, limit);
+    const block = yield* sampleWith(input.sampler, targets, iterations, limit, pace);
     if (!block) return null;
     for (let index = 0; index < list.length; index += 1) {
+      if ((index & 0x1fff) === 0x1fff) yield "chunk";
       jobs.periods[list[index]] = block.periods[index];
       jobs.escaped[list[index]] = block.escaped[index] ? 1 : 0;
     }
@@ -464,6 +507,7 @@ function detailJobs<Cloud extends HybridDetailCloud>(
         jobs.samples[to] = block.samples[from];
         jobs.sampleCentres[to] = block.sampleCentres[from];
       }
+      yield "chunk";
     }
   }
   return jobs;
@@ -486,11 +530,12 @@ function siteSpan(weight: number): number {
  * cell when the cycle there has the same period and no bulb sheet draws it.
  * Returns false when the resample failed and nothing moved.
  */
-function moveOffGrid<Cloud extends HybridDetailCloud>(
+function* moveOffGrid<Cloud extends HybridDetailCloud>(
   input: HybridFixedDetailInput<Cloud>,
   jobs: DetailJobs,
   stats: HybridFixedDetailStats,
-): boolean {
+  pace: BuildPace,
+): PacedSteps<boolean> {
   const { periods, weights } = input.cloud;
   const raisedBase = input.cloud.boundaryDetailBaseSlots;
   const jobCount = jobs.slots.length;
@@ -503,6 +548,7 @@ function moveOffGrid<Cloud extends HybridDetailCloud>(
   const offsets = new Float64Array(count * 2);
   let index = 0;
   for (let job = 0; job < jobs.original; job += 1) {
+    if ((job & 0x3fff) === 0x3fff) yield "chunk";
     if (!isMovable(job)) continue;
     const slot = jobs.slots[job];
     const span = slot >= raisedBase ? RAISED_TIER_SPAN : siteSpan(weights[slot]);
@@ -511,13 +557,16 @@ function moveOffGrid<Cloud extends HybridDetailCloud>(
     moved[index] = job;
     index += 1;
   }
-  const fresher = input.sampler.sample(
+  const fresher = yield* sampleWith(
+    input.sampler,
     offsets,
     HYBRID_DETAIL_SETTLE_ITERATIONS,
     HYBRID_DETAIL_FULL_CYCLE_LIMIT,
+    pace,
   );
   if (!fresher) return false;
   for (let site = 0; site < count; site += 1) {
+    if ((site & 0x1fff) === 0x1fff) yield "chunk";
     const job = moved[site];
     const period = periods[jobs.slots[job]];
     const re = offsets[site * 2];
@@ -544,14 +593,14 @@ function moveOffGrid<Cloud extends HybridDetailCloud>(
  * phases and places the rest, and every child, in runs of at most eight
  * elsewhere in its tier. Counters come from the packed arrays.
  */
-function packHybridDetail<Cloud extends HybridDetailCloud>(
+function* packHybridDetail<Cloud extends HybridDetailCloud>(
   cloud: Cloud,
   jobs: DetailJobs | null,
   bySlot: Int32Array,
   phases: Uint8Array,
   extraCounts: Uint8Array,
   drawnPoints: number,
-): Cloud {
+): PacedSteps<Cloud> {
   const sampleCount = cloud.sampleCount;
   const slotCount = cloud.slotCount;
   const { positions, periods, centres, boundaries, weights, sampleIndices } = cloud;
@@ -564,6 +613,7 @@ function packHybridDetail<Cloud extends HybridDetailCloud>(
   for (const [start, end] of [[0, raisedBase], [raisedBase, slotCount]]) {
     const packer = new SlotPacker(sampleCount);
     for (let slot = start; slot < end; slot += 1) {
+      if ((slot & 0x3fff) === 0x3fff) yield "chunk";
       const resampled = bySlot[slot] >= 0;
       for (let first = slot; first < entries.length; first += slotCount) {
         // A resampled site's rows share reveal ranks; its run starts at row 0.
@@ -585,6 +635,7 @@ function packHybridDetail<Cloud extends HybridDetailCloud>(
       }
     }
     for (let job = 0; job < jobCount && jobs; job += 1) {
+      if ((job & 0x1fff) === 0x1fff) yield "chunk";
       const slot = jobs.slots[job];
       if (slot < start || slot >= end) continue;
       for (let order = 0; order < extraCounts[job]; order += sampleCount) {
@@ -617,34 +668,36 @@ function packHybridDetail<Cloud extends HybridDetailCloud>(
     rowsBySampleIndex: new Uint32Array(sampleCount),
   };
   for (let row = 0; row < sampleCount; row += 1) {
-    for (let slot = 0; slot < kept; slot += 1) {
-      const code = entries[slot * sampleCount + row];
-      if (code === -1) continue;
-      const job = code >= 0 ? -1 : Math.floor((-2 - code) / ENTRY_ORDER_STRIDE);
-      const from = code >= 0 ? code : jobs?.slots[job];
-      if (from === undefined) throw new HybridDetailLayoutError("extra row without a site");
-      const to = row * kept + slot;
-      out.positions[to * 3] = positions[from * 3];
-      out.positions[to * 3 + 1] = positions[from * 3 + 1];
-      out.positions[to * 3 + 2] = positions[from * 3 + 2];
-      out.periods[to] = periods[from];
-      out.weights[to] = weights[from];
-      out.boundaries[to] = boundaries[from];
-      out.centres[to] = centres[from];
-      out.sampleIndices[to] = sampleIndices[from];
-      if (code < 0 && jobs) {
-        const child = job >= jobs.original;
-        const order = (-2 - code) % ENTRY_ORDER_STRIDE + (child ? 0 : sampleCount);
-        const period = out.periods[to];
-        const sample = job + hybridDetailPhase(phases[job], order, period) * jobCount;
-        out.positions[to * 3] = jobs.input[job * 2];
-        out.positions[to * 3 + 1] = jobs.input[job * 2 + 1];
-        out.positions[to * 3 + 2] = jobs.samples[sample];
-        out.centres[to] = jobs.sampleCentres[sample];
-        out.sampleIndices[to] = hybridDetailRevealRank(order, period);
+    yield* chunked(kept, 1 << 15, (from, to) => {
+      for (let slot = from; slot < to; slot += 1) {
+        const code = entries[slot * sampleCount + row];
+        if (code === -1) continue;
+        const job = code >= 0 ? -1 : Math.floor((-2 - code) / ENTRY_ORDER_STRIDE);
+        const from = code >= 0 ? code : jobs?.slots[job];
+        if (from === undefined) throw new HybridDetailLayoutError("extra row without a site");
+        const to = row * kept + slot;
+        out.positions[to * 3] = positions[from * 3];
+        out.positions[to * 3 + 1] = positions[from * 3 + 1];
+        out.positions[to * 3 + 2] = positions[from * 3 + 2];
+        out.periods[to] = periods[from];
+        out.weights[to] = weights[from];
+        out.boundaries[to] = boundaries[from];
+        out.centres[to] = centres[from];
+        out.sampleIndices[to] = sampleIndices[from];
+        if (code < 0 && jobs) {
+          const child = job >= jobs.original;
+          const order = (-2 - code) % ENTRY_ORDER_STRIDE + (child ? 0 : sampleCount);
+          const period = out.periods[to];
+          const sample = job + hybridDetailPhase(phases[job], order, period) * jobCount;
+          out.positions[to * 3] = jobs.input[job * 2];
+          out.positions[to * 3 + 1] = jobs.input[job * 2 + 1];
+          out.positions[to * 3 + 2] = jobs.samples[sample];
+          out.centres[to] = jobs.sampleCentres[sample];
+          out.sampleIndices[to] = hybridDetailRevealRank(order, period);
+        }
+        out.rowsBySampleIndex[out.sampleIndices[to]] += 1;
       }
-      out.rowsBySampleIndex[out.sampleIndices[to]] += 1;
-    }
+    });
   }
   const outBytes = Object.values(out).reduce((sum, array) => sum + array.byteLength, 0);
   return {

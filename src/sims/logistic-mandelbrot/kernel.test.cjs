@@ -38,6 +38,8 @@ require("node:module").registerHooks({
 const bulbs = require("../../app/orbitBulbs.ts");
 const hybridDetail = require("../../app/orbitHybridDetail.ts");
 const orbit3d = require("../../app/orbit3d.ts");
+const orbitSheets = require("../../app/orbitSheets.ts");
+const paced = require("../../../.test-build/app/pacedSteps.js");
 
 // Logistic conjugacy: x <- r*x*(1 - x) maps to z <- z^2 + c under
 // z = r/2 - r*x with c = (r/2)*(1 - r/2); inverting, r = 1 + sqrt(1 - 4c).
@@ -2734,34 +2736,77 @@ test("a lost context drops the held pass and finishBuild returns instead of spin
 const near = (actual, expected, message) =>
   assert.ok(Math.abs(actual - expected) < 1e-9, `${message}: ${actual} against ${expected}`);
 
-test("the sheets' light follows a smoothstep over 600 ms", () => {
-  assert.equal(orbit3d.ORBIT3D_SHEET_FADE_MS, 600);
-  assert.equal(orbit3d.orbit3dSheetFade(-20), 0);
-  assert.equal(orbit3d.orbit3dSheetFade(0), 0);
-  near(orbit3d.orbit3dSheetFade(150), 0.15625, "a quarter of the way");
-  near(orbit3d.orbit3dSheetFade(300), 0.5, "the middle");
-  assert.equal(orbit3d.orbit3dSheetFade(600), 1);
-  assert.equal(orbit3d.orbit3dSheetFade(5000), 1);
+test("the sheets' light follows the share of the build's work done, eases toward it and never falls", () => {
+  // What the sheets are due: a third for being shown, a third with the
+  // sampling, a quarter with the layout, and never the whole while work is left.
+  assert.equal(orbit3d.orbit3dSheetGoal(0, 0, null), 0);
+  near(orbit3d.orbit3dSheetGoal(600, 0, null), 0.175, "half their own share");
+  near(orbit3d.orbit3dSheetGoal(1200, 0, null), 0.35, "their own share");
+  near(orbit3d.orbit3dSheetGoal(9000, 0, null), 0.35, "no more for waiting alone");
+  near(orbit3d.orbit3dSheetGoal(1200, 0.5, null), 0.525, "half the sampling");
+  near(orbit3d.orbit3dSheetGoal(1200, 1, null), 0.7, "the sampling submitted");
+  near(orbit3d.orbit3dSheetGoal(1200, 0, 0), 0.7, "the sampling done");
+  near(orbit3d.orbit3dSheetGoal(1200, 0, 1000), 0.825, "half the layout");
+  near(orbit3d.orbit3dSheetGoal(60000, 1, 60000), 0.95, "work is still left");
+  for (let tenth = 0; tenth < 10; tenth += 1) {
+    assert.ok(
+      orbit3d.orbit3dSheetGoal(800, (tenth + 1) / 10, null) > orbit3d.orbit3dSheetGoal(800, tenth / 10, null),
+      "more work done is more light due",
+    );
+  }
+
+  // The light itself, a frame at a time toward a build with nothing left.
+  assert.equal(orbit3d.ORBIT3D_SHEET_FADE_MS, 2200);
+  const light = new orbit3d.SheetLight();
+  assert.equal(light.step(0, 1), 0, "the first frame is dark");
+  let previous = 0;
+  let at150 = 0;
+  let wholeAt = null;
+  for (let ms = 10; ms <= 4000; ms += 10) {
+    const now = light.step(10, 1);
+    assert.ok(now >= previous, `never falls, at ${ms} ms`);
+    assert.ok(now - previous <= 10 / orbit3d.ORBIT3D_SHEET_FADE_MS + 0.0051, `no jump at ${ms} ms`);
+    if (ms === 150) at150 = now;
+    if (wholeAt === null && now === 1) wholeAt = ms;
+    previous = now;
+  }
+  assert.ok(at150 > 0 && at150 < 0.15, `still faint after 150 ms: ${at150}`);
+  assert.ok(wholeAt !== null && wholeAt >= 2100, `whole no sooner than the fade allows: ${wholeAt}`);
+  assert.equal(light.step(10, 1), 1);
+
+  // A goal that stands still holds the light below it; one that drops leaves it where it was.
+  const held = new orbit3d.SheetLight();
+  for (let ms = 0; ms < 6000; ms += 10) held.step(10, 0.35);
+  const plateau = held.step(10, 0.35);
+  assert.ok(plateau > 0.34 && plateau <= 0.35, `waits at the light it is due: ${plateau}`);
+  for (let ms = 0; ms < 2000; ms += 10) assert.equal(held.step(10, 0), plateau, "never falls");
+  for (let ms = 0; ms < 6000; ms += 10) held.step(10, 0.95);
+  assert.ok(held.step(10, 0.95) < 1, "not whole while work is left");
+  for (let ms = 0; ms < 3000; ms += 10) held.step(10, 1);
+  assert.equal(held.step(10, 1), 1, "whole once the build has nothing left");
+
   // The tone map's gamma is undone, so the light on screen follows the curve.
   assert.equal(orbit3d.orbit3dEnergyForLight(0), 0);
   near(orbit3d.orbit3dEnergyForLight(0.5), 0.5 ** 2.2, "half the light");
   assert.equal(orbit3d.orbit3dEnergyForLight(1), 1);
 });
 
-test("the share of points in is the fourth power of the time over 3 s", () => {
-  assert.equal(orbit3d.ORBIT3D_POINT_ARRIVAL_MS, 3000);
+test("the share of points in is the square of the time over 5 s", () => {
+  assert.equal(orbit3d.ORBIT3D_POINT_ARRIVAL_MS, 5000);
   const [startWhole, startBegun] = orbit3d.orbit3dPointArrival(0);
   assert.equal(startWhole, 0);
-  assert.ok(startBegun > 0 && startBegun < 1e-4, "next to nothing has begun on the first frame");
-  const [middleWhole, middleBegun] = orbit3d.orbit3dPointArrival(1500);
-  near(middleWhole, 1 / 16, "the middle");
-  near(middleBegun, ((1500 + orbit3d.ORBIT3D_POINT_RAMP_MS) / 3000) ** 4, "one ramp ahead");
-  const [endWhole, endBegun] = orbit3d.orbit3dPointArrival(3000);
+  assert.ok(startBegun > 0 && startBegun < 0.002, "next to nothing has begun on the first frame");
+  const [earlyWhole] = orbit3d.orbit3dPointArrival(750);
+  assert.ok(earlyWhole < 0.03, "well under half way after 750 ms");
+  const [middleWhole, middleBegun] = orbit3d.orbit3dPointArrival(2500);
+  near(middleWhole, 1 / 4, "the middle");
+  near(middleBegun, ((2500 + orbit3d.ORBIT3D_POINT_RAMP_MS) / 5000) ** 2, "one ramp ahead");
+  const [endWhole, endBegun] = orbit3d.orbit3dPointArrival(5000);
   assert.equal(endWhole, 1);
   assert.ok(endBegun > 1, "the last point in the order is whole at the end");
   assert.equal(orbit3d.orbit3dPointArrival(9000)[0], 1);
   let previous = -1;
-  for (let ms = 0; ms <= 3000; ms += 50) {
+  for (let ms = 0; ms <= 5000; ms += 50) {
     const [whole, begun] = orbit3d.orbit3dPointArrival(ms);
     assert.ok(whole > previous && begun > whole, `rising, with a ramp, at ${ms} ms`);
     previous = whole;
@@ -2802,35 +2847,53 @@ function arrivingBuild(options) {
   return lifecycle;
 }
 
-test("a build's sheets and points ease in and it reports building until they are whole", () => {
+test("a build's sheets brighten with its work, its points ease in, and it reports building until they are whole", () => {
   const { renderer } = arrivingBuild();
   assert.equal(renderer.easedArrival, true);
+  // The sampling begun beside the sheets is what their light follows.
+  const pace = { sync: false, progress: 0 };
+  renderer.sheetWait = { pace, doneAt: null };
   assert.equal(renderer.sheetFadeAt(100), 0);
-  assert.equal(renderer.sheetFadeAt(116), 0);
-  near(renderer.sheetFadeAt(416), 0.5, "the sheets' middle");
-  assert.equal(renderer.pointPassHeld(416), true);
-  assert.equal(renderer.sheetFadeAt(716), 1);
-  assert.equal(renderer.pointPassHeld(716), true, "the whole frame has not been presented yet");
-  assert.equal(renderer.sheetFadeAt(733), 1);
-  assert.equal(renderer.pointPassHeld(733), false);
+  assert.equal(renderer.sheetFadeAt(116), 0, "the first frame's own cost is not counted");
+  let previous = 0;
+  const frame = (now) => {
+    const fade = renderer.sheetFadeAt(now);
+    assert.ok(fade >= previous, `the sheets never dim, at ${now} ms`);
+    previous = fade;
+    return fade;
+  };
+  for (let now = 132; now <= 4116; now += 16) frame(now);
+  assert.ok(previous > 0.3 && previous <= 0.35, `a third of the light with no sampling done: ${previous}`);
+  assert.equal(renderer.pointPassHeld(1000), true, "the points wait for sheets short of their light");
+  assert.equal(renderer.pointPassHeld(2499), true);
+  assert.equal(renderer.pointPassHeld(2500), false, "but no longer than 2.4 s from the sheets' first frame");
+  pace.progress = 1;
+  for (let now = 4132; now <= 8116; now += 16) frame(now);
+  assert.ok(previous > 0.65 && previous <= 0.7, `two thirds with the sampling submitted: ${previous}`);
+  renderer.sheetWait.doneAt = 8116;
+  for (let now = 8132; now <= 14116; now += 16) frame(now);
+  assert.ok(previous > 0.9 && previous < 1, `nearly whole while the points are laid out: ${previous}`);
 
   renderer.building = false;
   renderer.fullPointCount = 1000;
-  assert.deepEqual(renderer.pointArrivalAt(6000).map((share) => share > 0), [false, true]);
-  renderer.pointArrivalAt(6016);
-  near(renderer.pointArrivalAt(7516)[0], 1 / 16, "the points' middle");
+  assert.deepEqual(renderer.pointArrivalAt(20000).map((share) => share > 0), [false, true]);
+  renderer.pointArrivalAt(20016);
+  near(renderer.pointArrivalAt(22516)[0], 1 / 4, "the points' middle");
   assert.equal(renderer.stats.building, true, "the cloud is uploaded but still arriving");
   assert.equal(renderer.stats.pointsArriving, true);
   assert.equal(renderer.ready, true, "ready keeps its meaning");
-  assert.deepEqual(renderer.pointArrivalAt(9016), [0, 0], "whole: the shader's window closes");
+  for (let now = 14132; now <= 17116; now += 16) frame(now);
+  assert.equal(previous, 1, "the sheets are whole once the build has nothing left");
+  assert.deepEqual(renderer.pointArrivalAt(25016), [0, 0], "whole: the shader's window closes");
 });
 
-test("the point pass waits for the sheets' fade, at most 0.7 s, and not for sheets never drawn", () => {
+test("the point pass waits for sheets short of their light, at most 2.4 s, and not for sheets never drawn", () => {
+  assert.equal(orbit3d.ORBIT3D_POINT_PASS_MAX_WAIT_MS, 2400);
   assert.equal(orbit3d.orbit3dPointPassHeld(null, 0), false);
   assert.equal(orbit3d.orbit3dPointPassHeld(0, 0), true);
   assert.equal(orbit3d.orbit3dPointPassHeld(640, 1), true);
   assert.equal(orbit3d.orbit3dPointPassHeld(650, 2), false);
-  assert.equal(orbit3d.orbit3dPointPassHeld(699, 0), true);
+  assert.equal(orbit3d.orbit3dPointPassHeld(2399, 0), true);
   assert.equal(orbit3d.orbit3dPointPassHeld(orbit3d.ORBIT3D_POINT_PASS_MAX_WAIT_MS, 0), false);
 });
 
@@ -2945,4 +3008,309 @@ test("one frame carries at most 0.1 s of camera, sweep and reveal motion", () =>
   assert.equal(orbit3d.orbit3dFrameMotion(4.9), 0.1, "a busy frame pauses the motion");
   assert.equal(orbit3d.orbit3dFrameMotion(0), 0);
   assert.equal(orbit3d.orbit3dFrameMotion(-1), 0);
+});
+
+// A page's clock driven by hand, for a paced run: frames, timers and queued
+// slices run only when the test says so.
+function manualPage() {
+  let nextHandle = 1;
+  let now = 0;
+  const frames = new Map();
+  const timers = new Map();
+  const queued = [];
+  return {
+    clock: {
+      now: () => now,
+      requestFrame(run) { frames.set(nextHandle, run); nextHandle += 1; return nextHandle - 1; },
+      cancelFrame(handle) { frames.delete(handle); },
+      setTimer(run) { timers.set(nextHandle, run); nextHandle += 1; return nextHandle - 1; },
+      clearTimer(handle) { timers.delete(handle); },
+      queue(run) { queued.push(run); },
+    },
+    frame(ms = 16) {
+      now += ms;
+      const due = [...frames.values()];
+      frames.clear();
+      for (const run of due) run();
+    },
+    slices() {
+      let ran = 0;
+      while (queued.length > 0 && ran < 10000) { queued.shift()(); ran += 1; }
+      return ran;
+    },
+    pending: () => frames.size + timers.size + queued.length,
+  };
+}
+
+test("a paced run works between frames, and a step that throws stops it for good", () => {
+  const page = manualPage();
+  const done = [];
+  const failures = [];
+  const steps = function* () {
+    done.push("first");
+    yield "chunk";
+    done.push("second");
+    yield "frame";
+    done.push("third");
+    throw new Error("a step failed");
+  };
+  const run = new paced.PacedRun(steps(), { sync: false }, () => true, (error) => failures.push(error.message), page.clock);
+  assert.deepEqual(done, [], "nothing runs before the first frame");
+  page.frame();
+  page.slices();
+  assert.deepEqual(done, ["first", "second"], "chunks follow one another; a frame step waits");
+  assert.equal(run.running, true);
+  page.frame();
+  page.slices();
+  assert.deepEqual(done, ["first", "second", "third"]);
+  assert.deepEqual(failures, ["a step failed"], "the failure is reported once");
+  assert.equal(run.running, false);
+  assert.equal(page.pending(), 0, "no frame, timer or slice is left scheduled");
+  page.frame();
+  page.frame();
+  assert.equal(page.slices(), 0);
+  assert.deepEqual(failures, ["a step failed"]);
+  assert.equal(run.finish(), false, "nothing is left to drain");
+
+  // A throw while a drain runs the steps straight through is reported the same way.
+  const drained = [];
+  const failing = function* () {
+    yield "frame";
+    throw new Error("failed in the drain");
+  };
+  const other = new paced.PacedRun(failing(), { sync: false }, () => true, (error) => drained.push(error.message), page.clock);
+  assert.equal(other.finish(), true);
+  assert.deepEqual(drained, ["failed in the drain"]);
+  assert.equal(other.running, false);
+  assert.equal(page.pending(), 0);
+
+  // A run whose build is no longer current drops its steps and schedules nothing.
+  let current = true;
+  let released = 0;
+  const holding = function* () {
+    try {
+      for (;;) yield "frame";
+    } finally {
+      released += 1;
+    }
+  };
+  const stale = new paced.PacedRun(holding(), { sync: false }, () => current, () => assert.fail("no failure"), page.clock);
+  page.frame();
+  current = false;
+  page.frame();
+  assert.equal(stale.running, false);
+  assert.equal(released, 1, "what the steps held is released");
+  assert.equal(page.pending(), 0);
+});
+
+test("finishBuild drains a paced point pass at once: no wait for the sheets, full strength on the next frame", () => {
+  const { renderer } = arrivingBuild();
+  const page = manualPage();
+  let waited = 0;
+  let passes = 0;
+  renderer.sheetFadeAt(100);
+  const pace = { sync: false };
+  // The point pass as the build writes it: its work, then the wait for the sheets' light.
+  const pass = function* () {
+    yield "chunk";
+    while (!pace.sync && renderer.pointPassHeld(200)) {
+      waited += 1;
+      yield "frame";
+    }
+    passes += 1;
+    renderer.building = false;
+    renderer.fullPointCount = 1000;
+  };
+  renderer.pointPass = new paced.PacedRun(pass(), pace, () => true, () => assert.fail("no failure"), page.clock);
+  for (let frame = 0; frame < 5; frame += 1) {
+    page.frame();
+    page.slices();
+  }
+  assert.equal(passes, 0, "held while the sheets brighten");
+  const waitedBefore = waited;
+  assert.ok(waitedBefore >= 4);
+  renderer.finishBuild();
+  assert.equal(passes, 1);
+  assert.equal(waited, waitedBefore, "the drain adds no wait");
+  assert.equal(renderer.building, false);
+  assert.equal(page.pending(), 0, "the pacing loop has stopped");
+  assert.equal(renderer.sheetFadeAt(120), 1);
+  assert.deepEqual(renderer.pointArrivalAt(120), [0, 0]);
+  assert.equal(renderer.stats.building, false);
+  assert.equal(renderer.stats.pointsArriving, false);
+});
+
+test("cancelBuild stops the workers and both paced runs, and a late slice does nothing", () => {
+  const { renderer } = arrivingBuild();
+  const page = manualPage();
+  let stopped = 0;
+  let steps = 0;
+  const work = function* () {
+    for (;;) {
+      steps += 1;
+      yield "frame";
+    }
+  };
+  renderer.stopWorkers = () => { stopped += 1; };
+  renderer.pointPass = new paced.PacedRun(work(), { sync: false }, () => true, () => assert.fail("no failure"), page.clock);
+  renderer.cloudPass = new paced.PacedRun(work(), { sync: false }, () => true, () => assert.fail("no failure"), page.clock);
+  page.frame();
+  assert.equal(steps, 2);
+  renderer.cancelBuild();
+  assert.equal(stopped, 1, "the workers are terminated");
+  assert.equal(renderer.stopWorkers, null);
+  assert.equal(renderer.pointPass, null);
+  assert.equal(renderer.cloudPass, null);
+  assert.equal(page.pending(), 0, "pending slices are dropped");
+  page.frame();
+  page.slices();
+  assert.equal(steps, 2);
+});
+
+test("the steady frame interval is a median, which one slow frame cannot move", () => {
+  const pulse = new paced.FramePulse();
+  assert.ok(Math.abs(pulse.baselineMs - 1000 / 60) < 1e-9, "60 Hz until frames say otherwise");
+  for (let frame = 0; frame < 40; frame += 1) pulse.record(16.7);
+  assert.equal(pulse.baselineMs, 16.7);
+  const mark = pulse.count;
+  assert.equal(pulse.worstSince(mark), 0, "no frame since the mark");
+  pulse.record(500);
+  assert.equal(pulse.baselineMs, 16.7, "one slow frame leaves the baseline where it was");
+  assert.equal(pulse.worstSince(mark), 500);
+  pulse.record(16.7);
+  assert.equal(pulse.worstSince(mark), 500);
+  assert.equal(pulse.worstSince(pulse.count - 1), 16.7, "an earlier frame's lateness is not a later tile's");
+  for (let frame = 0; frame < 14; frame += 1) pulse.record(33.4);
+  assert.equal(pulse.baselineMs, 16.7, "a run shorter than half the window does not move it either");
+  for (let frame = 0; frame < 4; frame += 1) pulse.record(33.4);
+  assert.equal(pulse.baselineMs, 33.4, "a page that settles at another rate does");
+  const fast = new paced.FramePulse();
+  for (let frame = 0; frame < 40; frame += 1) fast.record(2);
+  assert.equal(fast.baselineMs, 8, "never taken as faster than 120 Hz");
+});
+
+test("a sampling tile shrinks for its own lateness only: one slow frame does not shrink it, sustained lateness does, and it recovers", () => {
+  const LEAST = 1000;
+  const MOST = 8000;
+  const frame = 16.7;
+  // A tile's flight is seen a frame at a time: back at the first look, or the fifth.
+  const prompt = (work, worstFrameMs = frame) =>
+    ({ work, flightMs: frame, worstFrameMs, baselineMs: frame });
+  const pacing = paced.firstTilePacing(LEAST);
+  assert.deepEqual(pacing, { work: LEAST, growth: 1.5, lateTiles: 0 });
+
+  // On time: grows quickly at first, up to the most.
+  paced.paceTile(pacing, prompt(pacing.work), LEAST, MOST);
+  assert.equal(pacing.work, 1500);
+  paced.paceTile(pacing, prompt(pacing.work), LEAST, MOST);
+  assert.equal(pacing.work, 2250);
+
+  // One slow frame beside a tile that was back promptly: something else's doing.
+  paced.paceTile(pacing, prompt(pacing.work, 500), LEAST, MOST);
+  assert.equal(pacing.work, 2250, "one slow frame does not shrink the tile");
+  assert.equal(pacing.growth, 1.5);
+  paced.paceTile(pacing, prompt(pacing.work), LEAST, MOST);
+  assert.equal(pacing.work, 3375, "and the next tile on time grows as before");
+  assert.equal(pacing.lateTiles, 0);
+
+  // Late frames for a second tile running: sustained, so the tile gives way.
+  paced.paceTile(pacing, prompt(pacing.work, 40), LEAST, MOST);
+  assert.equal(pacing.work, 3375);
+  paced.paceTile(pacing, prompt(pacing.work, 40), LEAST, MOST);
+  assert.equal(pacing.work, Math.floor(3375 * 0.6), "sustained lateness shrinks it");
+  assert.equal(pacing.growth, 1.15, "and it edges up from then on");
+
+  // Recovery: on time again, it grows back, slowly.
+  const shrunk = pacing.work;
+  paced.paceTile(pacing, prompt(pacing.work), LEAST, MOST);
+  assert.equal(pacing.work, Math.ceil(shrunk * 1.15));
+  for (let tile = 0; tile < 40; tile += 1) paced.paceTile(pacing, prompt(pacing.work), LEAST, MOST);
+  assert.equal(pacing.work, MOST, "up to the most and no further");
+
+  // A tile slow to come back was too large whatever the frames did, and gives way at once.
+  paced.paceTile(pacing, { work: pacing.work, flightMs: 5 * frame, worstFrameMs: frame, baselineMs: frame }, LEAST, MOST);
+  assert.equal(pacing.work, Math.floor(MOST * 0.6));
+  for (let tile = 0; tile < 20; tile += 1) {
+    paced.paceTile(pacing, { work: pacing.work, flightMs: 5 * frame, worstFrameMs: 90, baselineMs: frame }, LEAST, MOST);
+  }
+  assert.equal(pacing.work, LEAST, "down to the least and no further");
+
+  // Back after three frames, with frames on time: neither too large nor room for more.
+  paced.paceTile(pacing, { work: 4000, flightMs: 3 * frame, worstFrameMs: frame, baselineMs: frame }, LEAST, MOST);
+  assert.equal(pacing.work, LEAST);
+
+  // No frame fell in the tile's flight: nothing was late.
+  const quiet = paced.firstTilePacing(LEAST);
+  paced.paceTile(quiet, { work: LEAST, flightMs: 4, worstFrameMs: 0, baselineMs: frame }, LEAST, MOST);
+  assert.equal(quiet.work, 1500);
+});
+
+test("the sheet build gives the same sheets and sites run whole, or split across builds, sliced and resumed", () => {
+  const job = {
+    inputWidth: 256,
+    inputHeight: 256,
+    sampleCount: 8,
+    warmupIterations: 200,
+    orbitScale: 0.56,
+    pixelsPerWorld: 900 / (2 * 0.35 * Math.tan(Math.PI / 4.8 / 2)),
+    bulbSheets: true,
+  };
+  const digest = (stage, scans) => {
+    const hash = crypto.createHash("sha256");
+    const arrays = [
+      ...Object.values(stage.mesh),
+      ...Object.values(stage.fields),
+      stage.meshPeriods,
+      stage.bandBaseCells,
+      stage.chaoticBaseCells,
+      ...Object.values(scans.band),
+      ...Object.values(scans.cloud),
+    ];
+    for (const array of arrays) {
+      hash.update(new Uint8Array(array.buffer, array.byteOffset, array.byteLength));
+    }
+    const { fields, mesh, meshPeriods, bandBaseCells, chaoticBaseCells, meshMs, ...plain } = stage;
+    hash.update(JSON.stringify(plain));
+    return hash.digest("hex");
+  };
+
+  const whole = orbitSheets.createSheetBuild(job);
+  const wholeStage = whole.runSheets(Number.POSITIVE_INFINITY);
+  assert.equal(wholeStage.meshFailed, false);
+  assert.ok(wholeStage.mesh.indices.length > 100_000, "a mesh was built");
+  assert.ok(wholeStage.bulbOutlines.length > 0, "with bulb sheets");
+  assert.equal(orbitSheets.sheetParentMesh(wholeStage).indices.length, wholeStage.parentIndices);
+  const wholeScans = whole.runScans(Number.POSITIVE_INFINITY);
+  assert.ok(wholeScans.band.interiors.length > 0 && wholeScans.cloud.interiors.length > 0);
+  const expected = digest(wholeStage, wholeScans);
+
+  // As the workers run it: three builds share the coarse rows, the first
+  // takes the others' and builds the sheets a slice at a time.
+  const lead = orbitSheets.createSheetBuild(job);
+  lead.sampleRows(0, 3);
+  lead.adoptRows([1, 2].map((index) => {
+    const helper = orbitSheets.createSheetBuild(job);
+    helper.sampleRows(index, 3);
+    const rows = helper.packRows(index, 3);
+    return structuredClone(rows, { transfer: orbitSheets.sheetRowsTransfer(rows) });
+  }));
+  let stage = lead.runSheets(8);
+  let slices = 1;
+  while (!stage) {
+    stage = lead.runSheets(8);
+    slices += 1;
+  }
+  assert.ok(slices > 3, "the build really was sliced");
+  // The stage crosses to the page, which finds the sites from it alone.
+  const message = orbitSheets.sheetStageMessage(stage);
+  const received = structuredClone(message.stage, { transfer: message.transfer });
+  const resumed = orbitSheets.createSheetBuild(job, received);
+  assert.equal(resumed.runSheets(0), received, "a resumed build has its sheets");
+  let scans = resumed.runScans(8);
+  while (!scans) scans = resumed.runScans(8);
+  assert.equal(digest(received, scans), expected);
+  // And the worker, which kept its own copy of what the scans read, finds the same.
+  const leadScans = lead.runScans(Number.POSITIVE_INFINITY);
+  assert.deepEqual(leadScans.band.xy, scans.band.xy);
+  assert.deepEqual(leadScans.cloud.samples, scans.cloud.samples);
 });

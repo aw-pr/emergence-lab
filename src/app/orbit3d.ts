@@ -16,12 +16,44 @@ import {
   POINT_BUDGETS,
   gpuPointBudgetFor,
 } from "./orbitPointBudgets.ts";
+import { type BuildPace, PacedRun, type PacedSteps, chunked, runSteps, syncPace } from "./pacedSteps.ts";
+import {
+  BALANCED_CELL_CEILING,
+  HIGH_CELL_CEILING,
+  ORBIT_SURFACE_CLOUD_BAND_CELLS,
+  PERFORMANCE_CELL_CEILING,
+  REFINE_SUBDIVISION,
+  ULTRA_CELL_CEILING,
+  createSheetBuild,
+  gridCoordinate,
+  sheetBulbOutlines,
+  sheetParentMesh,
+  sheetReader,
+  sheetRowsTransfer,
+  surfaceGridSizeFor,
+  unpackSheetSites,
+  type SheetBuild,
+  type SheetJob,
+  type SheetScans,
+  type SheetStage,
+  type SheetWorkerReply,
+  type SheetWorkerRequest,
+} from "./orbitSheets.ts";
+export {
+  ORBIT_SURFACE_ANALYTIC_CHORD_ERROR_C,
+  ORBIT_SURFACE_BAND_CANDIDATE_SUBDIVISION,
+  ORBIT_SURFACE_BAND_SAMPLES_PER_CELL,
+  ORBIT_SURFACE_BAND_SAMPLE_SPAN_CELLS,
+  ORBIT_SURFACE_CLOUD_BAND_CELLS,
+  ORBIT_SURFACE_DISSOLVE_BAND_CELLS,
+} from "./orbitSheets.ts";
 import { resolveOrbitRefinement } from "./orbitRefinement.ts";
 export { REFINE_BUDGET_FRACTION } from "./orbitRefinement.ts";
 import {
   OrbitSampler,
   boundaryDistanceField,
   buildGpuOrbitCloud,
+  buildGpuOrbitCloudSteps,
   readRefineJobs,
   reservoirSlot,
   type OrbitCloudBuffers,
@@ -36,49 +68,17 @@ import {
   subCellCentres,
 } from "./orbitRefineLevels.ts";
 import {
-  buildOrbitSurface,
-  locateOrbitSurfaceSeams,
-  orbitChildSeamHeights,
-  orbitContactRoot,
-  pickOrbitTipSnaps,
-  type OrbitTipSeam,
-  isOrbitSurfaceCloudBandSample,
-  orbitSurfaceCurveContains,
-  orbitSurfaceCloudRefinementOffsets,
   orbitSurfaceDissolveCoverage,
   orbitSurfaceDiagnosticMode,
-  ORBIT_SURFACE_MAX_HEIGHT_JUMP,
   type OrbitSurfaceDiagnosticMode,
-  type OrbitSurfaceBoundaryPolyline,
-  type OrbitSurfaceCurveProximity,
-  type OrbitSurfaceBuildOptions,
-  type OrbitSurfaceCells,
   type OrbitSurfaceMesh,
-  type OrbitSurfaceRefinedCell,
   type OrbitSurfaceSample,
 } from "./orbitSurface.ts";
-import {
-  buildOrbitSurfaceComponentCatalogue,
-  classifyOrbitSurfaceComponent,
-  writeOrbitSurfaceCycleSamples,
-  type OrbitSurfaceComponentClassification,
-} from "./orbitSurfaceComponents.ts";
-import { traceOrbitSurfaceComponentCatalogue } from "./orbitSurfaceCurves.ts";
 import { INSIDE_OUT_GLSL } from "./orbitColour.ts";
-import {
-  blurredMaskDistance,
-  componentBoundaryDistance,
-  continueCycle,
-  continueCycleBranch,
-} from "./hybridEdge.ts";
-import {
-  appendOrbitBulbSheets,
-  type OrbitBulbMeshResult,
-} from "./orbitBulbs.ts";
 import {
   HYBRID_DETAIL_SAMPLE_COUNT,
   ORBIT_CYCLE_SELECTOR_GLSL,
-  applyHybridFixedDetail,
+  applyHybridFixedDetailSteps,
 } from "./orbitHybridDetail.ts";
 import {
   SlotPacker,
@@ -86,7 +86,6 @@ import {
   distinctPointCount,
   estimatePackedRowsPerCell,
 } from "./orbitPacking.ts";
-import { cycleHierarchy } from "./orbitHierarchy.ts";
 import { deriveQuantizedCentres } from "./prebakedCentre.ts";
 
 const POINT_VERTEX_SHADER = `#version 300 es
@@ -951,20 +950,6 @@ void main() {
 }
 `;
 
-// Grid dimensions are rounded independently, so allow one percent around the
-// preset ceilings when recovering the active quality tier from their product.
-const PERFORMANCE_CELL_CEILING = Math.ceil(384 * 384 * 1.01);
-const BALANCED_CELL_CEILING = Math.ceil(640 * 640 * 1.01);
-const HIGH_CELL_CEILING = Math.ceil(960 * 960 * 1.01);
-const ULTRA_CELL_CEILING = Math.ceil(1280 * 1280 * 1.01);
-const SURFACE_GRID_SIZES = {
-  performance: 192,
-  balanced: 256,
-  high: 384,
-  ultra: 512,
-  extreme: 768,
-} as const;
-
 const SURVIVING_CELL_ESTIMATE = 0.22;
 
 // Every bulb's period-doubling cascade continues without bound toward its
@@ -977,10 +962,6 @@ const SURVIVING_CELL_ESTIMATE = 0.22;
 // branches. Sub-cells that are still tails are re-sampled once more at a
 // second level (orbitRefineLevels.ts decides which, and what each level
 // weighs).
-const REFINE_SUBDIVISION = 3;
-const HYBRID_CLOUD_REFINEMENT_OFFSETS = orbitSurfaceCloudRefinementOffsets(
-  REFINE_SUBDIVISION,
-);
 const REFINE_WARMUP_MULTIPLIER = 4;
 // Slightly above 1/subdivision² energy parity so the resolved tails read a
 // touch brighter than the fuzz they replace without blowing out under
@@ -1004,42 +985,15 @@ export const EXTREME_BOUNDARY_DETAIL_RING = 4;
 const BOUNDARY_DETAIL_POINT_WEIGHT = 0.05;
 
 const BUILD_SLICE_MS = 8;
-/** Cells the sheet mesh is widened past its data edge before the cut. */
-const SHEET_EDGE_DILATION_CELLS = 2;
+/** Longest the point pass works on the band and cloud sites before it lets a frame through. */
+const SCAN_SLICE_MS = 4;
+/** Most background workers one sheet build spreads its coarse rows over. */
+const SHEET_WORKER_LIMIT = 4;
+/** Workers that have sent nothing for this long are given up, and the page does their work. */
+const SHEET_WORKER_SILENCE_MS = 15_000;
 /** Width in device pixels of the feather across the cut outline. */
 const SHEET_EDGE_FEATHER_PX = 2.5;
 const SURFACE_EDGE_FIELD_TEXTURE_UNIT = 4;
-/** Gaussian blur, in cells, behind the sampled mask's outline distance. */
-const SHEET_EDGE_MASK_SIGMA_CELLS = 0.85;
-/** The outline distance field is clamped to this many cells either side. */
-const SHEET_EDGE_FIELD_LIMIT_CELLS = 3;
-/** A root found further than this from its seam belongs to another contact. */
-const TIP_SEARCH_CELLS = 6;
-/**
- * A quad within the band of the outline, or beside a seam, is subdivided
- * until its bilinear heights sit within the budget of the exact cycle at the
- * camera's distance clamp, up to the depth and the total leaf count.
- */
-const SHEET_HEIGHT_REFINE_BAND_CELLS = 2.5;
-const SHEET_HEIGHT_ERROR_PX = 0.5;
-const SHEET_HEIGHT_REFINE_DEPTH = 3;
-const SHEET_HEIGHT_LEAF_BUDGET = 120_000;
-/**
- * Fractional sample points are keyed on a lattice of this many steps per
- * cell, fine enough for every refinement leaf corner and probe midpoint.
- */
-const SURFACE_POINT_KEY_STEPS = 2 ** 14;
-/** Sheet-side fade width. Unchanged from stage 52 so the sheets read as reviewed. */
-export const ORBIT_SURFACE_DISSOLVE_BAND_CELLS = 8;
-/**
- * Cloud-side band width. Wider than the sheet fade so the mist reaches further
- * out from every silhouette; both ramps still come from the one shared
- * coverage function, only the width differs.
- */
-export const ORBIT_SURFACE_CLOUD_BAND_CELLS = 12;
-export const ORBIT_SURFACE_BAND_CANDIDATE_SUBDIVISION = 7;
-export const ORBIT_SURFACE_BAND_SAMPLES_PER_CELL = 16;
-export const ORBIT_SURFACE_BAND_SAMPLE_SPAN_CELLS = 0.75;
 /**
  * Energy carried by one added sub-cell site relative to the coarse site it
  * surrounds. Chosen from the harness sweep so total band energy stays within a
@@ -1048,16 +1002,6 @@ export const ORBIT_SURFACE_BAND_SAMPLE_SPAN_CELLS = 0.75;
  * spent on density rather than on brightness.
  */
 export const ORBIT_SURFACE_BAND_SAMPLE_WEIGHT = 0.5;
-export const ORBIT_SURFACE_ANALYTIC_CHORD_ERROR_C = 0.00075;
-const ORBIT_SURFACE_ANALYTIC_TRIM_INFLUENCE_CELLS = 12;
-/**
- * A curve-derived distance may replace the sampled distance field only when
- * the two agree to within this many cells. Where a traced polyline diverges
- * from the sampled sheet edge (a sparse trace closing an arc with a chord),
- * the curve distance is wrong by many cells and the sampled field must win,
- * or the dissolve band and the edge cloud band migrate to the bogus chord.
- */
-const ORBIT_SURFACE_ANALYTIC_AGREEMENT_CELLS = 2;
 const CAMERA_FIELD_OF_VIEW = Math.PI / 4.8;
 const CAMERA_NEAR_PLANE = 0.05;
 const CAMERA_FAR_PLANE = 20;
@@ -1418,18 +1362,62 @@ const ANIMATION_FRAME_CLOCK: FrameClock = {
   cancel: (handle) => cancelAnimationFrame(handle),
 };
 
-export const ORBIT3D_SHEET_FADE_MS = 600;
-// The point pass blocks the page for seconds, so it waits for the sheets'
-// fade to be presented whole, and never longer than this.
-export const ORBIT3D_POINT_PASS_MAX_WAIT_MS = 700;
-export const ORBIT3D_POINT_ARRIVAL_MS = 3000;
+/** The sheets' light takes at least this long from nothing to whole. */
+export const ORBIT3D_SHEET_FADE_MS = 2200;
+/** How closely the sheets' light follows what it is due; a time constant. */
+const ORBIT3D_SHEET_EASE_MS = 350;
+/** The time over which the sheets earn the first share of their light just by being shown. */
+const ORBIT3D_SHEET_OWN_MS = 1200;
+/** The time the point layout is taken to need once the sampling is done. */
+const ORBIT3D_SHEET_LAYOUT_MS = 2000;
+// The finished points wait for sheets still short of their light, and never
+// longer than this after the sheets' first frame.
+export const ORBIT3D_POINT_PASS_MAX_WAIT_MS = 2400;
+export const ORBIT3D_POINT_ARRIVAL_MS = 5000;
+const ORBIT3D_POINT_SHARE_POWER = 2;
+/** Bytes of point data one upload step hands over. */
+const POINT_UPLOAD_BYTES = 1 << 22;
 export const ORBIT3D_POINT_RAMP_MS = 200;
 export const ORBIT3D_MAX_FRAME_MOTION_SECONDS = 0.1;
 
-/** The sheets' light on screen, 0 to 1, a time into their fade. */
-export function orbit3dSheetFade(elapsedMs: number): number {
-  const t = Math.min(1, Math.max(0, elapsedMs / ORBIT3D_SHEET_FADE_MS));
-  return t * t * (3 - 2 * t);
+/**
+ * The light the sheets are due, 0 to 1, from the share of the build's work
+ * done: about a third for the time they have been shown, a third with the
+ * sampling of the points (`sampled`, 0 to 1), and a quarter as the points are
+ * laid out after it. The last twentieth comes when the build has nothing left.
+ */
+export function orbit3dSheetGoal(
+  sinceFirstFrameMs: number,
+  sampled: number,
+  sinceSampledMs: number | null,
+): number {
+  const own = 0.35 * Math.min(1, Math.max(0, sinceFirstFrameMs) / ORBIT3D_SHEET_OWN_MS);
+  if (sinceSampledMs === null) return own + 0.35 * Math.min(1, Math.max(0, sampled));
+  return own + 0.35
+    + 0.25 * Math.min(1, Math.max(0, sinceSampledMs) / ORBIT3D_SHEET_LAYOUT_MS);
+}
+
+/**
+ * The sheets' light on screen, 0 to 1. It follows the light it is due
+ * smoothly, rises no faster than the whole in ORBIT3D_SHEET_FADE_MS, and never
+ * falls, whatever the goal does.
+ */
+export class SheetLight {
+  private light = 0;
+  private goal = 0;
+
+  /** The light after `stepMs` more toward `goal`. */
+  step(stepMs: number, goal: number): number {
+    const step = Math.max(0, stepMs);
+    const ease = 1 - Math.exp(-step / ORBIT3D_SHEET_EASE_MS);
+    this.goal += (goal - this.goal) * ease;
+    this.light = Math.max(this.light, Math.min(
+      this.light + step / ORBIT3D_SHEET_FADE_MS,
+      this.light + (this.goal - this.light) * ease,
+    ));
+    if (this.light > 0.995) this.light = 1;
+    return this.light;
+  }
 }
 
 /**
@@ -1445,13 +1433,13 @@ export function orbit3dEnergyForLight(light: number): number {
  * points fully in, then the share that have begun. A point whose place in
  * the order is h begins one ramp before the first share reaches h and is
  * whole when it does. Tone mapping saturates, so a share rising in a
- * straight line would put most of the light on screen at once; the fourth
- * power holds it back.
+ * straight line would put most of the light on screen at once; the square
+ * holds it back over the five seconds.
  */
 export function orbit3dPointArrival(elapsedMs: number): [number, number] {
   const elapsed = Math.max(0, elapsedMs);
-  const whole = Math.min(1, elapsed / ORBIT3D_POINT_ARRIVAL_MS) ** 4;
-  const begun = ((elapsed + ORBIT3D_POINT_RAMP_MS) / ORBIT3D_POINT_ARRIVAL_MS) ** 4;
+  const whole = Math.min(1, elapsed / ORBIT3D_POINT_ARRIVAL_MS) ** ORBIT3D_POINT_SHARE_POWER;
+  const begun = ((elapsed + ORBIT3D_POINT_RAMP_MS) / ORBIT3D_POINT_ARRIVAL_MS) ** ORBIT3D_POINT_SHARE_POWER;
   return [whole, begun];
 }
 
@@ -1707,6 +1695,7 @@ export class Orbit3DPointCloud {
   private lastPlottedRequest = DEFAULT_SAMPLE_COUNT;
   private quantizedAttributes = false;
   private buildGeneration = 0;
+  private stopWorkers: (() => void) | null = null;
   private buildTimer: number | null = null;
   private building = false;
   private buildFailed = false;
@@ -1716,12 +1705,19 @@ export class Orbit3DPointCloud {
   private readonly sheetPresentation = new PresentedFrameYield(
     (generation) => this.isCurrentBuild(generation),
   );
+  /** The hybrid point pass, and the GPU sampling begun beside the sheets, while each is worked through between frames. */
+  private pointPass: PacedRun | null = null;
+  private cloudPass: PacedRun | null = null;
   // True from the start of a hybrid build until a frame has drawn its sheets
   // and points whole; never set for a visitor who prefers reduced motion.
   private easedArrival = false;
   private readonly sheetArrival = new ArrivalClock();
   private readonly pointArrival = new ArrivalClock();
   private wholeSheetFrames = 0;
+  private sheetLight = new SheetLight();
+  private sheetLightAt = 0;
+  /** The point work the sheets' light follows, and when its sampling ended. */
+  private sheetWait: { pace: BuildPace; doneAt: number | null } | null = null;
   // The Cascade reveal's place among the layers; its fraction lights the
   // layer after the whole ones while it still belongs to their count.
   private revealPosition = 0;
@@ -2292,12 +2288,25 @@ export class Orbit3DPointCloud {
     this.sheetArrival.reset();
     this.pointArrival.reset();
     this.wholeSheetFrames = 0;
+    this.sheetLight = new SheetLight();
+    this.sheetLightAt = 0;
+    this.sheetWait = null;
   }
 
   /** The sheets' light on screen in a frame drawn at `now`, 0 to 1. */
   private sheetFadeAt(now: number): number {
     if (!this.easedArrival) return 1;
-    const fade = orbit3dSheetFade(this.sheetArrival.frame(now));
+    const elapsed = this.sheetArrival.frame(now);
+    const step = Math.max(0, elapsed - this.sheetLightAt);
+    this.sheetLightAt = elapsed;
+    // The sheets brighten with the work still to do, so they are never whole
+    // and waiting; a build with no sampling beside it has nothing to follow.
+    let goal = 1;
+    if (this.building && this.sheetWait) {
+      const { pace, doneAt } = this.sheetWait;
+      goal = orbit3dSheetGoal(elapsed, pace.progress ?? 0, doneAt === null ? null : now - doneAt);
+    }
+    const fade = this.sheetLight.step(step, goal);
     if (fade >= 1) this.wholeSheetFrames += 1;
     return fade;
   }
@@ -3309,88 +3318,23 @@ export class Orbit3DPointCloud {
       false,
       this.orbitSampler !== null,
     );
-    const samples = new Float32Array(cellCount * sampleCount);
-    const sampleCentres = new Float32Array(cellCount * sampleCount);
-    const periods = new Int16Array(cellCount);
-    const classifiedPeriods = new Int16Array(cellCount);
-    const classifiedCycleRe = new Float64Array(cellCount);
-    const classifiedCycleIm = new Float64Array(cellCount);
-    const classifiedMultiplierAngles = new Float64Array(cellCount);
-    const interiors = new Float32Array(cellCount);
-    const centres = new Float32Array(cellCount);
-    const boundaries = new Float32Array(cellCount);
-    const dissolves = new Float32Array(cellCount).fill(1);
-    const escaped = new Uint8Array(cellCount);
-    const measure: AttractorCellMeasure = { interior: 1, centre: 0, spread: 0, sampleCentres: new Float32Array(sampleCount) };
-    const refinedCells: OrbitSurfaceRefinedCell[] = [];
-    const refinedCellIndices = new Set<number>();
-    const refinedLeavesByCell = new Map<number, OrbitSurfaceRefinedCell[]>();
-    const adaptiveSamples = new Map<number, OrbitSurfaceSample>();
-    const bandSamples: Array<{ x: number; y: number; sample: OrbitSurfaceSample }> = [];
-    const cloudSamples: Array<{ x: number; y: number; sample: OrbitSurfaceSample }> = [];
-    const bandBaseCells: number[] = [];
-    const chaoticBaseCells: number[] = [];
-    const pointSampleKeys = new Set<number>();
-    const bandAcceptedCounts = new Uint8Array(cellCount);
+    const liveSampler = this.forceCpuSampling ? null : this.orbitSampler;
+    const job: SheetJob = {
+      inputWidth,
+      inputHeight,
+      sampleCount,
+      warmupIterations,
+      orbitScale: WORLD_ORBIT_SCALE,
+      pixelsPerWorld: Math.max(1, viewportHeight)
+        / (2 * CAMERA_MIN_DISTANCE * Math.tan(CAMERA_FIELD_OF_VIEW / 2)),
+      // The bulb sheets and the fixed point detail are built together, only
+      // for live GPU sampling at eight samples with the raised tier; every
+      // other build keeps the shared mesh and the previous point layout.
+      bulbSheets: liveSampler !== null &&
+        sampleCount === HYBRID_DETAIL_SAMPLE_COUNT &&
+        cloudPlan.boundaryDetailActive,
+    };
     const sliceDurations: number[] = [];
-    const surfacePointWidth = (sampleWidth - 1) * SURFACE_POINT_KEY_STEPS + 1;
-    let phase:
-      | "coarse"
-      | "cloud-curve-trace"
-      | "dissolve"
-      | "band-scan"
-      | "cloud-scan"
-      | "refinement-scan" = "coarse";
-    let cell = 0;
-    let bandScan = 0;
-    let cloudScan = 0;
-    let refinementScan = 0;
-    let dissolveCell = 0;
-    let curveTraceRegion = 0;
-    let bandBaseCellCount = 0;
-    let periodicDistances: Float32Array = new Float32Array(cellCount);
-    let chaosDistances: Float32Array = new Float32Array(cellCount);
-    let boundedCellCount = 0;
-    let samplerPeriodicCellCount = 0;
-    let sheetPeriodicCellCount = 0;
-    let lastSamplerPeriod = 0;
-    let lastClassification: OrbitSurfaceComponentClassification | null = null;
-    // The mesh is built from cell arrays dilated past the data edge, each
-    // cell carrying one continued cycle whose phase is consistent across its
-    // component. The sampled truth is kept aside and restored after the mesh,
-    // so the point cloud is built from what the sampler found.
-    const cyclePeriod = new Int16Array(cellCount);
-    const cycleRe = new Float64Array(cellCount);
-    const cycleIm = new Float64Array(cellCount);
-    const cycleMu = new Float32Array(cellCount).fill(Number.NaN);
-    const componentId = new Int32Array(cellCount);
-    let edgeField: Float32Array | null = null;
-    let trueState: {
-      periods: Int16Array;
-      escaped: Uint8Array;
-      samples: Float32Array;
-      sampleCentres: Float32Array;
-      centres: Float32Array;
-    } | null = null;
-    // Traced component curves serve the cloud's boundary distances only; the
-    // sheet cut never reads them.
-    let boundaryCurves: OrbitSurfaceBoundaryPolyline[] = [];
-    let boundaryCurveBounds: Array<{
-      curve: OrbitSurfaceBoundaryPolyline;
-      minX: number;
-      maxX: number;
-      minY: number;
-      maxY: number;
-    }> = [];
-    let componentRegions: ReturnType<typeof buildOrbitSurfaceComponentCatalogue> = [];
-    const tracedComponents: ReturnType<
-      typeof traceOrbitSurfaceComponentCatalogue
-    >["traced"] = [];
-    const fallbackComponents: ReturnType<
-      typeof traceOrbitSurfaceComponentCatalogue
-    >["fallback"] = [];
-    const edgeSamples = new Map<number, OrbitSurfaceSample>();
-    const heightCandidates: Array<{ x: number; y: number; errorPx: number; depth: number }> = [];
 
     this.pointCount = 0;
     this.fullPointCount = 0;
@@ -3406,1202 +3350,159 @@ export class Orbit3DPointCloud {
     this.building = true;
     this.beginArrival();
 
-    const buildSlice = (budgetMs: number): void => {
+    // The sheets come from background workers while the GPU samples the
+    // points. The page builds them itself, in slices, when it has no worker,
+    // when one fails or goes quiet, and when a one-shot render cannot wait.
+    let crew: { stop(): void } | null = null;
+    let localBuild: SheetBuild | null = null;
+    let stage: SheetStage | null = null;
+    let sites: SheetScans | null = null;
+    // A point pass that runs straight through and is waiting for the workers' sites.
+    let passAwaitingSites: (() => void) | null = null;
+    let early: {
+      done: boolean;
+      cloud: OrbitCloudBuffers | null;
+      error: unknown;
+      pace: BuildPace;
+    } | null = null;
+
+    const dismissCrew = (): void => {
+      crew?.stop();
+      crew = null;
+      this.stopWorkers = null;
+    };
+
+    /** End a build that threw: nothing more is scheduled and it stops reporting building. */
+    const failBuild = (error: unknown): void => {
       if (generation !== this.buildGeneration) return;
+      console.error("logistic-mandelbrot: hybrid build failed", error);
+      this.cancelBuild();
+      this.pointCount = 0;
+      this.fullPointCount = 0;
+      this.releaseDetailBlock();
+      this.easedArrival = false;
+      this.buildFailed = true;
+    };
+
+    const buildSlice = (budgetMs: number): void => {
+      if (generation !== this.buildGeneration || this.pendingSlice !== buildSlice) return;
       this.buildTimer = null;
+      dismissCrew();
       const sliceStart = performance.now();
-      const stopAt = sliceStart + budgetMs;
-      while (true) {
-        if (phase === "coarse") {
-          if (cell >= cellCount) {
-            componentRegions = prepareAnalyticCatalogue();
-            phase = "cloud-curve-trace";
-            continue;
-          }
-          const x = cell % sampleWidth;
-          const y = (cell - x) / sampleWidth;
-          measure.interior = 1;
-          const result = sampleClassifiedCell(
-            gridCoordinate(RE_MIN, RE_MAX, x, sampleWidth),
-            y === Math.floor(sampleHeight / 2)
-              ? 0
-              : gridCoordinate(IM_MIN, IM_MAX, y, sampleHeight),
-            samples,
-            cell * sampleCount,
-            measure,
-          );
-          if (result === ESCAPED) escaped[cell] = 1;
-          else {
-            boundedCellCount += 1;
-            if (lastSamplerPeriod > 0) samplerPeriodicCellCount += 1;
-            if (result > 0) sheetPeriodicCellCount += 1;
-            periods[cell] = result;
-            interiors[cell] = measure.interior;
-            centres[cell] = measure.centre;
-            sampleCentres.set(measure.sampleCentres!, cell * sampleCount);
-            if (lastClassification) {
-              classifiedPeriods[cell] = lastClassification.period;
-              classifiedCycleRe[cell] = lastClassification.cycle.re;
-              classifiedCycleIm[cell] = lastClassification.cycle.im;
-              classifiedMultiplierAngles[cell] = lastClassification.multiplierAngle;
-            }
-          }
-          cell += 1;
-        } else if (phase === "cloud-curve-trace") {
-          if (curveTraceRegion >= componentRegions.length) {
-            prepareAnalyticCurves();
-            prepareDissolveDistanceFields();
-            phase = "dissolve";
-            continue;
-          }
-          const traced = traceOrbitSurfaceComponentCatalogue(
-            [componentRegions[curveTraceRegion]],
-            ORBIT_SURFACE_ANALYTIC_CHORD_ERROR_C,
-            128,
-          );
-          tracedComponents.push(...traced.traced);
-          fallbackComponents.push(...traced.fallback);
-          curveTraceRegion += 1;
-        } else if (phase === "dissolve") {
-          if (dissolveCell >= cellCount) {
-            phase = "band-scan";
-            continue;
-          }
-          prepareDissolveCell(dissolveCell);
-          dissolveCell += 1;
-        } else if (phase === "band-scan") {
-          const candidatesPerCell = ORBIT_SURFACE_BAND_CANDIDATE_SUBDIVISION ** 2;
-          if (bandScan >= bandBaseCells.length * candidatesPerCell) {
-            phase = "cloud-scan";
-            continue;
-          }
-          const sourceCell = bandBaseCells[Math.floor(bandScan / candidatesPerCell)];
-          const subCell = bandScan % candidatesPerCell;
-          if (bandAcceptedCounts[sourceCell] < ORBIT_SURFACE_BAND_SAMPLES_PER_CELL) {
-            const sourceX = sourceCell % sampleWidth;
-            const sourceY = (sourceCell - sourceX) / sampleWidth;
-            const subX = subCell % ORBIT_SURFACE_BAND_CANDIDATE_SUBDIVISION;
-            const subY = (subCell - subX) / ORBIT_SURFACE_BAND_CANDIDATE_SUBDIVISION;
-            const x = sourceX
-              + (
-                (subX + 0.5) / ORBIT_SURFACE_BAND_CANDIDATE_SUBDIVISION - 0.5
-              ) * ORBIT_SURFACE_BAND_SAMPLE_SPAN_CELLS;
-            const y = sourceY
-              + (
-                (subY + 0.5) / ORBIT_SURFACE_BAND_CANDIDATE_SUBDIVISION - 0.5
-              ) * ORBIT_SURFACE_BAND_SAMPLE_SPAN_CELLS;
-            if (
-              (x !== sourceX || y !== sourceY) &&
-              x >= 0 && x <= sampleWidth - 1 &&
-              y >= 0 && y <= sampleHeight - 1
-            ) {
-              const key = surfacePointId(x, y);
-              if (!pointSampleKeys.has(key)) {
-                const sample = sampleSurfacePoint(x, y, pointImaginary);
-                if (sample.period === 0 && !sample.escaped) {
-                  pointSampleKeys.add(key);
-                  bandSamples.push({ x, y, sample });
-                  bandAcceptedCounts[sourceCell] += 1;
-                }
-              }
-            }
-          }
-          bandScan += 1;
-        } else if (phase === "cloud-scan") {
-          if (cloudScan >= chaoticBaseCells.length * HYBRID_CLOUD_REFINEMENT_OFFSETS.length) {
-            prepareEdgeDilation();
-            phase = "refinement-scan";
-            continue;
-          }
-          const sourceCell = chaoticBaseCells[
-            Math.floor(cloudScan / HYBRID_CLOUD_REFINEMENT_OFFSETS.length)
-          ];
-          const offset = HYBRID_CLOUD_REFINEMENT_OFFSETS[
-            cloudScan % HYBRID_CLOUD_REFINEMENT_OFFSETS.length
-          ];
-          const sourceX = sourceCell % sampleWidth;
-          const sourceY = (sourceCell - sourceX) / sampleWidth;
-          const x = sourceX + offset.x;
-          const y = sourceY + offset.y;
-          if (x >= 0 && x <= sampleWidth - 1 && y >= 0 && y <= sampleHeight - 1) {
-            const key = surfacePointId(x, y);
-            if (!pointSampleKeys.has(key)) {
-              const sample = sampleSurfacePoint(x, y, pointImaginary);
-              if (sample.period === 0 && !sample.escaped) {
-                pointSampleKeys.add(key);
-                cloudSamples.push({ x, y, sample });
-              }
-            }
-          }
-          cloudScan += 1;
-        } else {
-          if (refinementScan >= coarseQuadCount) {
-            admitHeightRefinement();
-            recordSlice(sliceStart, budgetMs);
-            finaliseHybrid();
-            return;
-          }
-          const x = refinementScan % (sampleWidth - 1);
-          const y = (refinementScan - x) / (sampleWidth - 1);
-          const topLeft = y * sampleWidth + x;
-          if (
-            coarsePeriod(topLeft) > 0 &&
-            coarsePeriod(topLeft + 1) > 0 &&
-            coarsePeriod(topLeft + sampleWidth) > 0 &&
-            coarsePeriod(topLeft + sampleWidth + 1) > 0
-          ) {
-            considerHeightRefinement(x, y);
-          }
-          refinementScan += 1;
-        }
-
-        if (performance.now() >= stopAt) {
-          recordSlice(sliceStart, budgetMs);
-          this.buildTimer = window.setTimeout(() => buildSlice(BUILD_SLICE_MS), 0);
-          return;
-        }
-      }
-    };
-
-    /**
-     * The one place the hybrid build decides what period a parameter has.
-     * The empirical window comes first, because it also produces the orbit
-     * heights the sheet needs. Every bounded cell is then offered to the exact
-     * component classifier, which answers where the window cannot: components
-     * whose period does not fit the window at all, and components whose
-     * multiplier leaves the warmup short of the cycle. An accepted
-     * classification replaces the window with its exact cycle, so the sheet
-     * sits on the true attractor rather than on a partly converged orbit.
-     * Where the classifier declines, the empirical label stands, so coverage
-     * can only grow.
-     */
-    const sampleClassifiedCell = (
-      cRe: number,
-      cIm: number,
-      values: Float32Array,
-      offset: number,
-      measure: AttractorCellMeasure,
-    ): number => {
-      const result = sampleAttractorCell(
-        cRe,
-        cIm,
-        warmupIterations,
-        sampleCount,
-        values,
-        offset,
-        measure,
-      );
-      lastSamplerPeriod = result === ESCAPED ? 0 : result;
-      lastClassification = null;
-      if (result === ESCAPED) return ESCAPED;
-      const classification = classifyOrbitSurfaceComponent(cRe, cIm);
-      if (
-        classification.period > 0 &&
-        classification.period <= sampleCount &&
-        writeOrbitSurfaceCycleSamples(
-          classification,
-          cRe,
-          cIm,
-          values,
-          offset,
-          sampleCount,
-        )
-      ) {
-        lastClassification = classification;
-        measure.interior = Math.max(0, Math.min(1, classification.multiplier));
-        // The window now holds the exact cycle, so take the centre and spread
-        // from it rather than from the sampler's partly converged orbit.
-        measureCycleSpread(values, offset, classification.period, measure);
-        const parents = cycleHierarchy(values.subarray(offset, offset + classification.period), classification.period).centres;
-        for (let i = 0; i < sampleCount; i += 1) measure.sampleCentres![i] = parents[i % classification.period];
-        return classification.period;
-      }
-      return result;
-    };
-
-    // The sampled orbit is the sole membership authority for the point
-    // cloud. The sheet mesh is built from a dilated copy of the cells
-    // (prepareEdgeDilation) and the sampled truth is restored once the mesh
-    // exists, so what the mesh was given never changes a point's period.
-
-    const prepareAnalyticCatalogue = () =>
-      buildOrbitSurfaceComponentCatalogue(
-        classifiedPeriods,
-        sampleWidth,
-        sampleHeight,
-        (index) => {
-          const period = classifiedPeriods[index];
-          if (period <= 0) return null;
-          const x = index % sampleWidth;
-          const y = (index - x) / sampleWidth;
-          return {
-            period,
-            c: {
-              re: gridCoordinate(RE_MIN, RE_MAX, x, sampleWidth),
-              im: y === Math.floor(sampleHeight / 2)
-                ? 0
-                : gridCoordinate(IM_MIN, IM_MAX, y, sampleHeight),
-            },
-            cycle: {
-              re: classifiedCycleRe[index],
-              im: classifiedCycleIm[index],
-            },
-            multiplier: interiors[index],
-            multiplierAngle: classifiedMultiplierAngles[index],
-          };
-        },
-      );
-
-    const prepareAnalyticCurves = (): void => {
-      boundaryCurves = tracedComponents.map((entry) => ({
-        componentId: entry.componentId,
-        period: entry.period,
-        points: entry.curve.points.map((point) => ({
-          x: (point.c.re - RE_MIN) / (RE_MAX - RE_MIN) * sampleWidth - 0.5,
-          y: (point.c.im - IM_MIN) / (IM_MAX - IM_MIN) * sampleHeight - 0.5,
-        })),
-      }));
-      boundaryCurveBounds = boundaryCurves.map((curve) => ({
-        curve,
-        minX: Math.min(...curve.points.map((point) => point.x)),
-        maxX: Math.max(...curve.points.map((point) => point.x)),
-        minY: Math.min(...curve.points.map((point) => point.y)),
-        maxY: Math.max(...curve.points.map((point) => point.y)),
-      }));
-      this.curveTrimmedComponentCount = tracedComponents.length;
-      this.curveFallbackComponentCount = fallbackComponents.length;
-    };
-
-    const nearestBoundaryAt = (
-      x: number,
-      y: number,
-      period?: number,
-      maximumDistance = Number.POSITIVE_INFINITY,
-    ): OrbitSurfaceCurveProximity | null => {
-      let nearest: OrbitSurfaceCurveProximity | null = null;
-      let limit = maximumDistance;
-      for (const entry of boundaryCurveBounds) {
-        if (period !== undefined && entry.curve.period !== period) continue;
-        const dx = x < entry.minX
-          ? entry.minX - x
-          : x > entry.maxX ? x - entry.maxX : 0;
-        const dy = y < entry.minY
-          ? entry.minY - y
-          : y > entry.maxY ? y - entry.maxY : 0;
-        if (Math.hypot(dx, dy) > limit) continue;
-        const candidate = nearestOrbitBoundaryOnCurve(entry.curve, x, y);
-        if (candidate.distance <= limit) {
-          nearest = candidate;
-          limit = candidate.distance;
-        }
-      }
-      return nearest;
-    };
-
-    const nearestOrbitBoundaryOnCurve = (
-      curve: OrbitSurfaceBoundaryPolyline,
-      x: number,
-      y: number,
-    ): OrbitSurfaceCurveProximity => {
-      let distance = Number.POSITIVE_INFINITY;
-      for (let index = 1; index < curve.points.length; index += 1) {
-        const first = curve.points[index - 1];
-        const second = curve.points[index];
-        const dx = second.x - first.x;
-        const dy = second.y - first.y;
-        const lengthSquared = dx * dx + dy * dy;
-        const amount = lengthSquared <= Number.EPSILON
-          ? 0
-          : Math.max(0, Math.min(1,
-              ((x - first.x) * dx + (y - first.y) * dy) / lengthSquared));
-        distance = Math.min(distance, Math.hypot(
-          x - (first.x + amount * dx),
-          y - (first.y + amount * dy),
-        ));
-      }
-      return {
-        componentId: curve.componentId,
-        period: curve.period,
-        distance,
-        inside: orbitSurfaceCurveContains(curve, x, y),
-      };
-    };
-
-    const cellParameter = (x: number, y: number): [number, number] => [
-      gridCoordinate(RE_MIN, RE_MAX, x, sampleWidth),
-      gridImaginary(y, sampleHeight),
-    ];
-
-    const cycleSampleValues = (
-      period: number,
-      zr: number,
-      zi: number,
-      cRe: number,
-      cIm: number,
-      values: Float32Array,
-      centresOut: Float32Array,
-      offset: number,
-    ): boolean => {
-      const written = writeOrbitSurfaceCycleSamples(
-        {
-          period,
-          multiplier: 0,
-          confidence: 1,
-          multiplierAngle: 0,
-          cycle: { re: zr, im: zi },
-          residual: 0,
-          escaped: false,
-        },
-        cRe,
-        cIm,
-        values,
-        offset,
-        sampleCount,
-      );
-      if (!written) return false;
-      measureCycleSpread(values, offset, period, measure);
-      const parents = cycleHierarchy(values.subarray(offset, offset + period), period).centres;
-      for (let i = 0; i < sampleCount; i += 1) centresOut[offset + i] = parents[i % period];
-      return true;
-    };
-
-    /**
-     * Widen every sheet past its data edge. Cycles are continued by Newton
-     * from classified cells, breadth first, onto unclassified sheet cells
-     * (exact heights in place of a partly converged orbit) and onto non-sheet
-     * cells within the dilation radius (the sheet's own analytic
-     * continuation). The outline the fragment stage cuts at is the true
-     * component boundary wherever a continued cycle's multiplier is known,
-     * and the sampled mask's outline elsewhere.
-     */
-    const prepareEdgeDilation = (): void => {
-      trueState = {
-        periods: periods.slice(),
-        escaped: escaped.slice(),
-        samples: samples.slice(),
-        sampleCentres: sampleCentres.slice(),
-        centres: centres.slice(),
-      };
-      const sheet = new Uint8Array(cellCount);
-      for (let index = 0; index < cellCount; index += 1) {
-        const period = coarsePeriod(index);
-        sheet[index] = period > 0 && period <= sampleCount ? 1 : 0;
-      }
-      // Component ids: classified cells flood-filled by period, carried along
-      // every continuation, so two sheets of one period never get bridged.
-      let nextComponent = 1;
-      const queue: number[] = [];
-      for (let index = 0; index < cellCount; index += 1) {
-        if (sheet[index] !== 0 && classifiedPeriods[index] === periods[index]) {
-          cyclePeriod[index] = periods[index];
-          cycleRe[index] = classifiedCycleRe[index];
-          cycleIm[index] = classifiedCycleIm[index];
-          cycleMu[index] = interiors[index];
-          queue.push(index);
-        }
-      }
-      // Each component is walked from one seed and every cell's root is the
-      // continuation of its neighbour's, so sample k is the same branch of
-      // the cycle across the whole component.
-      const stack: number[] = [];
-      const alignRoot = (from: number, to: number): void => {
-        const period = cyclePeriod[to];
-        const x = to % sampleWidth;
-        const [cRe, cIm] = cellParameter(x, (to - x) / sampleWidth);
-        const continued = continueCycleBranch(period, cycleRe[from], cycleIm[from], cRe, cIm);
-        if (continued && continued.multiplier < 1) {
-          cycleRe[to] = continued.re;
-          cycleIm[to] = continued.im;
-          return;
-        }
-        let zr = cycleRe[to];
-        let zi = cycleIm[to];
-        let bestRe = zr;
-        let bestIm = zi;
-        let best = Number.POSITIVE_INFINITY;
-        for (let step = 0; step < period; step += 1) {
-          const distance = Math.hypot(zr - cycleRe[from], zi - cycleIm[from]);
-          if (distance < best) {
-            best = distance;
-            bestRe = zr;
-            bestIm = zi;
-          }
-          const nextRe = zr * zr - zi * zi + cRe;
-          zi = 2 * zr * zi + cIm;
-          zr = nextRe;
-        }
-        cycleRe[to] = bestRe;
-        cycleIm[to] = bestIm;
-      };
-      for (const seed of queue) {
-        if (componentId[seed] !== 0) continue;
-        componentId[seed] = nextComponent;
-        stack.length = 0;
-        stack.push(seed);
-        for (let head = 0; head < stack.length; head += 1) {
-          const cell = stack[head];
-          const x = cell % sampleWidth;
-          for (const next of [
-            x > 0 ? cell - 1 : -1,
-            x + 1 < sampleWidth ? cell + 1 : -1,
-            cell - sampleWidth,
-            cell + sampleWidth,
-          ]) {
-            if (next < 0 || next >= cellCount || componentId[next] !== 0) continue;
-            if (cyclePeriod[next] !== cyclePeriod[cell]) continue;
-            componentId[next] = nextComponent;
-            alignRoot(cell, next);
-            stack.push(next);
-          }
-        }
-        nextComponent += 1;
-      }
-      for (const cell of queue) {
-        const x = cell % sampleWidth;
-        const [cRe, cIm] = cellParameter(x, (cell - x) / sampleWidth);
-        if (cycleSampleValues(
-          cyclePeriod[cell], cycleRe[cell], cycleIm[cell], cRe, cIm,
-          samples, sampleCentres, cell * sampleCount,
-        )) {
-          centres[cell] = measure.centre;
-        }
-      }
-      const reach = new Float32Array(cellCount);
-      const adopt = (
-        to: number,
-        from: number,
-        root: { re: number; im: number; multiplier: number },
-        cRe: number,
-        cIm: number,
-      ): boolean => {
-        const period = cyclePeriod[from];
-        if (!cycleSampleValues(
-          period, root.re, root.im, cRe, cIm,
-          samples, sampleCentres, to * sampleCount,
-        )) return false;
-        centres[to] = measure.centre;
-        periods[to] = period;
-        escaped[to] = 0;
-        cyclePeriod[to] = period;
-        cycleRe[to] = root.re;
-        cycleIm[to] = root.im;
-        cycleMu[to] = root.multiplier;
-        componentId[to] = componentId[from];
-        return true;
-      };
-      const continueTo = (from: number, x: number, y: number) => {
-        const period = cyclePeriod[from];
-        const [cRe, cIm] = cellParameter(x, y);
-        const root = continueCycleBranch(period, cycleRe[from], cycleIm[from], cRe, cIm);
-        return root ? { root, cRe, cIm } : null;
-      };
-      // Pass 1, interior: wherever the continued cycle is attracting, the
-      // cell is in that component whatever the finite sampler called it.
-      for (let head = 0; head < queue.length; head += 1) {
-        const from = queue[head];
-        const fromX = from % sampleWidth;
-        const fromY = (from - fromX) / sampleWidth;
-        for (let dy = -1; dy <= 1; dy += 1) {
-          for (let dx = -1; dx <= 1; dx += 1) {
-            if (dx === 0 && dy === 0) continue;
-            const x = fromX + dx;
-            const y = fromY + dy;
-            if (x < 0 || y < 0 || x >= sampleWidth || y >= sampleHeight) continue;
-            const to = y * sampleWidth + x;
-            if (cyclePeriod[to] > 0) continue;
-            const continued = continueTo(from, x, y);
-            if (!continued || !(continued.root.multiplier < 0.99995)) continue;
-            if (!adopt(to, from, continued.root, continued.cRe, continued.cIm)) continue;
-            queue.push(to);
-          }
-        }
-      }
-      // Pass 2, dilation: the same cycles carried past their component's
-      // edge (repelling there) onto non-sheet cells within the radius.
-      for (let head = 0; head < queue.length; head += 1) {
-        const from = queue[head];
-        const fromX = from % sampleWidth;
-        const fromY = (from - fromX) / sampleWidth;
-        for (let dy = -1; dy <= 1; dy += 1) {
-          for (let dx = -1; dx <= 1; dx += 1) {
-            if (dx === 0 && dy === 0) continue;
-            const x = fromX + dx;
-            const y = fromY + dy;
-            if (x < 0 || y < 0 || x >= sampleWidth || y >= sampleHeight) continue;
-            const to = y * sampleWidth + x;
-            if (cyclePeriod[to] > 0 || sheet[to] !== 0) continue;
-            const depth = reach[from] + (dx !== 0 && dy !== 0 ? Math.SQRT2 : 1);
-            if (depth > SHEET_EDGE_DILATION_CELLS + 0.01) continue;
-            const continued = continueTo(from, x, y);
-            if (!continued) continue;
-            if (!adopt(to, from, continued.root, continued.cRe, continued.cIm)) continue;
-            reach[to] = depth;
-            queue.push(to);
-          }
-        }
-      }
-      // A sampled-periodic cell no continued cycle reached has no branch
-      // labels: it leaves the mesh. The saved cloud periods are not touched.
-      for (let index = 0; index < cellCount; index += 1) {
-        if (sheet[index] === 0 || cyclePeriod[index] > 0) continue;
-        periods[index] = 0;
-        sheet[index] = 0;
-      }
-      const maskField = blurredMaskDistance(
-        sheet,
-        sampleWidth,
-        sampleHeight,
-        SHEET_EDGE_MASK_SIGMA_CELLS,
-        SHEET_EDGE_FIELD_LIMIT_CELLS,
-      );
-      edgeField = componentBoundaryDistance(
-        maskField,
-        cyclePeriod,
-        cycleMu,
-        sampleWidth,
-        sampleHeight,
-        SHEET_EDGE_FIELD_LIMIT_CELLS,
-      );
-    };
-
-    const nearSeam = (x: number, y: number, period: number): boolean => {
-      for (let dy = -1; dy <= 1; dy += 1) {
-        for (let dx = -1; dx <= 1; dx += 1) {
-          const nx = x + dx;
-          const ny = y + dy;
-          if (nx < 0 || ny < 0 || nx >= sampleWidth || ny >= sampleHeight) continue;
-          const other = coarsePeriod(ny * sampleWidth + nx);
-          if (other > 0 && other !== period) return true;
-        }
-      }
-      return false;
-    };
-
-    const cycleSampleAt = (
-      period: number,
-      root: { re: number; im: number },
-      x: number,
-      y: number,
-      cRe: number,
-      cIm: number,
-    ): OrbitSurfaceSample | null => {
-      const values = new Float32Array(sampleCount);
-      const parents = new Float32Array(sampleCount);
-      if (!cycleSampleValues(period, root.re, root.im, cRe, cIm, values, parents, 0)) return null;
-      return {
-        samples: values,
-        sampleCentres: parents,
-        period,
-        interior: measure.centre,
-        boundary: boundaryAtGrid(x, y),
-        dissolve: 1,
-        escaped: false,
-      };
-    };
-
-    /**
-     * The mesh's sampler while the cells are dilated. A fractional
-     * point takes the cycle that is attracting there, continued from its own
-     * cell or a neighbour of another period, so labels agree with the exact
-     * seam. Where none attracts (past the data edge) it carries its cell's
-     * cycle on, which is the sheet's analytic continuation.
-     */
-    const sampleEdgePoint = (x: number, y: number): OrbitSurfaceSample => {
-      if (Number.isInteger(x) && Number.isInteger(y)) {
-        const prepared = lookupPreparedSample(x, y);
-        if (prepared) return prepared;
-      }
-      const key = surfacePointId(x, y);
-      const cached = edgeSamples.get(key);
-      if (cached) return cached;
-      const baseX = Math.max(0, Math.min(sampleWidth - 1, Math.round(x)));
-      const baseY = Math.max(0, Math.min(sampleHeight - 1, Math.round(y)));
-      const base = baseY * sampleWidth + baseX;
-      const [cRe, cIm] = cellParameter(x, y);
-      let sample: OrbitSurfaceSample | null = null;
-      let carried: OrbitSurfaceSample | null = null;
-      const tried: number[] = [];
-      for (let ring = 0; ring < 9 && !sample; ring += 1) {
-        const dx = ring === 0 ? 0 : [-1, 0, 1, -1, 1, -1, 0, 1][ring - 1];
-        const dy = ring === 0 ? 0 : [-1, -1, -1, 0, 0, 1, 1, 1][ring - 1];
-        const nx = baseX + dx;
-        const ny = baseY + dy;
-        if (nx < 0 || ny < 0 || nx >= sampleWidth || ny >= sampleHeight) continue;
-        const cell = ny * sampleWidth + nx;
-        const period = cyclePeriod[cell];
-        if (period <= 0 || period !== periods[cell] || tried.includes(period)) continue;
-        tried.push(period);
-        const root = continueCycleBranch(period, cycleRe[cell], cycleIm[cell], cRe, cIm);
-        if (!root) continue;
-        if (root.multiplier < 1) sample = cycleSampleAt(period, root, x, y, cRe, cIm);
-        else if (ring === 0) carried = cycleSampleAt(period, root, x, y, cRe, cIm);
-      }
-      if (!sample) sample = carried;
-      if (!sample) {
-        const real = sampleSurfacePoint(x, y);
-        if (real.period > 0 && !real.escaped) sample = real;
-        else if (coarsePeriod(base) > 0) {
-          sample = lookupPreparedSample(baseX, baseY) ?? real;
-        } else sample = real;
-      }
-      edgeSamples.set(key, sample);
-      return sample;
-    };
-
-    /** The kp sheet's sampled heights at the outer end of a seam edge. */
-    const outerSeamHeights = (
-      point: { x: number; y: number },
-      period: number,
-    ): number[] | null => {
-      if (Number.isInteger(point.x) && Number.isInteger(point.y)) {
-        const cell = point.y * sampleWidth + point.x;
-        if (periods[cell] !== period || escaped[cell] !== 0) return null;
-        return Array.from({ length: period }, (_, k) => samples[cell * sampleCount + k]);
-      }
-      const sample = sampleEdgePoint(point.x, point.y);
-      if (sample.period !== period || sample.escaped) return null;
-      const offset = Math.max(0, Math.floor(sample.sampleOffset ?? 0));
-      return Array.from({ length: period }, (_, k) => sample.samples[offset + k]);
-    };
-    /** Inverse of cellParameter, including the rows interpolated to the axis. */
-    const gridOfParameter = (cRe: number, cIm: number): [number, number] => {
-      const gx = ((cRe - RE_MIN) / (RE_MAX - RE_MIN)) * sampleWidth - 0.5;
-      const middle = Math.floor(sampleHeight / 2);
-      if (cIm === 0) return [gx, middle];
-      const side = cIm > 0 ? 1 : -1;
-      const fraction = cIm / gridImaginary(middle + side, sampleHeight);
-      if (fraction < 1) return [gx, middle + side * fraction];
-      return [gx, ((cIm - IM_MIN) / (IM_MAX - IM_MIN)) * sampleHeight - 0.5];
-    };
-    const seamCache = new Map<
-      string,
-      (OrbitTipSeam & { shift: number }) | null
-    >();
-    /**
-     * A p to kp seam on one mesh edge. The seam is where the p-cycle's
-     * multiplier reaches modulus 1, found by bisection on the continued
-     * cycle. The p sheet takes the p-cycle's heights there; the kp sheet keeps
-     * its own continued cycle, phased to its outer vertex, so it does not
-     * stand a wall up to the parent across the edge. Only where that cycle
-     * cannot be continued does it fall back to the p-cycle's heights.
-     */
-    const locateSeam = (
-      first: { x: number; y: number; period: number },
-      second: { x: number; y: number; period: number },
-      period: number,
-      rank: number,
-    ): {
-      x: number;
-      y: number;
-      height: number;
-      tip?: boolean;
-      from?: { x: number; y: number };
-    } | null => {
-      const low = Math.min(first.period, second.period);
-      const high = Math.max(first.period, second.period);
-      if (low <= 0 || high === low || high % low !== 0) {
-        return null;
-      }
-      const inner = first.period === low ? first : second;
-      const outer = first.period === low ? second : first;
-      const key = `${inner.x},${inner.y}|${outer.x},${outer.y}`;
-      let seam = seamCache.get(key);
-      if (seam === undefined) {
-        seam = null;
-        const baseX = Math.max(0, Math.min(sampleWidth - 1, Math.round(inner.x)));
-        const baseY = Math.max(0, Math.min(sampleHeight - 1, Math.round(inner.y)));
-        let seed = -1;
-        for (let ring = 0; ring < 9 && seed < 0; ring += 1) {
-          const dx = ring === 0 ? 0 : [-1, 0, 1, -1, 1, -1, 0, 1][ring - 1];
-          const dy = ring === 0 ? 0 : [-1, -1, -1, 0, 0, 1, 1, 1][ring - 1];
-          const nx = baseX + dx;
-          const ny = baseY + dy;
-          if (nx < 0 || ny < 0 || nx >= sampleWidth || ny >= sampleHeight) continue;
-          if (cyclePeriod[ny * sampleWidth + nx] === low) seed = ny * sampleWidth + nx;
-        }
-        if (seed >= 0) {
-          const at = (t: number) => {
-            const x = inner.x + (outer.x - inner.x) * t;
-            const y = inner.y + (outer.y - inner.y) * t;
-            const [cRe, cIm] = cellParameter(x, y);
-            return { x, y, cRe, cIm };
-          };
-          const start = at(0);
-          let inside = continueCycle(low, cycleRe[seed], cycleIm[seed], start.cRe, start.cIm);
-          if (inside && inside.multiplier < 1.0005) {
-            let lowT = 0;
-            let highT = 1;
-            for (let step = 0; step < 18; step += 1) {
-              const middle = (lowT + highT) / 2;
-              const point = at(middle);
-              const root = continueCycle(low, inside.re, inside.im, point.cRe, point.cIm);
-              if (root && root.multiplier < 1) {
-                lowT = middle;
-                inside = root;
-              } else {
-                highT = middle;
-              }
-            }
-            const point = at(lowT);
-            const heights: number[] = [];
-            const pointsRe: number[] = [];
-            const pointsIm: number[] = [];
-            let zr = inside.re;
-            let zi = inside.im;
-            for (let step = 0; step < low; step += 1) {
-              pointsRe.push(zr);
-              pointsIm.push(zi);
-              const nextRe = zr * zr - zi * zi + point.cRe;
-              zi = 2 * zr * zi + point.cIm;
-              zr = nextRe;
-              heights.push(Math.max(-SAMPLE_CLIP, Math.min(SAMPLE_CLIP, zr)));
-            }
-            // Which branch of the low cycle the high cycle's root sits on.
-            let shift = 0;
-            const outerX = Math.max(0, Math.min(sampleWidth - 1, Math.round(outer.x)));
-            const outerY = Math.max(0, Math.min(sampleHeight - 1, Math.round(outer.y)));
-            let outerSeed = -1;
-            for (let ring = 0; ring < 9 && outerSeed < 0; ring += 1) {
-              const dx = ring === 0 ? 0 : [-1, 0, 1, -1, 1, -1, 0, 1][ring - 1];
-              const dy = ring === 0 ? 0 : [-1, -1, -1, 0, 0, 1, 1, 1][ring - 1];
-              const nx = outerX + dx;
-              const ny = outerY + dy;
-              if (nx < 0 || ny < 0 || nx >= sampleWidth || ny >= sampleHeight) continue;
-              if (cyclePeriod[ny * sampleWidth + nx] === high) outerSeed = ny * sampleWidth + nx;
-            }
-            if (outerSeed >= 0) {
-              let best = Number.POSITIVE_INFINITY;
-              for (let phase = 0; phase < low; phase += 1) {
-                const distance = Math.hypot(
-                  pointsRe[phase] - cycleRe[outerSeed],
-                  pointsIm[phase] - cycleIm[outerSeed],
-                );
-                if (distance < best) {
-                  best = distance;
-                  shift = phase;
-                }
-              }
-              const [fromRe, fromIm] = cellParameter(
-                outerSeed % sampleWidth,
-                Math.floor(outerSeed / sampleWidth),
-              );
-              const own = orbitChildSeamHeights(
-                high, cycleRe[outerSeed], cycleIm[outerSeed], fromRe, fromIm,
-                point.cRe, point.cIm, outerSeamHeights(outer, high), SAMPLE_CLIP,
-              );
-              seam = { x: point.x, y: point.y, heights, shift, own };
-              const root = orbitContactRoot(
-                low, high / low, inside.re, inside.im, point.cRe, point.cIm, SAMPLE_CLIP,
-              );
-              if (root) {
-                const [gx, gy] = gridOfParameter(root.cRe, root.cIm);
-                const distance = Math.hypot(gx - point.x, gy - point.y);
-                if (distance <= TIP_SEARCH_CELLS) {
-                  const rootIm = Math.abs(root.cIm) < 5e-6 ? 0 : root.cIm;
-                  const rootKey = `${root.cRe.toFixed(5)},${rootIm.toFixed(5)}|${low}|${high}`;
-                  const nx = root.normalRe / ((RE_MAX - RE_MIN) / sampleWidth);
-                  const ny = root.normalIm / ((IM_MAX - IM_MIN) / sampleHeight);
-                  const side = Math.sign(nx * (point.y - gy) - ny * (point.x - gx)) || 1;
-                  seam.tip = { rootKey, distance, side, gx, gy, heights: root.heights };
-                }
-              }
-            }
-          }
-        }
-        seamCache.set(key, seam);
-      }
-      if (!seam) {
-        return null;
-      }
-      return {
-        x: seam.x,
-        y: seam.y,
-        height: period === high && seam.own
-          ? seam.own[rank]
-          : seam.heights[(period === low ? rank : rank + seam.shift) % low],
-        tip: seam.atTip,
-        from: seam.from,
-      };
-    };
-
-    const branchHeights = (sample: OrbitSurfaceSample, period: number): number[] => {
-      const offset = Math.max(0, Math.floor(sample.sampleOffset ?? 0));
-      const heights: number[] = [];
-      for (let rank = 0; rank < period; rank += 1) heights.push(sample.samples[offset + rank]);
-      return heights;
-    };
-
-    /**
-     * A quad near the outline or a seam is refined when its
-     * bilinear heights miss the exact cycle by more than the budget in device
-     * pixels at the camera's distance clamp. One level of subdivision quarters
-     * the error. A quad the seam itself crosses is left to the seam locator.
-     */
-    const considerHeightRefinement = (x: number, y: number): void => {
-      if (!edgeField) return;
-      const corners = [
-        y * sampleWidth + x,
-        y * sampleWidth + x + 1,
-        (y + 1) * sampleWidth + x,
-        (y + 1) * sampleWidth + x + 1,
-      ];
-      const period = coarsePeriod(corners[0]);
-      let nearest = Number.POSITIVE_INFINITY;
-      let innermost = Number.NEGATIVE_INFINITY;
-      let mixed = false;
-      for (const corner of corners) {
-        if (cyclePeriod[corner] !== coarsePeriod(corner)) return;
-        if (coarsePeriod(corner) !== period) mixed = true;
-        nearest = Math.min(nearest, Math.abs(edgeField[corner]));
-        innermost = Math.max(innermost, edgeField[corner]);
-      }
-      if (innermost < -1) return;
-      if (mixed) return;
-      const besideSeam =
-        nearSeam(x, y, period) || nearSeam(x + 1, y, period) ||
-        nearSeam(x, y + 1, period) || nearSeam(x + 1, y + 1, period);
-      if (!besideSeam && nearest > SHEET_HEIGHT_REFINE_BAND_CELLS) return;
-      const cornerHeights = [
-        branchHeights(lookupPreparedSample(x, y)!, period),
-        branchHeights(lookupPreparedSample(x + 1, y)!, period),
-        branchHeights(lookupPreparedSample(x, y + 1)!, period),
-        branchHeights(lookupPreparedSample(x + 1, y + 1)!, period),
-      ];
-      const probes: Array<[number, number, number[]]> = [
-        [x + 0.5, y + 0.5, [0, 1, 2, 3]],
-        [x + 0.5, y, [0, 1]],
-        [x, y + 0.5, [0, 2]],
-        [x + 1, y + 0.5, [1, 3]],
-        [x + 0.5, y + 1, [2, 3]],
-      ];
-      let error = 0;
-      for (const [px, py, from] of probes) {
-        const sample = sampleEdgePoint(px, py);
-        if (sample.period !== period) return;
-        const exact = branchHeights(sample, period);
-        for (let rank = 0; rank < period; rank += 1) {
-          let mean = 0;
-          for (const corner of from) mean += cornerHeights[corner][rank];
-          error = Math.max(error, Math.abs(exact[rank] - mean / from.length));
-        }
-      }
-      const pixelsPerWorld = Math.max(1, viewportHeight)
-        / (2 * CAMERA_MIN_DISTANCE * Math.tan(CAMERA_FIELD_OF_VIEW / 2));
-      const errorPx = error * WORLD_ORBIT_SCALE * pixelsPerWorld;
-      const budgetPx = SHEET_HEIGHT_ERROR_PX;
-      if (!(errorPx > budgetPx)) return;
-      const depth = Math.min(
-        SHEET_HEIGHT_REFINE_DEPTH,
-        Math.max(1, Math.ceil(Math.log(errorPx / budgetPx) / Math.log(4))),
-      );
-      heightCandidates.push({ x, y, errorPx, depth });
-    };
-
-    const admitHeightRefinement = (): void => {
-      heightCandidates.sort((left, right) => right.errorPx - left.errorPx);
-      let leafBudget = SHEET_HEIGHT_LEAF_BUDGET;
-      for (const candidate of heightCandidates) {
-        let depth = candidate.depth;
-        while (depth > 0 && 4 ** depth > leafBudget) depth -= 1;
-        if (depth <= 0) continue;
-        const divisions = 2 ** depth;
-        const size = 1 / divisions;
-        const leaves: OrbitSurfaceRefinedCell[] = [];
-        for (let subY = 0; subY < divisions; subY += 1) {
-          for (let subX = 0; subX < divisions; subX += 1) {
-            leaves.push({
-              x: candidate.x + subX * size,
-              y: candidate.y + subY * size,
-              depth,
-              size,
-              coarseX: candidate.x,
-              coarseY: candidate.y,
-            });
-          }
-        }
-        leafBudget -= leaves.length;
-        const quad = candidate.y * (sampleWidth - 1) + candidate.x;
-        refinedCells.push(...leaves);
-        refinedCellIndices.add(quad);
-        refinedLeavesByCell.set(quad, leaves);
-      }
-    };
-
-    const coarsePeriod = (index: number): number =>
-      escaped[index] === 0 && periods[index] > 0 ? periods[index] : 0;
-
-    const lookupPreparedSample = (x: number, y: number): OrbitSurfaceSample | null => {
-      if (
-        Number.isInteger(x) &&
-        Number.isInteger(y) &&
-        x >= 0 &&
-        x < sampleWidth &&
-        y >= 0 &&
-        y < sampleHeight
-      ) {
-        const index = y * sampleWidth + x;
-        return {
-          samples,
-          sampleCentres,
-          sampleOffset: index * sampleCount,
-          period: periods[index],
-          interior: centres[index],
-          boundary: boundaries[index],
-          dissolve: dissolves[index],
-          escaped: escaped[index] !== 0,
-        };
-      }
-      const key = surfacePointId(x, y);
-      const adaptive = adaptiveSamples.get(key);
-      if (adaptive) {
-        return {
-          ...adaptive,
-          boundary: boundaryAtGrid(x, y),
-          dissolve: dissolveAtGrid(x, y),
-        };
-      }
-      return null;
-    };
-
-    const sampleSurfacePoint = (
-      x: number,
-      y: number,
-      rowImaginary: (gridY: number, gridHeight: number) => number = gridImaginary,
-    ): OrbitSurfaceSample => {
-      const prepared = lookupPreparedSample(x, y);
-      if (prepared) return prepared;
-      const values = new Float32Array(sampleCount);
-      measure.interior = 1;
-      measure.centre = 0;
-      const cRe = gridCoordinate(RE_MIN, RE_MAX, x, sampleWidth);
-      const cIm = rowImaginary(y, sampleHeight);
-      const result = sampleClassifiedCell(cRe, cIm, values, 0, measure);
-      const sample: OrbitSurfaceSample = {
-        samples: values,
-        sampleCentres: measure.sampleCentres!.slice(),
-        period: result === ESCAPED ? 0 : result,
-        interior: result === ESCAPED ? 0 : measure.centre,
-        boundary: boundaryAtGrid(x, y),
-        dissolve: dissolveAtGrid(x, y),
-        escaped: result === ESCAPED,
-      };
-      // The sheet reads this cache, so keep only samples taken at its own c.
-      if (cIm === gridImaginary(y, sampleHeight)) {
-        adaptiveSamples.set(surfacePointId(x, y), sample);
-      }
-      return sample;
-    };
-
-    const surfacePointId = (x: number, y: number): number =>
-      Math.round(y * SURFACE_POINT_KEY_STEPS) * surfacePointWidth
-      + Math.round(x * SURFACE_POINT_KEY_STEPS);
-
-    const prepareDissolveDistanceFields = (): void => {
-      const chaosMask = new Uint8Array(cellCount);
-      const periodicMask = new Uint8Array(cellCount);
-      for (let index = 0; index < cellCount; index += 1) {
-        const period = coarsePeriod(index);
-        chaosMask[index] = escaped[index] === 0 && period === 0 ? 1 : 0;
-        periodicMask[index] = period > 0 ? 1 : 0;
-      }
-      chaosDistances = boundaryDistanceField(chaosMask, sampleWidth, sampleHeight);
-      periodicDistances = boundaryDistanceField(periodicMask, sampleWidth, sampleHeight);
-    };
-
-    const prepareDissolveCell = (index: number): void => {
-      const period = coarsePeriod(index);
-      if (escaped[index] === 0 && period === 0) chaoticBaseCells.push(index);
-      dissolves[index] = dissolveCoverage(chaosDistances[index]);
-      if (isOrbitSurfaceCloudBandSample(
-        period,
-        escaped[index] !== 0,
-        periodicDistances[index],
-        ORBIT_SURFACE_CLOUD_BAND_CELLS,
-      )) {
-        bandBaseCellCount += 1;
-        bandBaseCells.push(index);
-      }
-    };
-
-    const boundaryAtGrid = (x: number, y: number): number =>
-      interpolateGrid(boundaries, x, y);
-
-    const dissolveAtGrid = (x: number, y: number): number =>
-      interpolateGrid(dissolves, x, y);
-
-    const periodicDistanceAtGrid = (x: number, y: number): number => {
-      const sampled = interpolateGrid(periodicDistances, x, y);
-      const curve = nearestBoundaryAt(
-        x,
-        y,
-        undefined,
-        ORBIT_SURFACE_ANALYTIC_TRIM_INFLUENCE_CELLS,
-      );
-      if (
-        curve &&
-        Math.abs(curve.distance - sampled) <=
-          ORBIT_SURFACE_ANALYTIC_AGREEMENT_CELLS
-      ) {
-        return curve.distance;
-      }
-      return sampled;
-    };
-
-    const interpolateGrid = (values: Float32Array, x: number, y: number): number => {
-      const left = Math.max(0, Math.min(sampleWidth - 1, Math.floor(x)));
-      const right = Math.max(0, Math.min(sampleWidth - 1, Math.ceil(x)));
-      const top = Math.max(0, Math.min(sampleHeight - 1, Math.floor(y)));
-      const bottom = Math.max(0, Math.min(sampleHeight - 1, Math.ceil(y)));
-      const tx = x - Math.floor(x);
-      const ty = y - Math.floor(y);
-      const topValue = values[top * sampleWidth + left] * (1 - tx)
-        + values[top * sampleWidth + right] * tx;
-      const bottomValue = values[bottom * sampleWidth + left] * (1 - tx)
-        + values[bottom * sampleWidth + right] * tx;
-      return topValue * (1 - ty) + bottomValue * ty;
-    };
-
-    const dissolveCoverage = (distance: number): number =>
-      orbitSurfaceDissolveCoverage(distance, ORBIT_SURFACE_DISSOLVE_BAND_CELLS);
-
-    const cloudBandCoverage = (distance: number): number =>
-      orbitSurfaceDissolveCoverage(distance, ORBIT_SURFACE_CLOUD_BAND_CELLS);
-
-    const recordSlice = (startedAt: number, budgetMs: number): void => {
-      if (Number.isFinite(budgetMs)) {
-        sliceDurations.push(performance.now() - startedAt);
-      }
-    };
-
-    const finaliseHybrid = (): void => {
-      const finalisationStart = performance.now();
-      const cellScale =
-        ((RE_MAX - RE_MIN) / sampleWidth + (IM_MAX - IM_MIN) / sampleHeight) / 2;
-      const distances = boundaryDistanceField(
-        trueState?.escaped ?? escaped,
-        sampleWidth,
-        sampleHeight,
-      );
-      for (let index = 0; index < cellCount; index += 1) {
-        boundaries[index] = Math.min(1, distances[index] * cellScale);
-      }
-
-      let mesh: OrbitSurfaceMesh | null = null;
       try {
-        const surfaceCells: OrbitSurfaceCells = {
-          width: sampleWidth,
-          height: sampleHeight,
-          sampleCount,
-          samples,
-          sampleCentres,
-          periods,
-          // The sheet shader reads sorted per-sample centres; interiors
-          // remains the column-mean fallback for legacy surface callers.
-          interiors: centres,
-          boundaries,
-          dissolves,
-          escaped,
-        };
-        const surfaceOptions: OrbitSurfaceBuildOptions = {
-          sampler: sampleEdgePoint,
-          refinedCells,
-          // The dilated cells carry no chaos to trim against: the outline
-          // is cut per fragment from the edge field.
-          skipChaosTrim: true,
-          // Sample k is one branch of the cycle across a whole component
-          // (prepareEdgeDilation), so the branches are meshed in the
-          // cycle's own phase order, not by height.
-          keepSampleOrder: true,
-          seam: locateSeam,
-          joinable: (a, b, c) => {
-            const ia = componentId[a];
-            const ib = componentId[b];
-            const ic = componentId[c];
-            return (ia === 0 || ib === 0 || ia === ib) &&
-              (ia === 0 || ic === 0 || ia === ic) &&
-              (ib === 0 || ic === 0 || ib === ic);
-          },
-        };
-        // Every seam is located before any is moved, so the tip snaps see
-        // each contact root's seams on both sides.
-        locateOrbitSurfaceSeams(surfaceCells, ORBIT_SURFACE_MAX_HEIGHT_JUMP, surfaceOptions);
-        pickOrbitTipSnaps([...seamCache.values()].filter((seam) => seam !== null));
-        mesh = buildOrbitSurface(surfaceCells, ORBIT_SURFACE_MAX_HEIGHT_JUMP, surfaceOptions);
-      } catch {
+        localBuild ??= createSheetBuild(job);
+        const built = localBuild.runSheets(budgetMs);
+        if (Number.isFinite(budgetMs)) {
+          sliceDurations.push(performance.now() - sliceStart - (built?.meshMs ?? 0));
+        }
+        if (built) presentSheets(built);
+        else this.buildTimer = window.setTimeout(() => buildSlice(BUILD_SLICE_MS), 0);
+      } catch (error) {
+        failBuild(error);
+      }
+    };
+
+    const cloudOptions = (retainSiteCoordinates: boolean) => ({
+      sampleWidth: cloudPlan.sampleWidth,
+      sampleHeight: cloudPlan.sampleHeight,
+      sampleCount,
+      warmupIterations,
+      realSliceOnly: false,
+      maxSlots: cloudPlan.gpuMaxSlots,
+      gpuPointBudget: cloudPlan.gpuPointBudget,
+      baseSlotCap: cloudPlan.baseSlotCap,
+      refineActive: cloudPlan.refineActive,
+      refineRowBudget: cloudPlan.refineRowBudget,
+      refineCandidateCap: cloudPlan.refineCandidateCap,
+      refineCandidateCapFor: cloudPlan.candidateCapFor,
+      refineWarmup: cloudPlan.refineWarmup,
+      refineSubdivision: REFINE_SUBDIVISION,
+      boundaryDetailActive: cloudPlan.boundaryDetailActive,
+      boundaryDetailRing: cloudPlan.boundaryDetailRing,
+      boundaryDetailCandidateCap: cloudPlan.boundaryDetailCandidateCap,
+      boundaryDetailWarmup: BOUNDARY_DETAIL_WARMUP,
+      boundaryDetailSubdivision: BOUNDARY_DETAIL_SUBDIVISION,
+      boundaryDetailPointWeight: BOUNDARY_DETAIL_POINT_WEIGHT,
+      retainSiteCoordinates,
+    });
+
+    const presentSheets = (built: SheetStage): void => {
+      const finalisationStart = performance.now();
+      stage = built;
+      const { samples, sampleCentres, periods, classifiedPeriods, centres, boundaries, escaped,
+        periodicDistances, edgeField } = built.fields;
+      const { meshPeriods } = built;
+      const { coarsePeriod, periodicDistanceAtGrid } = sheetReader(built);
+      const bandBaseCellCount = built.bandBaseCells.length;
+      const chaoticBaseCellCount = built.chaoticBaseCells.length;
+      const parentMesh = sheetParentMesh(built);
+      let mesh = built.mesh;
+      if (built.meshFailed) {
         this.surfaceResourceFailed = true;
         this.surfaceFallback = "surface-allocation";
       }
-      // The period of the sheet the mesh draws over each cell, dilation
-      // included, kept for the cull before the sampled truth comes back.
-      let meshPeriods: Int16Array | null = null;
-      if (trueState) {
-        meshPeriods = periods.slice();
-        periods.set(trueState.periods);
-        escaped.set(trueState.escaped);
-        samples.set(trueState.samples);
-        sampleCentres.set(trueState.sampleCentres);
-        centres.set(trueState.centres);
-      }
-      // The bulb sheets and the fixed point detail are built together, only
-      // for live GPU sampling at eight samples with the raised tier; every
-      // other build keeps the shared mesh and the previous point layout.
-      const liveSampler = this.forceCpuSampling ? null : this.orbitSampler;
-      const parentMesh = mesh;
-      let bulbSheets: OrbitBulbMeshResult | null = null;
-      if (
-        parentMesh &&
-        edgeField &&
-        liveSampler &&
-        sampleCount === HYBRID_DETAIL_SAMPLE_COUNT &&
-        cloudPlan.boundaryDetailActive
-      ) {
-        bulbSheets = appendOrbitBulbSheets(parentMesh, {
-          width: sampleWidth,
-          height: sampleHeight,
-          reMin: RE_MIN,
-          reMax: RE_MAX,
-          imMin: IM_MIN,
-          imMax: IM_MAX,
-        });
-        mesh = bulbSheets.mesh;
-      }
+      this.curveTrimmedComponentCount = built.tracedComponents;
+      this.curveFallbackComponentCount = built.fallbackComponents;
+      // From here the picture is on show, so the sampling paces itself by the frames.
+      if (early) early.pace.eager = false;
       const surfaceReady = mesh && edgeField
         ? this.uploadSurfaceMesh(mesh) &&
           this.uploadEdgeField(edgeField, sampleWidth, sampleHeight)
         : false;
-      if (!surfaceReady) bulbSheets = null;
+      const bulbOutlines = surfaceReady ? sheetBulbOutlines(built) : null;
       this.pointHybridCull = surfaceReady;
       // The bulb sheets carry their own outlines; while the points are still
       // building, the sheets are drawn as the fixed layout will draw them.
-      this.fixedDetailLayout = bulbSheets !== null;
+      this.fixedDetailLayout = bulbOutlines !== null;
       this.triangleCount = surfaceReady && mesh ? mesh.indices.length / 3 : 0;
-      this.refinedCellCount = refinedCells.length;
+      this.refinedCellCount = built.refinedCells;
       this.refinedCellShare = coarseQuadCount > 0
-        ? refinedCellIndices.size / coarseQuadCount
+        ? built.refinedQuads / coarseQuadCount
         : 0;
-      this.sheetCoverageShare = boundedCellCount > 0
-        ? sheetPeriodicCellCount / boundedCellCount
+      this.sheetCoverageShare = built.boundedCells > 0
+        ? built.sheetPeriodicCells / built.boundedCells
         : 0;
-      this.samplerCoverageShare = boundedCellCount > 0
-        ? samplerPeriodicCellCount / boundedCellCount
+      this.samplerCoverageShare = built.boundedCells > 0
+        ? built.samplerPeriodicCells / built.boundedCells
         : 0;
-      const sheetStageMs = performance.now() - finalisationStart;
+      const sheetStageMs = built.meshMs + performance.now() - finalisationStart;
 
-      const finaliseCloud = (): void => {
+      const cloudBandCoverage = (distance: number): number =>
+        orbitSurfaceDissolveCoverage(distance, ORBIT_SURFACE_CLOUD_BAND_CELLS);
+
+      const pointPassSteps = function* (this: Orbit3DPointCloud, pace: BuildPace): PacedSteps {
         const cloudStageStart = performance.now();
+        // The band and cloud sites come from the workers while they are at
+        // it; with none, or none left, they are found here a slice at a time.
+        while (!pace.sync && !sites && crew) yield "frame";
+        if (!sites) {
+          dismissCrew();
+          const finder = localBuild ??= createSheetBuild(job, stage);
+          let found = finder.runScans(pace.sync ? Number.POSITIVE_INFINITY : SCAN_SLICE_MS);
+          while (!found) {
+            yield "chunk";
+            found = finder.runScans(pace.sync ? Number.POSITIVE_INFINITY : SCAN_SLICE_MS);
+          }
+          sites = found;
+        }
+        const bandSamples = unpackSheetSites(sites.band, sampleCount);
+        const cloudSamples = unpackSheetSites(sites.cloud, sampleCount);
         // How much of the drawn sheet stands over a parameter c: zero on a
         // cell no mesh vertex touches, else the outline field that cuts the
         // sheet, read at c itself. A function of c alone, fixed at build time.
         let sheetCoverageAt: ((cRe: number, cIm: number, coarseCell: number) => number) | null = null;
         if (surfaceReady && parentMesh && edgeField) {
           const meshCells = new Uint8Array(cellCount);
-          for (let offset = 0; offset < parentMesh.indices.length; offset += 1) {
-            const vertex = parentMesh.indices[offset];
-            const x = parentMesh.positions[vertex * 3];
-            const y = parentMesh.positions[vertex * 3 + 1];
-            if (!Number.isInteger(x) || !Number.isInteger(y)) continue;
-            meshCells[y * sampleWidth + x] = 1;
-          }
+          const { indices, positions: vertices } = parentMesh;
+          yield* chunked(indices.length, 1 << 17, (from, to) => {
+            for (let offset = from; offset < to; offset += 1) {
+              const vertex = indices[offset];
+              const x = vertices[vertex * 3];
+              const y = vertices[vertex * 3 + 1];
+              if (!Number.isInteger(x) || !Number.isInteger(y)) continue;
+              meshCells[y * sampleWidth + x] = 1;
+            }
+          });
           const field = edgeField;
           sheetCoverageAt = (cRe, cIm, coarseCell) => {
             if (meshCells[coarseCell] === 0) return 0;
@@ -4624,12 +3525,14 @@ export class Orbit3DPointCloud {
 
         const boundedCells = new Int32Array(cellCount);
         let boundedCount = 0;
-        for (let index = 0; index < cellCount; index += 1) {
-          if (escaped[index] === 0) {
-            boundedCells[boundedCount] = index;
-            boundedCount += 1;
+        yield* chunked(cellCount, 1 << 17, (from, to) => {
+          for (let index = from; index < to; index += 1) {
+            if (escaped[index] === 0) {
+              boundedCells[boundedCount] = index;
+              boundedCount += 1;
+            }
           }
-        }
+        });
         const pointSampleCount = boundedCount === 0
           ? sampleCount
           : Math.max(1, Math.min(sampleCount, Math.floor(pointBudget / boundedCount)));
@@ -4736,7 +3639,7 @@ export class Orbit3DPointCloud {
         let submittedBandPointCount =
           (bandBaseCellCount + bandSamples.length) * pointSampleCount;
         let submittedHybridCloudPointCount =
-          (chaoticBaseCells.length + bandSamples.length + cloudSamples.length)
+          (chaoticBaseCellCount + bandSamples.length + cloudSamples.length)
           * pointSampleCount;
 
         let submittedDrawnPointCount: number | null = null;
@@ -4745,29 +3648,15 @@ export class Orbit3DPointCloud {
         let fixedDetailPacked = false;
         if (liveSampler) {
           try {
-            const liveCloud = buildGpuOrbitCloud(liveSampler, {
-              sampleWidth: cloudPlan.sampleWidth,
-              sampleHeight: cloudPlan.sampleHeight,
-              sampleCount,
-              warmupIterations,
-              realSliceOnly: false,
-              maxSlots: cloudPlan.gpuMaxSlots,
-              gpuPointBudget: cloudPlan.gpuPointBudget,
-              baseSlotCap: cloudPlan.baseSlotCap,
-              refineActive: cloudPlan.refineActive,
-              refineRowBudget: cloudPlan.refineRowBudget,
-              refineCandidateCap: cloudPlan.refineCandidateCap,
-              refineCandidateCapFor: cloudPlan.candidateCapFor,
-              refineWarmup: cloudPlan.refineWarmup,
-              refineSubdivision: REFINE_SUBDIVISION,
-              boundaryDetailActive: cloudPlan.boundaryDetailActive,
-              boundaryDetailRing: cloudPlan.boundaryDetailRing,
-              boundaryDetailCandidateCap: cloudPlan.boundaryDetailCandidateCap,
-              boundaryDetailWarmup: BOUNDARY_DETAIL_WARMUP,
-              boundaryDetailSubdivision: BOUNDARY_DETAIL_SUBDIVISION,
-              boundaryDetailPointWeight: BOUNDARY_DETAIL_POINT_WEIGHT,
-              retainSiteCoordinates: bulbSheets !== null,
-            });
+            let liveCloud: OrbitCloudBuffers | null;
+            if (early) {
+              while (!early.done) {
+                if (pace.sync) { this.cloudPass?.finish(); break; }
+                yield "frame";
+              }
+              if (early.error) throw early.error;
+              liveCloud = early.cloud;
+            } else liveCloud = yield* buildGpuOrbitCloudSteps(liveSampler, cloudOptions(bulbOutlines !== null), pace);
             if (liveCloud) {
               // The exact site coordinates serve this build only.
               const { siteCoordinates, ...resolvedCloud } = liveCloud;
@@ -4811,44 +3700,46 @@ export class Orbit3DPointCloud {
               const replaceableSlots: number[] = [];
               let chaoticSites = 0;
               const sheetCoverage = sheetCoverageAt;
-              for (let slot = 0; slot < liveSlotCount; slot += 1) {
-                let allPeriodic = true;
-                let firstRowChaotic = false;
-                for (let row = 0; row < sampleCount; row += 1) {
-                  const point = row * liveSlotCount + slot;
-                  if (resolvedCloud.sampleIndices[point] >= sampleCount) continue;
-                  const coarseCell = coarseCellOfPoint(point);
-                  const period = coarsePeriod(coarseCell);
-                  if (sheetCoverage) {
-                    const ownPeriod = resolvedCloud.periods[point];
-                    const sheetPeriod = meshPeriods ? meshPeriods[coarseCell] : period;
-                    const cullable = ownPeriod > 0
-                      ? ownPeriod === sheetPeriod
-                      : period > 0 && classifiedPeriods[coarseCell] === period;
-                    const cover = cullable
-                      ? sheetCoverage(
-                          resolvedCloud.positions[point * 3],
-                          resolvedCloud.positions[point * 3 + 1],
-                          coarseCell,
-                        )
-                      : 0;
-                    resolvedCloud.weights[point] *= 1 - cover;
-                    if (!(cullable && cover >= 0.999)) {
-                      allPeriodic = false;
-                      if (row === 0 && ownPeriod <= 0 && period <= 0) firstRowChaotic = true;
+              yield* chunked(liveSlotCount, 1024, (from, to) => {
+                for (let slot = from; slot < to; slot += 1) {
+                  let allPeriodic = true;
+                  let firstRowChaotic = false;
+                  for (let row = 0; row < sampleCount; row += 1) {
+                    const point = row * liveSlotCount + slot;
+                    if (resolvedCloud.sampleIndices[point] >= sampleCount) continue;
+                    const coarseCell = coarseCellOfPoint(point);
+                    const period = coarsePeriod(coarseCell);
+                    if (sheetCoverage) {
+                      const ownPeriod = resolvedCloud.periods[point];
+                      const sheetPeriod = meshPeriods ? meshPeriods[coarseCell] : period;
+                      const cullable = ownPeriod > 0
+                        ? ownPeriod === sheetPeriod
+                        : period > 0 && classifiedPeriods[coarseCell] === period;
+                      const cover = cullable
+                        ? sheetCoverage(
+                            resolvedCloud.positions[point * 3],
+                            resolvedCloud.positions[point * 3 + 1],
+                            coarseCell,
+                          )
+                        : 0;
+                      resolvedCloud.weights[point] *= 1 - cover;
+                      if (!(cullable && cover >= 0.999)) {
+                        allPeriodic = false;
+                        if (row === 0 && ownPeriod <= 0 && period <= 0) firstRowChaotic = true;
+                      }
+                      continue;
                     }
-                    continue;
+                    if (period > 0) {
+                      resolvedCloud.periods[point] = period;
+                    } else {
+                      allPeriodic = false;
+                      if (row === 0 && resolvedCloud.periods[point] <= 0) firstRowChaotic = true;
+                    }
                   }
-                  if (period > 0) {
-                    resolvedCloud.periods[point] = period;
-                  } else {
-                    allPeriodic = false;
-                    if (row === 0 && resolvedCloud.periods[point] <= 0) firstRowChaotic = true;
-                  }
+                  if (allPeriodic) replaceableSlots.push(slot);
+                  else if (firstRowChaotic) chaoticSites += 1;
                 }
-                if (allPeriodic) replaceableSlots.push(slot);
-                else if (firstRowChaotic) chaoticSites += 1;
-              }
+              });
 
               let replacedBandSites = 0;
               let replacedCloudSites = 0;
@@ -4857,24 +3748,28 @@ export class Orbit3DPointCloud {
                 [bandSamples, ORBIT_SURFACE_BAND_SAMPLE_WEIGHT, true],
                 [cloudSamples, REFINE_POINT_WEIGHT, false],
               ] as const) {
-                for (const item of samplesToInsert) {
-                  const slot = replaceableSlots[replacement];
-                  if (slot === undefined) break;
-                  replacement += 1;
-                  overwriteLiveCloudSlot(slot, item, siteWeight);
-                  if (isBand) replacedBandSites += 1;
-                  else replacedCloudSites += 1;
-                }
+                yield* chunked(samplesToInsert.length, 256, (from, to) => {
+                  for (let index = from; index < to; index += 1) {
+                    const slot = replaceableSlots[replacement];
+                    if (slot === undefined) return;
+                    replacement += 1;
+                    overwriteLiveCloudSlot(slot, samplesToInsert[index], siteWeight);
+                    if (isBand) replacedBandSites += 1;
+                    else replacedCloudSites += 1;
+                  }
+                });
               }
 
               let drawnPoints = 0;
-              for (let point = 0; point < liveSlotCount * sampleCount; point += 1) {
-                if (resolvedCloud.sampleIndices[point] >= sampleCount) continue;
-                if (resolvedCloud.weights[point] > 0) drawnPoints += 1;
-              }
+              yield* chunked(liveSlotCount * sampleCount, 1 << 18, (from, to) => {
+                for (let point = from; point < to; point += 1) {
+                  if (resolvedCloud.sampleIndices[point] >= sampleCount) continue;
+                  if (resolvedCloud.weights[point] > 0) drawnPoints += 1;
+                }
+              });
 
               let uploadCloud: OrbitCloudBuffers;
-              if (bulbSheets && siteCoordinates) {
+              if (bulbOutlines && siteCoordinates) {
                 // A replaced slot now holds a band or cloud site, not the cell
                 // the sampler placed there.
                 for (let index = 0; index < replacement; index += 1) {
@@ -4884,11 +3779,11 @@ export class Orbit3DPointCloud {
                 }
                 // A broken layout throws past here into the stacked fallback,
                 // which restores the shared mesh alone.
-                const fixed = applyHybridFixedDetail({
+                const fixed = yield* applyHybridFixedDetailSteps({
                   cloud: resolvedCloud,
                   siteCoordinates,
                   sampler: liveSampler,
-                  outlines: bulbSheets.outlines,
+                  outlines: bulbOutlines,
                   warmupIterations,
                   refineWarmup: cloudPlan.refineWarmup,
                   cellWidth: (RE_MAX - RE_MIN) / cloudPlan.sampleWidth,
@@ -4897,12 +3792,12 @@ export class Orbit3DPointCloud {
                   coarseCellOf: coarseCellOfPoint,
                   sheetPeriods: meshPeriods,
                   sheetCoverage,
-                });
+                }, pace);
                 uploadCloud = fixed.cloud;
                 drawnPoints = fixed.drawnPoints;
                 fixedDetailPacked = true;
               } else {
-                uploadCloud = withoutIdleDarkSlots(replacement);
+                uploadCloud = yield* withoutIdleDarkSlots(replacement);
               }
               packedCloud = uploadCloud;
               this.pointCoverageCull = sheetCoverage !== null;
@@ -4920,16 +3815,17 @@ export class Orbit3DPointCloud {
               submittedBandPointCount =
                 (bandBaseCellCount + replacedBandSites) * sampleCount;
               submittedHybridCloudPointCount = fixedDetailPacked
-                ? chaoticRowsOf(uploadCloud)
+                ? yield* chaoticRowsOf(uploadCloud)
                 : (chaoticSites + replacedBandSites + replacedCloudSites)
                   * sampleCount;
               this.samplingPath = "gpu-sampled";
 
               // The fixed pass settles or drops sites the site count above
               // still treats as chaotic, so its layout counts its own rows.
-              function chaoticRowsOf(cloud: OrbitCloudBuffers): number {
+              function* chaoticRowsOf(cloud: OrbitCloudBuffers): PacedSteps<number> {
                 let rows = 0;
                 for (let point = 0; point < cloud.weights.length; point += 1) {
+                  if ((point & 0x3ffff) === 0x3ffff) yield "chunk";
                   if (
                     cloud.periods[point] === 0 &&
                     cloud.weights[point] > 0 &&
@@ -4980,7 +3876,7 @@ export class Orbit3DPointCloud {
               // uploaded. Kept slots keep their order, so each tier stays one
               // contiguous range; the shader's density hash sees the new slot
               // numbers.
-              function withoutIdleDarkSlots(firstIdle: number): OrbitCloudBuffers {
+              function* withoutIdleDarkSlots(firstIdle: number): PacedSteps<OrbitCloudBuffers> {
                 const rows = sampleCount;
                 const drop = new Uint8Array(liveSlotCount);
                 let dropped = 0;
@@ -5015,6 +3911,7 @@ export class Orbit3DPointCloud {
                 let to = 0;
                 for (let row = 0; row < rows; row += 1) {
                   const rowStart = row * liveSlotCount;
+                  if (row > 0) yield "chunk";
                   for (let slot = 0; slot < liveSlotCount; slot += 1) {
                     if (drop[slot]) continue;
                     const from = rowStart + slot;
@@ -5055,10 +3952,10 @@ export class Orbit3DPointCloud {
 
         const gl = this.gl;
         if (packedCloud) {
-          this.applyLiveCloud(packedCloud, "hybrid orbit3d upload");
+          yield* this.applyLiveCloudSteps(packedCloud, "hybrid orbit3d upload");
           this.fixedDetailLayout = fixedDetailPacked;
         } else {
-          if (bulbSheets && parentMesh) {
+          if (bulbOutlines && parentMesh) {
             // The bulb sheets belong to the fixed layout; the stacked fallback
             // draws the shared mesh alone, as before.
             const restored = this.uploadSurfaceMesh(parentMesh);
@@ -5097,9 +3994,12 @@ export class Orbit3DPointCloud {
             + submittedWeights.byteLength;
           this.mainBoundBytes = this.buildBytes;
         }
+        // The points are ready. They start arriving once the sheets are whole,
+        // or have had their time.
+        while (!pace.sync && this.pointPassHeld(performance.now())) yield "frame";
         this.bandPointCount = submittedBandPointCount;
         this.hybridCloudPointCountBefore =
-          (chaoticBaseCells.length + bandSamples.length) * pointSampleCount;
+          (chaoticBaseCellCount + bandSamples.length) * pointSampleCount;
         this.hybridCloudPointCount = submittedHybridCloudPointCount;
         if (submittedDrawnPointCount === null) {
           // The stacked fallback keeps today's cull: with a sheet drawn, every
@@ -5139,26 +4039,154 @@ export class Orbit3DPointCloud {
         this.building = false;
         this.pendingSlice = null;
       };
-
-      // With the sheets uploaded and a live sampler to build the points,
-      // the sheets are presented, and their fade played out, before the
-      // point pass runs. A hidden page presents nothing and runs no animation frames, so it
-      // goes straight on.
-      if (surfaceReady && liveSampler && document.visibilityState !== "hidden") {
+      this.pendingSlice = null;
+      this.buildTimer = null;
+      const passNow = (): void => {
+        passAwaitingSites = null;
         this.pendingSlice = null;
-        this.buildTimer = null;
-        this.sheetPresentation.schedule(
-          generation,
-          finaliseCloud,
-          () => this.pointPassHeld(performance.now()),
-        );
+        try {
+          runSteps(pointPassSteps.call(this, syncPace()));
+        } catch (error) {
+          failBuild(error);
+        }
+      };
+      // With the sheets uploaded and a live sampler to build the points, the
+      // sheets are presented and the point pass then takes a few milliseconds
+      // of every frame. A hidden page presents nothing and runs no animation
+      // frames, and CPU sampling has no steps to take, so those run the pass
+      // straight through: at once, or when the workers' sites are in, so the
+      // page does not find again what a worker is finding.
+      if (surfaceReady && liveSampler && document.visibilityState !== "hidden") {
+        this.sheetPresentation.schedule(generation, () => {
+          const pace: BuildPace = { sync: false };
+          this.pointPass = new PacedRun(
+            pointPassSteps.call(this, pace),
+            pace,
+            () => this.isCurrentBuild(generation),
+            failBuild,
+          );
+        });
+      } else if (crew && !sites) {
+        passAwaitingSites = passNow;
+        this.pendingSlice = passNow;
       } else {
-        finaliseCloud();
+        passNow();
       }
     };
 
+    // The GPU cloud depends only on the plan, so it is sampled beside the sheets.
+    const startEarlyCloud = (): void => {
+      if (!liveSampler || document.visibilityState === "hidden") return;
+      const state: NonNullable<typeof early> = {
+        done: false,
+        cloud: null,
+        error: null,
+        pace: { sync: false, eager: true },
+      };
+      early = state;
+      this.sheetWait = { pace: state.pace, doneAt: null };
+      const steps = function* (this: Orbit3DPointCloud): PacedSteps {
+        try {
+          state.cloud = yield* buildGpuOrbitCloudSteps(liveSampler, cloudOptions(job.bulbSheets), state.pace);
+        } catch (error) {
+          state.error = error;
+        }
+        state.done = true;
+        if (this.sheetWait?.pace === state.pace) this.sheetWait.doneAt = performance.now();
+      };
+      this.cloudPass = new PacedRun(
+        steps.call(this),
+        state.pace,
+        () => this.isCurrentBuild(generation),
+        (error) => {
+          state.error = error;
+          state.done = true;
+        },
+      );
+    };
+
+    const startCrew = (): boolean => {
+      if (typeof Worker === "undefined") return false;
+      const workers: Worker[] = [];
+      let silence: number | null = null;
+      const members = {
+        stop: (): void => {
+          if (silence !== null) window.clearTimeout(silence);
+          silence = null;
+          for (const worker of workers) worker.terminate();
+        },
+      };
+      // A worker that fails, goes quiet or sends what cannot be used is given
+      // up, all of them at once and for good. Before the sheets are up the
+      // page builds them; after, it finds the sites the workers still owed.
+      // A replaced build has stopped its workers already; a lost context
+      // stops them here, and nothing they sent is used.
+      const abandoned = (): boolean => {
+        if (crew !== members || generation !== this.buildGeneration) return true;
+        if (this.isCurrentBuild(generation)) return false;
+        dismissCrew();
+        return true;
+      };
+      const lost = (): void => {
+        if (abandoned()) return;
+        dismissCrew();
+        if (this.pendingSlice === buildSlice) buildSlice(BUILD_SLICE_MS);
+        else passAwaitingSites?.();
+      };
+      const heard = (): void => {
+        if (silence !== null) window.clearTimeout(silence);
+        silence = window.setTimeout(lost, SHEET_WORKER_SILENCE_MS);
+      };
+      const count = Math.max(1, Math.min(
+        SHEET_WORKER_LIMIT,
+        (typeof navigator === "undefined" ? 0 : navigator.hardwareConcurrency || 0) - 1,
+      ));
+      try {
+        for (let index = 0; index < count; index += 1) {
+          workers.push(new Worker(new URL("./orbitSheetWorker.ts", import.meta.url), { type: "module" }));
+        }
+      } catch {
+        members.stop();
+        return false;
+      }
+      crew = members;
+      this.stopWorkers = dismissCrew;
+      workers.forEach((worker, index) => {
+        worker.onerror = (event) => {
+          event.preventDefault();
+          lost();
+        };
+        worker.onmessageerror = lost;
+        worker.onmessage = ({ data }: MessageEvent<SheetWorkerReply>) => {
+          if (abandoned()) return;
+          try {
+            heard();
+            if (data.kind === "rows") {
+              workers[0].postMessage(data, sheetRowsTransfer(data.rows));
+            } else if (data.kind === "sheets") {
+              if (this.pendingSlice === buildSlice) presentSheets(data.stage);
+            } else if (data.kind === "scans") {
+              sites = data.scans;
+              dismissCrew();
+              passAwaitingSites?.();
+            }
+          } catch (error) {
+            // Sheets that could not be shown are built again here; anything
+            // later has the sheets up already and ends the build.
+            if (this.pendingSlice === buildSlice) lost();
+            else failBuild(error);
+          }
+        };
+        const request: SheetWorkerRequest = { kind: "start", job, index, count };
+        worker.postMessage(request);
+      });
+      heard();
+      return true;
+    };
+
     this.pendingSlice = buildSlice;
-    buildSlice(BUILD_SLICE_MS);
+    startEarlyCloud();
+    if (!startCrew()) buildSlice(BUILD_SLICE_MS);
   }
 
   /**
@@ -5168,30 +4196,36 @@ export class Orbit3DPointCloud {
    * so the lower tiers' block is the cloud a detail-0 build would upload.
    */
   private applyLiveCloud(cloud: OrbitCloudBuffers, label: string): void {
+    runSteps(this.applyLiveCloudSteps(cloud, label));
+  }
+
+  private *applyLiveCloudSteps(cloud: OrbitCloudBuffers, label: string): PacedSteps {
     const gl = this.gl;
     clearGlErrors(gl);
     const detailSlots = cloud.boundaryDetailBaseSlots > 0
       ? cloud.slotCount - cloud.boundaryDetailBaseSlots
       : 0;
     const baseSlots = cloud.slotCount - detailSlots;
-    this.mainBoundBytes = this.uploadPointBlock(
+    const mainBytes = yield* this.uploadPointBlock(
       this.mainPointBuffers(),
       cloud,
       0,
       baseSlots,
     );
     if (detailSlots > 0) {
-      this.detailBoundBytes = this.uploadPointBlock(
+      const detailBytes = yield* this.uploadPointBlock(
         this.detailBuffers,
         cloud,
         baseSlots,
         detailSlots,
       );
+      this.detailBoundBytes = detailBytes;
       this.bindPointAttributes(this.detailVao, this.detailBuffers, "packed");
       this.detailPointCount = detailSlots * cloud.sampleCount;
     } else {
       this.releaseDetailBlock();
     }
+    this.mainBoundBytes = mainBytes;
     requireNoGlError(gl, label);
     this.configurePointAttributes("packed");
     this.fullPointCount = baseSlots * this.sampleCount;
@@ -5227,43 +4261,42 @@ export class Orbit3DPointCloud {
    * Upload slots [firstSlot, firstSlot + slots) of every sample row of a
    * packed cloud into `buffers`, as a sample-major block `slots` wide.
    */
-  private uploadPointBlock(
+  private *uploadPointBlock(
     buffers: PointBufferSet,
     cloud: OrbitCloudBuffers,
     firstSlot: number,
     slots: number,
-  ): number {
+  ): PacedSteps<number> {
     const gl = this.gl;
     const rows = cloud.sampleCount;
-    const whole = firstSlot === 0 && slots === cloud.slotCount;
-    const bytesPerElement = Float32Array.BYTES_PER_ELEMENT;
     let allocatedBytes = 0;
-    const upload = (buffer: WebGLBuffer, data: Float32Array, components: number): void => {
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      if (whole) {
-        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-        allocatedBytes += data.byteLength;
-        return;
-      }
+    for (const [buffer, data, components] of [
+      [buffers.positions, cloud.positions, 3],
+      [buffers.periods, cloud.periods, 1],
+      [buffers.centres, cloud.centres, 1],
+      [buffers.boundaries, cloud.boundaries, 1],
+      [buffers.weights, cloud.weights, 1],
+      [buffers.sampleIndices, cloud.sampleIndices, 1],
+    ] as const) {
       const rowLength = slots * components;
-      const byteLength = rows * rowLength * bytesPerElement;
-      gl.bufferData(gl.ARRAY_BUFFER, byteLength, gl.STATIC_DRAW);
-      allocatedBytes += byteLength;
+      const rowBytes = rowLength * Float32Array.BYTES_PER_ELEMENT;
+      yield "frame";
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, rows * rowBytes, gl.STATIC_DRAW);
+      allocatedBytes += rows * rowBytes;
+      yield rows * rowBytes > POINT_UPLOAD_BYTES * 8 ? "frame" : "chunk";
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      let pending = 0;
       for (let row = 0; row < rows; row += 1) {
         const start = (row * cloud.slotCount + firstSlot) * components;
-        gl.bufferSubData(
-          gl.ARRAY_BUFFER,
-          row * rowLength * bytesPerElement,
-          data.subarray(start, start + rowLength),
-        );
+        gl.bufferSubData(gl.ARRAY_BUFFER, row * rowBytes, data.subarray(start, start + rowLength));
+        pending += rowBytes;
+        if (pending < POINT_UPLOAD_BYTES) continue;
+        pending = 0;
+        yield "chunk";
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       }
-    };
-    upload(buffers.positions, cloud.positions, 3);
-    upload(buffers.periods, cloud.periods, 1);
-    upload(buffers.centres, cloud.centres, 1);
-    upload(buffers.boundaries, cloud.boundaries, 1);
-    upload(buffers.weights, cloud.weights, 1);
-    upload(buffers.sampleIndices, cloud.sampleIndices, 1);
+    }
     return allocatedBytes;
   }
 
@@ -5293,6 +4326,8 @@ export class Orbit3DPointCloud {
         this.buildTimer = null;
       }
       if (this.sheetPresentation.drain()) continue;
+      if (this.pointPass?.finish()) continue;
+      if (!this.building) return;
       const slice = this.pendingSlice;
       if (!slice) return;
       slice(Number.POSITIVE_INFINITY);
@@ -5304,8 +4339,15 @@ export class Orbit3DPointCloud {
   }
 
   cancelBuild(): void {
+    this.stopWorkers?.();
+    this.stopWorkers = null;
     this.buildGeneration += 1;
     this.sheetPresentation.cancel();
+    this.pointPass?.cancel();
+    this.cloudPass?.cancel();
+    this.cloudPass = null;
+    this.pointPass = null;
+    this.sheetWait = null;
     if (this.buildTimer !== null) {
       window.clearTimeout(this.buildTimer);
       this.buildTimer = null;
@@ -5601,7 +4643,9 @@ export class Orbit3DPointCloud {
     gl.uniform1f(this.fanActiveUniform, fanActive ? 1 : 0);
     gl.uniform1f(this.cycleBeamUniform, cycleBeam);
     gl.bindVertexArray(this.pointVao);
-    if (detailStoredApart) {
+    if (this.building) {
+      // Points uploaded by a build still running are not drawn until it ends.
+    } else if (detailStoredApart) {
       // The lower tiers are one contiguous block, every row submitted; the
       // raised tier follows from its own buffers only while it is shown, so
       // the opening pose binds the lower tiers' bytes alone.
@@ -6101,69 +5145,6 @@ function orbitSurfaceMeshBytes(mesh: OrbitSurfaceMesh): number {
     + mesh.edgeFades.byteLength
     + mesh.dissolves.byteLength
     + mesh.indices.byteLength;
-}
-
-function surfaceGridSizeFor(cellCount: number): number {
-  if (cellCount <= PERFORMANCE_CELL_CEILING) return SURFACE_GRID_SIZES.performance;
-  if (cellCount <= BALANCED_CELL_CEILING) return SURFACE_GRID_SIZES.balanced;
-  if (cellCount <= HIGH_CELL_CEILING) return SURFACE_GRID_SIZES.high;
-  if (cellCount <= ULTRA_CELL_CEILING) return SURFACE_GRID_SIZES.ultra;
-  return SURFACE_GRID_SIZES.extreme;
-}
-
-/**
- * Centre and RMS deviation of one exact cycle already written into `values`
- * at `offset`, for cells whose window the analytic classifier replaced.
- */
-function measureCycleSpread(
-  values: Float32Array,
-  offset: number,
-  period: number,
-  measure: AttractorCellMeasure,
-): void {
-  let mean = 0;
-  for (let step = 0; step < period; step += 1) mean += values[offset + step];
-  mean /= Math.max(1, period);
-  let squares = 0;
-  for (let step = 0; step < period; step += 1) {
-    const delta = values[offset + step] - mean;
-    squares += delta * delta;
-  }
-  measure.centre = mean;
-  measure.spread = Math.sqrt(squares / Math.max(1, period));
-}
-
-/**
- * Imaginary part of c at a fractional grid row. The middle row is sampled on
- * the real axis, so the rows either side interpolate to it, keeping the map
- * continuous and monotonic.
- */
-function gridImaginary(gridY: number, gridHeight: number): number {
-  const middle = Math.floor(gridHeight / 2);
-  const offset = gridY - middle;
-  if (offset === 0) return 0;
-  if (Math.abs(offset) >= 1) return gridCoordinate(IM_MIN, IM_MAX, gridY, gridHeight);
-  return Math.abs(offset)
-    * gridCoordinate(IM_MIN, IM_MAX, middle + Math.sign(offset), gridHeight);
-}
-
-/**
- * Imaginary part of c at a fractional grid row for points, which are placed
- * and culled on the linear rows; only the sheet interpolates to the axis row.
- */
-function pointImaginary(gridY: number, gridHeight: number): number {
-  return gridY === Math.floor(gridHeight / 2)
-    ? 0
-    : gridCoordinate(IM_MIN, IM_MAX, gridY, gridHeight);
-}
-
-function gridCoordinate(
-  min: number,
-  max: number,
-  gridIndex: number,
-  gridSize: number,
-): number {
-  return min + ((gridIndex + 0.5) / Math.max(1, gridSize)) * (max - min);
 }
 
 function createSurfaceResources(

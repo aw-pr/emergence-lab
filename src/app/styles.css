@@ -1809,8 +1809,8 @@ details.controls__colour:not([open]) summary {
   animation: sim-view-build-spin 0.9s linear infinite;
 }
 
-/* The points say they are loading by arriving, so the spinner stops there. */
-.sim-view__canvas[data-orbit3d-build="building"]:not([data-orbit3d-arrival="points"]) ~ .sim-view__build-spinner {
+/* The spinner stays until the whole picture is in. */
+.sim-view__canvas[data-orbit3d-build="building"] ~ .sim-view__build-spinner {
   opacity: 0.85;
   visibility: visible;
   transition: opacity 240ms ease, visibility 0s;
