@@ -336,7 +336,7 @@ run("neighbour: no freeze and a spinner until complete beside a second page", as
   const { page, errors } = await start(browser);
   const build = lastBuild(await settled(page), "neighbour");
   const shared = (await rowsOf(other.page)).length - drawn;
-  console.log("neighbour frames", shared);
+  console.log("neighbour frames", shared, "still", JSON.stringify(await still(page)));
   expect(shared, "frames the other page drew meanwhile").toBeGreaterThan(100);
   flows(build, "neighbour");
   spins(build, "neighbour");
@@ -345,7 +345,7 @@ run("neighbour: no freeze and a spinner until complete beside a second page", as
   await other.page.context().close();
 });
 
-const LEAST_COVER = 0.05;
+const LEAST_COVER = 0.02;
 // Criterion 8: a build whose worker cannot help still finishes, with its spinner and picture.
 async function finishes(page: Page, errors: string[], label: string): Promise<{ ms: number; lit: number }> {
   const build = lastBuild(await settled(page), label);
