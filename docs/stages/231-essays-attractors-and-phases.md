@@ -194,3 +194,7 @@ None. Both seats run Node only; no network and no browser.
 ## Preparation
 
 Ordinary card: strict lint, card-test, base red, positive and negative controls were run. The optional cold read was taken once for the batch. Preparation receipt: `state/prep-receipts/essays-20261227.json`.
+
+## Recovery log
+
+- Fixer round 1, dispatched 2026-12-27T21:52:24Z on base 96001bc3916b508ba049ac0c6555a21fa46798e3. Fixed from 5e463f823534dae331de4c2f10cbcda2cec88616 (wip/231-essays-attractors-and-phases-attempt-1) in 569cdc92230f0a03df55b610f7901cfa89a30d78. An average, or a figure from a small sample or a single random seed, stated as if it held for every start or run.. Evidence in state/uat/231-essays-attractors-and-phases/fix/1/evidence.md.
