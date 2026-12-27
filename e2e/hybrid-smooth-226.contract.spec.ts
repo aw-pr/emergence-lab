@@ -197,11 +197,13 @@ function spins(build: Build, label: string): void {
 }
 function flows(build: Build, label: string): void {
   const { rows, s, c, done } = build;
-  const gaps = rows.slice(s + 1, done + 1).map((row, index) => row.t - rows[s + index].t).sort((a, b) => b - a);
+  const spans = rows.slice(s + 1, done + 1).map((row, index) => [row.t - rows[s + index].t, rows[s + index].t - rows[s].t])
+    .sort((a, b) => b[0] - a[0]);
+  const gaps = spans.map(([gap]) => gap);
   console.log(label, JSON.stringify({
     frames: gaps.length, sheetsToCloudMs: Math.round(rows[c].t - rows[s].t),
     sheetsToCompleteMs: Math.round(rows[done].t - rows[s].t), median: gaps[gaps.length >> 1],
-    longest: gaps.slice(0, 6).map(Math.round),
+    longestAt: spans.slice(0, 6).map(([gap, from]) => Math.round(gap) + "@" + Math.round(from)),
     over50: gaps.filter((gap) => gap > 50).length, over100: gaps.filter((gap) => gap > 100).length,
     over200: gaps.filter((gap) => gap > 200).length,
   }));
