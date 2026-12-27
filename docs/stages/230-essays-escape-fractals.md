@@ -185,3 +185,7 @@ None. Both seats run Node only; no network and no browser.
 ## Preparation
 
 Ordinary card: strict lint, card-test, base red, positive and negative controls were run. The optional cold read was taken once for the batch. Preparation receipt: `state/prep-receipts/essays-20261227.json`.
+
+## Recovery log
+
+- Fixer round 1, dispatched 2026-12-27T21:11:11Z on base f6a81023b39681efbebd2a91fbf2c9a00e3c98c1. Fixed from baea4936a3f115f89d7a3d95b1579182070e943b (wip/230-essays-escape-fractals-attempt-1) in 119863e57c568a069f41ee1169b43c03021e9675. Statement about the picture that is true of only one of the two drawing paths, Symmetry of the escape values stated as symmetry of the rendered picture. Evidence in state/uat/230-essays-escape-fractals/fix/1/evidence.md.
