@@ -185,3 +185,7 @@ None. Both seats run Node only; no network and no browser.
 ## Preparation
 
 Ordinary card: strict lint, card-test, base red, positive and negative controls were run. The optional cold read was taken once for the batch. Preparation receipt: `state/prep-receipts/essays-20261227.json`.
+
+## Recovery log
+
+- Fixer round 1, dispatched 2026-12-27T19:36:04Z on base 4c6fed37fffc152f12644a3b8bde5f029f0c94ab. Fixed from 909469f8e3ae35661120458206f5f589dc9f9d36 (wip/228-essays-binary-automata-attempt-1) in fd12e1762f45a148da59f2cdff17eb6cecd04d20. Population claim measured at one grid width and stated for all widths. Evidence in state/uat/228-essays-binary-automata/fix/1/evidence.md.
