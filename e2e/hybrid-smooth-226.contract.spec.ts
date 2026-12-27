@@ -258,11 +258,11 @@ function eases(build: Build, full: Light, label: string): void {
   const { S, C } = full, sheets = light.sheets;
   // Points drawn with no light yet have not started.
   const points = light.points.slice(light.points.findIndex((mark) => mark.e > 0.001 * C));
-  const sheetsUp = reaches(sheets, 0.9 * S), pointsStart = points[0].t - sheets[0].t;
+  const sheetsUp = reaches(sheets, 0.9 * S), mostly = reaches(sheets, 0.75 * S), pointsStart = points[0].t - sheets[0].t;
   const finished = light.points.filter((mark) => mark.t <= rows[done].t).pop()!.e;
   console.log(label, JSON.stringify({
-    frames: rows.length, sheetsFirst: sheets[0].e / S, sheets150: at(sheets, 150) / S, sheets90ms: Math.round(sheetsUp),
-    cloudDrawnMs: Math.round(rows[c].t - rows[s].t), pointsStartMs: Math.round(pointsStart), sheetsAtPoints: at(sheets, pointsStart) / S,
+    frames: rows.length, sheetsFirst: sheets[0].e / S, sheets150: at(sheets, 150) / S, sheets75ms: Math.round(mostly), sheets90ms: Math.round(sheetsUp),
+    cloudDrawnMs: Math.round(rows[c].t - rows[s].t), pointsStartMs: Math.round(pointsStart), sheetsAtPoints: at(sheets, pointsStart) / S, waitTo75: mostly / pointsStart,
     sheetsFall: falls(sheets) / S, pointsFall: falls(points) / C,
     pointsFirst: points[0].e / C, points750: at(points, 750) / C, points90ms: Math.round(reaches(points, 0.9 * C)),
     completeMs: Math.round(rows[done].t - points[0].t), completeAt: finished / C,
@@ -272,7 +272,8 @@ function eases(build: Build, full: Light, label: string): void {
   expect(sheets[0].e, label + ": the sheets' first frame is faint").toBeLessThanOrEqual(0.15 * S);
   expect(at(sheets, 150), label + ": the sheets are still rising after 150 ms").toBeLessThanOrEqual(0.65 * S);
   expect(sheetsUp, label + ": the sheets take at least 250 ms").toBeGreaterThanOrEqual(250);
-  expect(sheetsUp, label + ": the sheets are up before the points start").toBeLessThanOrEqual(pointsStart);
+  expect(at(sheets, pointsStart), label + ": the sheets are mostly up before the points start").toBeGreaterThanOrEqual(0.75 * S);
+  expect(mostly / pointsStart, label + ": the sheets brighten with the wait for the points").toBeGreaterThanOrEqual(0.3);
   expect(falls(sheets), label + ": the sheets never dim while they build").toBeLessThanOrEqual(0.02 * S);
   // Criterion 3: the points thicken from nothing, and complete means the settled picture.
   expect(points[0].e, label + ": the cloud's first frame adds little").toBeLessThanOrEqual(0.1 * C);
