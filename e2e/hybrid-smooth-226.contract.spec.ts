@@ -80,8 +80,8 @@ async function install(page: Page, options: Options): Promise<void> {
       const W = this.drawingBufferWidth, H = this.drawingBufferHeight;
       let e = 0;
       const want = log.want && !(cloud && bare);
-      const first = watch && !blank && !sheets && !cloud;
-      if (light || want || first) {
+      const empty = watch && !blank && !sheets && !cloud;
+      if (light || want || empty) {
         if (blank && blank.length !== W * H * 4) blank = null;
         if (!spare || spare.length !== W * H * 4) spare = new Uint8Array(W * H * 4);
         const px = spare;
