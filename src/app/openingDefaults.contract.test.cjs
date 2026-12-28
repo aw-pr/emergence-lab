@@ -50,6 +50,21 @@ const base = () => JSON.parse(readFileSync(join(ROOT, BASE_FIXTURE), "utf8"));
 const CYCLIC_DEFAULTS = { states: 23, threshold: 1, neighbourhood: "moore", stepsPerFrame: 1 };
 const GRAY_SCOTT_DEFAULTS = { Du: 0.2097, Dv: 0.105, F: 0.018, k: 0.0487, stencil: "nine-point", dt: 1, stepsPerFrame: 2 };
 const CHANGED = { "cyclic-ca": CYCLIC_DEFAULTS, "gray-scott": GRAY_SCOTT_DEFAULTS };
+// Defaults changed on purpose after this card, over the base fixture's values.
+const CHANGED_SINCE = {
+  "abelian-sandpile": { initialPile: 262144, grainsPerStep: 0, topplesPerStep: 500000, fitPile: true },
+  "boids": { initialFlocks: 5 },
+  "logistic-mandelbrot": { geometryMode: "hybrid" },
+};
+// Thumbnails drawn again, or added with a new sim, after this card.
+const THUMBNAILS_SINCE = {
+  "abelian-sandpile.png": "2d93feeabb91f36b03fceee6ae75562bf9a19839d7dcabc465c636bd5d856806",
+  "naming-game.png": "e21f99f19184effe3766cfcefa0152dd8f1f6566ea871706ffb6084fd5b64011",
+  "network-merging.png": "f9318965b395e5dff3749754cfe9724c6b4d6b3b67c27561c07e11d1d3163f51",
+  "neural-cellular-automaton.png": "dce10d6eace88fe2114726e22c6e8ec4ea1f690caba5e4494c388e80bd98e3bc",
+  "self-sorting-cells.png": "7f64a3bd372411372df3a2932e96f9d899a9e28e824d83916496acf091aa36af",
+  "weights-as-tissue.png": "07be3e5ecfda0099283b57bdc87ba8d01e059148faa4111503e33824d4a7d335",
+};
 const CYCLIC_PRESETS = [
   { id: "demons", label: "Demons", params: { states: 14, threshold: 1, neighbourhood: "moore" } },
   { id: "turbulence", label: "Turbulence", params: { states: 8, threshold: 2, neighbourhood: "moore" } },
@@ -73,12 +88,12 @@ const run = (slug, params, steps) => {
   return Array.from(kernel.readState());
 };
 
-test("the schema defaults: Cyclic CA reads Square scrolls' values, Gray-Scott reads two steps per frame, every other kernel is unchanged", { skip }, () => {
+test("the schema defaults: Cyclic CA reads Square scrolls' values, Gray-Scott reads two steps per frame, and every other kernel changes only where a later card changed it", { skip }, () => {
   assert.equal(sha256(BASE_FIXTURE), BASE_FIXTURE_SHA, "base fixture edited");
   const fixture = base();
   assert.equal(Object.keys(fixture.defaults).length, 22);
   for (const [slug, expected] of Object.entries(fixture.defaults)) {
-    assert.deepEqual(schemaDefaults(slug), CHANGED[slug] ?? expected, slug);
+    assert.deepEqual(schemaDefaults(slug), CHANGED[slug] ?? { ...expected, ...CHANGED_SINCE[slug] }, slug);
   }
 });
 
@@ -99,10 +114,11 @@ test("Cyclic CA keeps its presets and Gray-Scott uses the tuned step counts", { 
   assert.deepEqual(presetsFor("gray-scott"), GRAY_SCOTT_PRESETS);
 });
 
-test("only the Cyclic CA and Gray-Scott thumbnails may change, and the Cyclic CA one does", { skip }, () => {
+test("only the Cyclic CA and Gray-Scott thumbnails and the ones later cards drew may change, and the Cyclic CA one does", { skip }, () => {
   const fixture = base();
-  assert.deepEqual(readdirSync(join(ROOT, "public/thumbnails")).sort(), Object.keys(fixture.thumbnails));
-  for (const [file, digest] of Object.entries(fixture.thumbnails)) {
+  const thumbnails = { ...fixture.thumbnails, ...THUMBNAILS_SINCE };
+  assert.deepEqual(readdirSync(join(ROOT, "public/thumbnails")).sort(), Object.keys(thumbnails).sort());
+  for (const [file, digest] of Object.entries(thumbnails)) {
     if (file === "cyclic-ca.png" || file === "gray-scott.png") continue;
     assert.equal(sha256(`public/thumbnails/${file}`), digest, file);
   }
