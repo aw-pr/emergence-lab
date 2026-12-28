@@ -187,3 +187,7 @@ None. Both seats run Node only; no network and no browser.
 ## Preparation
 
 Ordinary card: strict lint, card-test, base red, positive and negative controls were run. The optional cold read was taken once for the batch. Preparation receipt: `state/prep-receipts/essays-20261227.json`.
+
+## Recovery log
+
+- Fixer round 1, dispatched 2026-12-28T00:42:21Z on base 727791126f71f4af2a9e0584d2c4b278873ed05b. Fixed from 9d63befa01c7ecd530fde9d47043c0d0942e8c3f (wip/233-essays-lattices-and-growth-attempt-1) in 0fcc4b0ce74931ae2110d50de849c80dd7d74a1a. A claim that a control changes only speed or appearance, when it also affects where the run ends. Evidence in state/uat/233-essays-lattices-and-growth/fix/1/evidence.md.
