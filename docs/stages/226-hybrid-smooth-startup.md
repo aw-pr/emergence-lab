@@ -136,9 +136,17 @@ Neighbour suites left out, with reasons. `HYBRID_211=1 npx playwright test -c e2
 ## Contract test
 
 - **Test file:** e2e/hybrid-smooth-226.contract.spec.ts
-- **Assertions digest:** sha256:51547a1d9983bbb19ad37958cd957c53c13cda9e44fbc6dadd396074511eefd3
+- **Assertions digest:** sha256:ad86c44b174186c8ed83dc09b6c22d622d2ac82a45358c4068b7c6b88c7db45d
 - **Oracle command:** `SMOOTH_226=1 npx playwright test -c e2e/hybrid-smooth-226.config.ts`
 - **Oracle proof:** On a fresh copy of `dev`'s code (`d70bae237`; `bbe495e19` differs only in `HANDOFF.md`) the command exits 1 with 13 failed and 1 passed. The frames cases fail at "longest gap between frames, ms": 5,324 on desktop, 1,512 on tablet, 5,205 at 4K, 8,860 beside a neighbour, 10,591 and 3,457 in WebKit. The light cases fail at "the sheets brighten with the wait for the points" (0.067 desktop, 0.166 tablet, 0.090 WebKit tablet, against 0.3). The three worker cases fail at "frames without the spinner before complete" (316, 315, 312). The embed case fails at "workers started by the embedded lab" (0). The CPU sampler case passes: it freezes what must not change. See Readiness review for the positive and negative controls.
+
+## Amendment (2026-12-28, operator-approved)
+
+Card 234-hybrid-cascade-sheets changes the 48-sample hybrid picture: on 2026-12-28 the operator reported notched petal outlines at the Cascade opening and, asked how far the fix should go, chose "Full hybrid at 48". This card's two `light` cases (three runs with WebKit) froze that picture by hash: "the settled frame is the one drawn before this card", against `68dfe2c8` on desktop and `b77d3b53` on tablet. The operator's choice contradicts that one assertion and no other.
+
+The orchestrator removed three lines from `e2e/hybrid-smooth-226.contract.spec.ts` in the commit that carries card 234: the `FRAMES` literal, its comment and the expectation that the settled hashes contain it. The cases still log the hashes. Every other assertion keeps its bytes. In criterion 1, the sentence "The settled frame's hash is the one `dev` draws today" no longer applies; the picture is now held by card 220's contract at 8 samples and card 234's at every other count.
+
+Digest before: `sha256:51547a1d9983bbb19ad37958cd957c53c13cda9e44fbc6dadd396074511eefd3`. Digest after: `sha256:ad86c44b174186c8ed83dc09b6c22d622d2ac82a45358c4068b7c6b88c7db45d`. No other test or card pinned the old digest. One guard goes with the hash: the wrong build "sheets 3% dimmer under reduced motion" in Readiness review failed only there.
 
 ## Out of scope
 
