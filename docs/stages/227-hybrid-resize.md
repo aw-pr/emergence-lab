@@ -16,7 +16,7 @@
 - **Worktree dependencies:** local-copy
 - **Verifier panel:** false
 - **Recovery attempts:** 10
-- **Recovery attempt:** 1
+- **Recovery attempt:** 2
 - **Amendment authority:** park
 - **Capabilities:** browser-evidence
 - **Pairing rationale:** The change is a few lines in one file, so the worker is Opus 5.6 and not a frontier model. Sol 6.1 reruns the browser contract and the regressions on the same Metal host and reads the diff from the other family. On 2026-12-28 the operator agreed high effort for both seats.
@@ -122,7 +122,7 @@ Run the card's Checks with `scripts/run-checks.sh --out FILE CARD`, repeating th
 
 ## Family-specific notes
 
-The GUI seat uses Chromium Metal and Playwright WebKit through the card's own server config on port 5427. Check `lsof -nP -iTCP:5427 -iTCP:5426 -iTCP:5421 -iTCP:5323 -iTCP:5319 -sTCP:LISTEN` before a browser suite and do not stop a server that is already there. The host's GPU belongs to another project from 22:00 to 08:00 UTC; the orchestrator dispatches this card outside those hours.
+The GUI seat uses Chromium Metal and Playwright WebKit through the card's own server config on port 5427. Check `lsof -nP -iTCP:5427 -iTCP:5426 -iTCP:5421 -iTCP:5323 -iTCP:5319 -sTCP:LISTEN` before a browser suite and do not stop a server that is already there. The GPU is free for this card at any hour, 22:00 to 08:00 UTC included: on the evening of 2026-12-29 the operator put the lab's cards ahead of the Viewer's nightly batch, and the Viewer's own chat confirmed at about 21:40 UTC that it starts nothing until the lab's chat tells it the lab has finished. Handover notes in other repositories that still name 22:00 are older than that. Look for another browser suite in flight, not at the clock.
 
 ## Readiness review
 
@@ -145,3 +145,15 @@ Cold read: GPT-6.1 Sol at high, read-only, on the lane before the final commit. 
 Gaps. The grid entry of the key has no case of its own; criterion 3 reads it. No phone-size viewport is covered. The kept sheets' look was measured, not looked at by the operator.
 
 Preparation receipt: strict lint OK; base red, positive control, three wrong builds and one cross-family cold read as above.
+
+## Re-brief, attempt 2: run the browser contract on the preserved work
+
+Attempt 1 made the change and proved everything but the browser contract, which it left alone because this card then said the GPU was another project's after 22:00 UTC. That line was wrong for tonight and is corrected above. In the run worktree, before anything else:
+
+`git restore --source=6b8efcf7c02f93a164cd6de690ca4e1e8ae53036 -- src/app/webglRenderer.ts`
+
+Read the diff against this card, change it only if it does not meet the card, leave it uncommitted, and run both Checks and `npm run verify`.
+
+## Recovery log
+
+- Attempt 1, dispatched 2026-12-29T22:01:19Z from `af1178d6e`, returned `partial`: the code complete, the browser contract not run, for the reason above. The verifier read the same line and was stopped at 22:05 UTC before a verdict. Work preserved at `wip/227-hybrid-resize-attempt-1`, `6b8efcf7c`; envelope and logs under `state/uat/227-hybrid-resize/attempt-1/`. Next attempt is 2.
