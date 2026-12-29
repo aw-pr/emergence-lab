@@ -155,6 +155,12 @@ export function orbitSurfaceDiagnosticMode(
 export const ORBIT_SURFACE_MAX_HEIGHT_JUMP = 0.35;
 /** Covers the 1,176,578 triangles of a complete period-1 sheet at 768 squared. */
 export const ORBIT_SURFACE_TRIANGLE_LIMIT = 1_199_999;
+/**
+ * Longest cycle the shared mesh draws as a sheet, at any sample count. Bulbs
+ * of longer cycles are too small for the lattice: they mesh into fragments
+ * and take cells from the sheet they stand on.
+ */
+export const ORBIT_SURFACE_SHEET_PERIOD_LIMIT = 8;
 /** Fixed sampling work for every disagreeing contour edge. */
 export const ORBIT_SURFACE_CONTOUR_BISECTION_STEPS = 6;
 
@@ -401,6 +407,21 @@ export function planOrbitSurfaceCellRefinement(
   }
 }
 
+/** Whether the shared mesh draws a cycle of this period from a window of sampleCount samples. */
+export function orbitSurfaceDrawsPeriod(period: number, sampleCount: number): boolean {
+  return period > 0 && period <= Math.min(sampleCount, ORBIT_SURFACE_SHEET_PERIOD_LIMIT);
+}
+
+/**
+ * Whether the sheet period ceiling leaves this cycle to the cloud. The sampler
+ * can report a cycle longer than its sample window, so a window no longer than
+ * the ceiling leaves nothing here: there the window is the only limit.
+ */
+export function orbitSurfaceLeavesPeriodToCloud(period: number, sampleCount: number): boolean {
+  return sampleCount > ORBIT_SURFACE_SHEET_PERIOD_LIMIT &&
+    !orbitSurfaceDrawsPeriod(period, sampleCount);
+}
+
 /** The usable sheet period represented by a sample, or zero when unusable. */
 export function orbitSurfaceSamplePeriod(
   sample: OrbitSurfaceSample,
@@ -410,8 +431,7 @@ export function orbitSurfaceSamplePeriod(
   if (
     sample.escaped ||
     period !== sample.period ||
-    period <= 0 ||
-    period > sampleCount
+    !orbitSurfaceDrawsPeriod(period, sampleCount)
   ) {
     return 0;
   }
@@ -761,8 +781,7 @@ function walkOrbitSurface(
     const period = cells.periods[cell] ?? 0;
     if (
       cells.escaped[cell] !== 0 ||
-      period <= 0 ||
-      period > sampleCount ||
+      !orbitSurfaceDrawsPeriod(period, sampleCount) ||
       !Number.isInteger(period)
     ) {
       continue;

@@ -26,6 +26,8 @@ import {
   orbitSurfaceCurveContains,
   orbitSurfaceCloudRefinementOffsets,
   orbitSurfaceDissolveCoverage,
+  orbitSurfaceDrawsPeriod,
+  orbitSurfaceLeavesPeriodToCloud,
   ORBIT_SURFACE_MAX_HEIGHT_JUMP,
   type OrbitSurfaceBoundaryPolyline,
   type OrbitSurfaceCurveProximity,
@@ -129,7 +131,7 @@ export interface SheetJob {
   /** World height of one orbit unit, and device pixels per world unit at the camera's distance clamp. */
   orbitScale: number;
   pixelsPerWorld: number;
-  /** The bulb sheets belong to the fixed point layout, which only a live GPU build lays out. */
+  /** Whether the small bulbs get sheets of their own, which only a live GPU build draws. */
   bulbSheets: boolean;
 }
 
@@ -494,8 +496,7 @@ export function createSheetBuild(job: SheetJob, resume: SheetStage | null = null
     if (result === ESCAPED) return ESCAPED;
     const classification = classifyOrbitSurfaceComponent(cRe, cIm);
     if (
-      classification.period > 0 &&
-      classification.period <= sampleCount &&
+      orbitSurfaceDrawsPeriod(classification.period, sampleCount) &&
       writeOrbitSurfaceCycleSamples(
         classification,
         cRe,
@@ -626,7 +627,10 @@ export function createSheetBuild(job: SheetJob, resume: SheetStage | null = null
     const sheet = new Uint8Array(cellCount);
     for (let index = 0; index < cellCount; index += 1) {
       const period = coarsePeriod(index);
-      sheet[index] = period > 0 && period <= sampleCount ? 1 : 0;
+      sheet[index] = orbitSurfaceDrawsPeriod(period, sampleCount) ? 1 : 0;
+      // A cycle above the ceiling leaves the mesh's copy of the cells here, so
+      // a sheet beside it may dilate over it.
+      if (orbitSurfaceLeavesPeriodToCloud(period, sampleCount)) periods[index] = 0;
     }
     // Component ids: classified cells flood-filled by period, carried along
     // every continuation, so two sheets of one period never get bridged.
@@ -880,7 +884,11 @@ export function createSheetBuild(job: SheetJob, resume: SheetStage | null = null
     if (!sample) sample = carried;
     if (!sample) {
       const real = sampleSurfacePoint(x, y);
-      if (real.period > 0 && !real.escaped) sample = real;
+      if (
+        real.period > 0 &&
+        !orbitSurfaceLeavesPeriodToCloud(real.period, sampleCount) &&
+        !real.escaped
+      ) sample = real;
       else if (coarsePeriod(base) > 0) {
         sample = lookupPreparedSample(baseX, baseY) ?? real;
       } else sample = real;
@@ -1321,7 +1329,9 @@ export function createSheetBuild(job: SheetJob, resume: SheetStage | null = null
     else {
       boundedCellCount += 1;
       if (lastSamplerPeriod > 0) samplerPeriodicCellCount += 1;
-      if (result > 0) sheetPeriodicCellCount += 1;
+      if (result > 0 && !orbitSurfaceLeavesPeriodToCloud(result, sampleCount)) {
+        sheetPeriodicCellCount += 1;
+      }
       periods[cell] = result;
       interiors[cell] = measure.interior;
       centres[cell] = measure.centre;
@@ -1483,9 +1493,8 @@ export function createSheetBuild(job: SheetJob, resume: SheetStage | null = null
       sampleCentres.set(trueState.sampleCentres);
       centres.set(trueState.centres);
     }
-    // The bulb sheets and the fixed point detail are built together, only
-    // for live GPU sampling at eight samples with the raised tier; every
-    // other build keeps the shared mesh and the previous point layout.
+    // The bulb sheets are built only for live GPU sampling with the raised
+    // tier; every other build keeps the shared mesh alone.
     const parentMesh = mesh;
     let bulbOutlines: SheetBulbOutline[] | null = null;
     if (parentMesh && edgeField && job.bulbSheets) {

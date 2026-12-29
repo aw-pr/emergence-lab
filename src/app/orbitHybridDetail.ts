@@ -26,6 +26,7 @@
 import { SlotPacker, distinctPointCount } from "./orbitPacking.ts";
 import { type BuildPace, type PacedSteps, chunked, runSteps, syncPace } from "./pacedSteps.ts";
 import type { OrbitBulbOutlines } from "./orbitBulbs.ts";
+import { ORBIT_SURFACE_SHEET_PERIOD_LIMIT } from "./orbitSurface.ts";
 
 /** The only sample count the fixed layout is built for. */
 export const HYBRID_DETAIL_SAMPLE_COUNT = 8;
@@ -142,6 +143,30 @@ export interface HybridFixedDetailResult<Cloud extends HybridDetailCloud> {
 }
 
 export class HybridDetailLayoutError extends Error {}
+
+/**
+ * Hide the drawn points of a cycle too long for the shared mesh that lie
+ * inside an accepted bulb outline, whose own sheet draws them. Returns how
+ * many were hidden.
+ */
+export function* hideBulbSheetPointsSteps(
+  cloud: Pick<HybridDetailCloud, "positions" | "periods" | "weights" | "sampleIndices" | "sampleCount">,
+  outlines: OrbitBulbOutlines,
+): PacedSteps<number> {
+  const { positions, periods, weights, sampleIndices, sampleCount } = cloud;
+  let hidden = 0;
+  yield* chunked(weights.length, 1 << 17, (from, to) => {
+    for (let point = from; point < to; point += 1) {
+      if (periods[point] <= ORBIT_SURFACE_SHEET_PERIOD_LIMIT) continue;
+      if (sampleIndices[point] >= sampleCount || !(weights[point] > 0)) continue;
+      if (outlines.contains(positions[point * 3], positions[point * 3 + 1], periods[point])) {
+        weights[point] = 0;
+        hidden += 1;
+      }
+    }
+  });
+  return hidden;
+}
 
 /** A fixed hash of an integer into [0, 1). */
 export function hybridDetailFraction(index: number): number {
@@ -339,15 +364,8 @@ export function* applyHybridFixedDetailSteps<Cloud extends HybridDetailCloud>(
   }
 
   // 2. An accepted bulb's own sheet draws its points.
-  yield* chunked(weights.length, 1 << 17, (from, to) => {
-    for (let point = from; point < to; point += 1) {
-      if (periods[point] <= sampleCount || !drawn(point)) continue;
-      if (outlines.contains(positions[point * 3], positions[point * 3 + 1], periods[point])) {
-        hide(point);
-        stats.suppressed += 1;
-      }
-    }
-  });
+  stats.suppressed = yield* hideBulbSheetPointsSteps(cloud, outlines);
+  drawnPoints -= stats.suppressed;
 
   // 3. Resample the long cycles.
   const jobs = yield* detailJobs(input, settled, pace);

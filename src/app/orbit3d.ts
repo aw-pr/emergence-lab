@@ -68,6 +68,7 @@ import {
   subCellCentres,
 } from "./orbitRefineLevels.ts";
 import {
+  ORBIT_SURFACE_SHEET_PERIOD_LIMIT,
   orbitSurfaceDissolveCoverage,
   orbitSurfaceDiagnosticMode,
   type OrbitSurfaceDiagnosticMode,
@@ -79,6 +80,7 @@ import {
   HYBRID_DETAIL_SAMPLE_COUNT,
   ORBIT_CYCLE_SELECTOR_GLSL,
   applyHybridFixedDetailSteps,
+  hideBulbSheetPointsSteps,
 } from "./orbitHybridDetail.ts";
 import {
   SlotPacker,
@@ -1757,9 +1759,12 @@ export class Orbit3DPointCloud {
   private pointHybridCull = false;
   // True when the live hybrid cloud carries the coverage cull in its weights.
   private pointCoverageCull = false;
-  // True when the hybrid build uploaded the bulb sheets and the fixed point
-  // detail packed with them (orbitHybridDetail.ts).
+  // True when the hybrid build uploaded the fixed point detail and its packed
+  // layout (orbitHybridDetail.ts), which only an eight-sample build has.
   private fixedDetailLayout = false;
+  // True when the uploaded mesh carries the bulb sheets, each cut to its own
+  // outline, at any sample count.
+  private bulbSheetsDrawn = false;
   // False from the start of a hybrid rebuild until the new mesh and its
   // outline field are both uploaded, so a dilated mesh is never drawn uncut.
   private edgeFieldReady = false;
@@ -2648,6 +2653,7 @@ export class Orbit3DPointCloud {
     this.pointHybridCull = false;
     this.pointCoverageCull = false;
     this.fixedDetailLayout = false;
+    this.bulbSheetsDrawn = false;
     this.hybridDrawnPointCount = 0;
     this.surfaceFallback = null;
     this.curveTrimmedComponentCount = 0;
@@ -3327,13 +3333,13 @@ export class Orbit3DPointCloud {
       orbitScale: WORLD_ORBIT_SCALE,
       pixelsPerWorld: Math.max(1, viewportHeight)
         / (2 * CAMERA_MIN_DISTANCE * Math.tan(CAMERA_FIELD_OF_VIEW / 2)),
-      // The bulb sheets and the fixed point detail are built together, only
-      // for live GPU sampling at eight samples with the raised tier; every
-      // other build keeps the shared mesh and the previous point layout.
-      bulbSheets: liveSampler !== null &&
-        sampleCount === HYBRID_DETAIL_SAMPLE_COUNT &&
-        cloudPlan.boundaryDetailActive,
+      // The bulb sheets are built only for live GPU sampling with the raised
+      // tier; every other build keeps the shared mesh alone.
+      bulbSheets: liveSampler !== null && cloudPlan.boundaryDetailActive,
     };
+    // Above eight samples the cloud plots whole cycles of the bulbs' lengths
+    // and needs no filling, so the fixed point detail stays at exactly eight.
+    const fixedDetail = job.bulbSheets && sampleCount === HYBRID_DETAIL_SAMPLE_COUNT;
     const sliceDurations: number[] = [];
 
     this.pointCount = 0;
@@ -3451,9 +3457,10 @@ export class Orbit3DPointCloud {
         : false;
       const bulbOutlines = surfaceReady ? sheetBulbOutlines(built) : null;
       this.pointHybridCull = surfaceReady;
-      // The bulb sheets carry their own outlines; while the points are still
-      // building, the sheets are drawn as the fixed layout will draw them.
-      this.fixedDetailLayout = bulbOutlines !== null;
+      // The bulb sheets carry their own outlines, and are cut to them while
+      // the points are still building too.
+      this.bulbSheetsDrawn = bulbOutlines !== null;
+      this.fixedDetailLayout = fixedDetail && bulbOutlines !== null;
       this.triangleCount = surfaceReady && mesh ? mesh.indices.length / 3 : 0;
       this.refinedCellCount = built.refinedCells;
       this.refinedCellShare = coarseQuadCount > 0
@@ -3656,7 +3663,7 @@ export class Orbit3DPointCloud {
               }
               if (early.error) throw early.error;
               liveCloud = early.cloud;
-            } else liveCloud = yield* buildGpuOrbitCloudSteps(liveSampler, cloudOptions(bulbOutlines !== null), pace);
+            } else liveCloud = yield* buildGpuOrbitCloudSteps(liveSampler, cloudOptions(fixedDetail && bulbOutlines !== null), pace);
             if (liveCloud) {
               // The exact site coordinates serve this build only.
               const { siteCoordinates, ...resolvedCloud } = liveCloud;
@@ -3769,7 +3776,7 @@ export class Orbit3DPointCloud {
               });
 
               let uploadCloud: OrbitCloudBuffers;
-              if (bulbOutlines && siteCoordinates) {
+              if (fixedDetail && bulbOutlines && siteCoordinates) {
                 // A replaced slot now holds a band or cloud site, not the cell
                 // the sampler placed there.
                 for (let index = 0; index < replacement; index += 1) {
@@ -3797,6 +3804,9 @@ export class Orbit3DPointCloud {
                 drawnPoints = fixed.drawnPoints;
                 fixedDetailPacked = true;
               } else {
+                if (bulbOutlines && !fixedDetail) {
+                  drawnPoints -= yield* hideBulbSheetPointsSteps(resolvedCloud, bulbOutlines);
+                }
                 uploadCloud = yield* withoutIdleDarkSlots(replacement);
               }
               packedCloud = uploadCloud;
@@ -3956,14 +3966,14 @@ export class Orbit3DPointCloud {
           this.fixedDetailLayout = fixedDetailPacked;
         } else {
           if (bulbOutlines && parentMesh) {
-            // The bulb sheets belong to the fixed layout; the stacked fallback
-            // draws the shared mesh alone, as before.
+            // The stacked fallback draws the shared mesh alone.
             const restored = this.uploadSurfaceMesh(parentMesh);
             mesh = parentMesh;
             this.triangleCount = restored ? parentMesh.indices.length / 3 : 0;
             this.pointHybridCull = restored;
           }
           this.fixedDetailLayout = false;
+          this.bulbSheetsDrawn = false;
           const stacked = writeStackedCloud();
           submittedPositions = stacked.positions;
           submittedPeriods = stacked.periods;
@@ -4087,7 +4097,7 @@ export class Orbit3DPointCloud {
       this.sheetWait = { pace: state.pace, doneAt: null };
       const steps = function* (this: Orbit3DPointCloud): PacedSteps {
         try {
-          state.cloud = yield* buildGpuOrbitCloudSteps(liveSampler, cloudOptions(job.bulbSheets), state.pace);
+          state.cloud = yield* buildGpuOrbitCloudSteps(liveSampler, cloudOptions(fixedDetail), state.pace);
         } catch (error) {
           state.error = error;
         }
@@ -4802,7 +4812,7 @@ export class Orbit3DPointCloud {
     gl.uniform1f(surface.edgeFeatherUniform, SHEET_EDGE_FEATHER_PX);
     gl.uniform1f(
       surface.ownOutlinePeriodUniform,
-      this.fixedDetailLayout ? HYBRID_DETAIL_SAMPLE_COUNT + 0.5 : Number.MAX_VALUE,
+      this.bulbSheetsDrawn ? ORBIT_SURFACE_SHEET_PERIOD_LIMIT + 0.5 : Number.MAX_VALUE,
     );
     gl.activeTexture(gl.TEXTURE0 + SURFACE_EDGE_FIELD_TEXTURE_UNIT);
     gl.bindTexture(gl.TEXTURE_2D, surface.edgeFieldTexture);

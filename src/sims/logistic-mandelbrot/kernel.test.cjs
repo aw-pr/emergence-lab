@@ -2517,6 +2517,73 @@ test("the 40 measured bulbs mesh as valid independent sheets", () => {
   assert.equal(result.outlines.contains(seed.re, seed.im, seed.period + 1), false);
 });
 
+test("the shared mesh draws cycles up to eight and refuses nine at every sample count", () => {
+  for (const sampleCount of [8, 9, 48, 96]) {
+    const label = `${sampleCount} samples`;
+    const sampleOf = (period) => ({
+      samples: new Float32Array(sampleCount),
+      period,
+      interior: 0,
+      boundary: 0,
+      escaped: false,
+    });
+    assert.equal(surface.orbitSurfaceDrawsPeriod(8, sampleCount), true, label);
+    assert.equal(surface.orbitSurfaceDrawsPeriod(9, sampleCount), false, label);
+    assert.equal(surface.orbitSurfaceDrawsPeriod(0, sampleCount), false, label);
+    assert.equal(surface.orbitSurfaceSamplePeriod(sampleOf(8), sampleCount), 8, label);
+    assert.equal(surface.orbitSurfaceSamplePeriod(sampleOf(9), sampleCount), 0, label);
+    const meshOf = (period) => surface.buildOrbitSurface({
+      width: 2,
+      height: 2,
+      sampleCount,
+      samples: new Float32Array(4 * sampleCount),
+      periods: new Int16Array(4).fill(period),
+      interiors: new Float32Array(4),
+      boundaries: new Float32Array(4).fill(1),
+      escaped: new Uint8Array(4),
+    });
+    assert.equal(meshOf(8).indices.length / 3, 2 * 8, label);
+    assert.equal(meshOf(9)?.indices.length ?? 0, 0, label);
+  }
+});
+
+test("the sheet period ceiling leaves cycles to the cloud only above eight samples", () => {
+  for (const period of [0, 8, 9, 10]) {
+    assert.equal(surface.orbitSurfaceLeavesPeriodToCloud(period, 8), false, `period ${period}, 8 samples`);
+  }
+  for (const sampleCount of [9, 48, 96]) {
+    const label = `${sampleCount} samples`;
+    assert.equal(surface.orbitSurfaceLeavesPeriodToCloud(8, sampleCount), false, label);
+    assert.equal(surface.orbitSurfaceLeavesPeriodToCloud(9, sampleCount), true, label);
+    assert.equal(surface.orbitSurfaceLeavesPeriodToCloud(10, sampleCount), true, label);
+  }
+});
+
+test("a bulb's sheet hides only the long cycles inside its outline", () => {
+  const seed = bulbs.ORBIT_BULB_SEEDS.find((entry) => entry.period === 12);
+  assert.ok(seed, "a bulb of period 12 is listed");
+  const { outlines, acceptedOutlines } = bulbs.appendOrbitBulbSheets(emptyParentMesh(), bulbGrid, [seed]);
+  const reach = Math.max(...acceptedOutlines[0].outline.map((point) => Math.hypot(point.re - seed.re, point.im - seed.im)));
+  const points = [
+    { re: seed.re, im: seed.im, period: 12, weight: 0.5 },
+    { re: seed.re + reach * 1.01, im: seed.im, period: 12, weight: 0.5 },
+    { re: seed.re, im: seed.im, period: 4, weight: 0.5 },
+    { re: seed.re, im: seed.im, period: 0, weight: 0.5 },
+    { re: seed.re, im: seed.im, period: 12, weight: 0 },
+    { re: seed.re, im: seed.im, period: 12, weight: 0.5, idle: true },
+  ];
+  const cloud = {
+    positions: Float32Array.from(points.flatMap((point) => [point.re, point.im, 0])),
+    periods: Float32Array.from(points, (point) => point.period),
+    weights: Float32Array.from(points, (point) => point.weight),
+    sampleIndices: Float32Array.from(points, (point) => (point.idle ? 48 : 11)),
+    sampleCount: 48,
+  };
+  const hidden = paced.runSteps(hybridDetail.hideBulbSheetPointsSteps(cloud, outlines));
+  assert.equal(hidden, 1, "only a drawn point leaves the count");
+  assert.deepEqual([...cloud.weights], [0, 0.5, 0.5, 0.5, 0, 0.5]);
+});
+
 test("a rejected bulb adds no triangles and hides no points", () => {
   const good = bulbs.ORBIT_BULB_SEEDS[0];
   const bad = { re: 0.9, im: 0.9, period: 9 };
