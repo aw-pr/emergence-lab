@@ -16,7 +16,7 @@
 - **Worktree dependencies:** local-copy
 - **Verifier panel:** false
 - **Recovery attempts:** 10
-- **Recovery attempt:** 1
+- **Recovery attempt:** 2
 - **Amendment authority:** park
 - **Capabilities:** browser-evidence
 - **Pairing rationale:** The change is about a hundred lines in a renderer whose eight-sample picture must not move by a byte, with a throwaway build already proving the approach, so the worker is Opus 5.6 at medium and not a frontier model. Sol 6.1 reruns the browser contract and the regressions on the same Metal host and reads the diff from the other family.
@@ -119,7 +119,7 @@ The verifier will check each of these. Failure of any one is a failure of the st
    - no existing unit test was removed or loosened, and the new unit tests call the production functions;
    - no setting, URL switch or capture-only path was added.
 
-   Sol records in the verdict, as evidence and not as a limit, the time from navigation to `complete` that card 226's desktop frames case logs on the candidate. These points are the only manual cases. Anything further Sol finds goes in `additional_findings` as a proposed follow-up with its reproduction, and fails the stage only when it breaks a listed case or another criterion.
+   Sol records in the verdict the candidate's navigation-to-`complete` time in milliseconds from the `working worker` control in card 226's Chromium desktop `silent worker` case. Use the `completeMs` value from the working control in the required SMOOTH_226 run and identify its source. This timing is required evidence and has no pass threshold. These points are the only manual cases. Anything further Sol finds goes in `additional_findings` as a proposed follow-up with its reproduction, and fails the stage only when it breaks a listed case or another criterion.
 
 ## Regression
 
@@ -231,3 +231,46 @@ Approved by the operator: 2026-12-29T20:12:44Z
 Recorded by: Phat Controller <phat-controller@local>
 Operator's words: Operator approved in the emergence-lab orchestration chat, 2026-12-29 20:12 UTC. Asked: 'Card 234: do you approve taking the load time from the working worker case, for information only and with no pass limit? I recommend yes.' Answer: '1 yes'.
 Ruling SHA-256: 74290bb9cde4de06c0bc8cfd6d05c009ecfb9fa16e770df64ff9a5a8a3ae6a08
+
+## Re-brief, attempt 2: one defect, repair the preserved work
+
+Start from the preserved work, not from the base. In the run worktree, before anything else:
+
+`git restore --source=4f5b0b74adf3bfe3884500fa0e417637bee14deb -- src/app/orbit3d.ts src/app/orbitHybridDetail.ts src/app/orbitSheets.ts src/app/orbitSurface.ts src/sims/logistic-mandelbrot/kernel.test.cjs`
+
+That is the whole of attempt 1 (`wip/234-hybrid-cascade-sheets-attempt-1`). It passed this card's contract, card 220's contract, `npm run verify` and every regression but one timing reading. Make only the repair below, on top of it, and leave the result uncommitted.
+
+The preserved candidate is right above 8 samples. At exactly 8 samples three conditions no longer take the path they take on the base (4913c9c64), which acceptance criterion 3 requires. The sampler can report a cycle longer than the sample window: at 8 samples, 1500 warm-up, a 768-square grid, cell x=501 y=5 (c = -0.041015625, -0.9856770833333334) reads period 10 while its analytic class is 0. The base accepts such a cell with `> 0`; the candidate refuses it with `orbitSurfaceDrawsPeriod`.
+
+All three are in `src/app/orbitSheets.ts`:
+
+1. The dilation copy (about line 629): `if (sheet[index] === 0) periods[index] = 0;` clears a period the base keeps.
+2. The edge sampler (about line 886): `orbitSurfaceDrawsPeriod(real.period, sampleCount) && !real.escaped` where the base has `real.period > 0 && !real.escaped`. The verifier did not name this one; it has the same fault.
+3. The sheet counter (about line 1327): `orbitSurfaceDrawsPeriod(result, sampleCount)` where the base has `result > 0`.
+
+### What to do
+
+- Make each of the three identical to the base when the sample count is 8, and leave each exactly as the candidate has it when the sample count is above 8. One named rule in `src/app/orbitSurface.ts`, beside `orbitSurfaceDrawsPeriod` and using `ORBIT_SURFACE_SHEET_PERIOD_LIMIT`, that says "this cycle is left to the cloud because of the ceiling" (true only when `sampleCount > ORBIT_SURFACE_SHEET_PERIOD_LIMIT` and the mesh does not draw the period) serves all three. No literal 8.
+- Then read the whole diff against the base once more for any other condition that differs at 8 samples. The comparisons that had `period <= sampleCount` on the base are equivalent and stay.
+- Add a unit test in `src/sims/logistic-mandelbrot/kernel.test.cjs` calling the production rule: at 8 samples it is false for periods 0, 8, 9 and 10; at 9, 48 and 96 samples it is true for 9 and 10 and false for 8. Remove or loosen no existing test.
+- Change nothing else. No file under `e2e/` or `docs/stages/`.
+
+### The startup failure needs no code change
+
+The 221 desktop ratio of 0.835 did not repeat. Base and this candidate, alternating, four runs each: normal priority 0.68 to 0.69 on the base and 0.65 to 0.66 on the candidate; utility priority 0.72 to 0.77 and 0.47 to 0.70. The limit is 0.80 and stays. Do not tune for it. The timing-source finding (criterion 5) was settled by an approved amendment on the card.
+
+### Run, one at a time in the foreground
+
+- `npm run typecheck`
+- `npm run verify`
+- `HYBRID_220=1 npx playwright test -c e2e/hybrid-fixed-detail-220.config.ts`: 2 passed, and the 8-sample figures stay 1088185 triangles and 8408892 points on desktop, 850046 and 1293315 on the tablet
+- `CASCADE_234=1 npx playwright test -c e2e/hybrid-cascade-234.config.ts`: 7 passed
+
+The verifier runs the remaining regressions. Do not start a browser suite after 21:20 UTC.
+
+## Recovery log
+
+- Attempt 1, dispatched 2026-12-29T08:01:49Z from `4913c9c64`, failed criteria 2 and 4 (card 221's desktop startup ratio read 0.835 against 0.80), criterion 3 (three conditions differ from the base at 8 samples) and evidence item 5 (the named test does not print the load time asked for). Work preserved at `wip/234-hybrid-cascade-sheets-attempt-1`, `4f5b0b74a`; verdict, envelope and logs under `state/uat/234-hybrid-cascade-sheets/attempt-1/`.
+- Item 5 was settled by the referee's round 1 amendment, approved by the operator on 2026-12-29 at 20:12 UTC. Criterion 3 above carries the approved sentence in place of the old one.
+- The startup ratio did not repeat in 16 alternating desktop readings; readings in `state/carding-20261228-daytime/startup221/`. The limit and the regression are unchanged.
+- Next attempt is 2: a worker repair of the preserved work, then one full verification.
