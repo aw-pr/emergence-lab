@@ -215,3 +215,19 @@ Reads now: Sol records in the verdict, as evidence and not as a limit, the time 
 Proposed reading: Sol records in the verdict the candidate's navigation-to-`complete` time in milliseconds from the `working worker` control in card 226's Chromium desktop `silent worker` case. Use the `completeMs` value from the working control in the required SMOOTH_226 run and identify its source. This timing is required evidence and has no pass threshold.
 Reason: Finding 5 concerns only the timing sentence in acceptance criterion 3. Card 226's desktop frames summary omits the navigation timestamp needed to recover the full duration. Its working-worker control reports that duration for the same 48-sample desktop settings in a separate, instrumented Chromium load. Changing the named evidence source requires operator approval. The startup and eight-sample failures remain open.
 Ruling: state/uat/234-hybrid-cascade-sheets/referee/1/ruling.json
+
+## Referee ruling
+
+Round 1 (amend).
+Criteria: 3, 5
+Reason: Finding 5 concerns only the timing sentence in acceptance criterion 3. Card 226's desktop frames summary omits the navigation timestamp needed to recover the full duration. Its working-worker control reports that duration for the same 48-sample desktop settings in a separate, instrumented Chromium load. Changing the named evidence source requires operator approval. The startup and eight-sample failures remain open.
+Previous digest: sha256:0266020abed5043422124387267027afee93198e5e63cffb94d8bea82decba4e
+Current digest: sha256:0266020abed5043422124387267027afee93198e5e63cffb94d8bea82decba4e
+Ruling: state/uat/234-hybrid-cascade-sheets/referee/1/ruling.json
+Criterion: 3
+Reads now: Sol records in the verdict, as evidence and not as a limit, the time from navigation to `complete` that card 226's desktop frames case logs on the candidate.
+Reads after: Sol records in the verdict the candidate's navigation-to-`complete` time in milliseconds from the `working worker` control in card 226's Chromium desktop `silent worker` case. Use the `completeMs` value from the working control in the required SMOOTH_226 run and identify its source. This timing is required evidence and has no pass threshold.
+Approved by the operator: 2026-12-29T20:12:44Z
+Recorded by: Phat Controller <phat-controller@local>
+Operator's words: Operator approved in the emergence-lab orchestration chat, 2026-12-29 20:12 UTC. Asked: 'Card 234: do you approve taking the load time from the working worker case, for information only and with no pass limit? I recommend yes.' Answer: '1 yes'.
+Ruling SHA-256: 74290bb9cde4de06c0bc8cfd6d05c009ecfb9fa16e770df64ff9a5a8a3ae6a08
