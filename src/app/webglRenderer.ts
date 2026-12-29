@@ -2141,8 +2141,6 @@ export class WebGLRendererBackend implements RendererBackend {
     const buildKey = orbit3dBuildKey(
       this.gridWidth,
       this.gridHeight,
-      this.displayWidth,
-      this.displayHeight,
       params,
     );
     if (buildKey !== this.orbit3dBuildKey) {
@@ -4477,16 +4475,12 @@ function isCircularPhaseState(kernel: SimKernel): boolean {
 function orbit3dBuildKey(
   width: number,
   height: number,
-  viewportWidth: number,
-  viewportHeight: number,
   params: Record<string, number | boolean | string>,
 ): string {
   const hybrid = params.geometryMode === "hybrid";
   return [
     width,
     height,
-    hybrid ? viewportWidth : 0,
-    hybrid ? viewportHeight : 0,
     hybrid ? "hybrid" : "cloud",
     numericParam(params, "warmupIterations", 0),
     numericParam(params, "sampleCount", 0),
