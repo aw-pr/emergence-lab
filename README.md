@@ -103,7 +103,10 @@ or GPU timing checks that expect a desktop browser with nothing else running.
 logistic-Mandelbrot geometry and the fractal viewers one after another (`--only
 id,id` picks some); it needs the GPU and takes about an hour. The `retired` list
 in `e2e/browser-suites.json` names the old cases it leaves out because a later
-card replaced them, each with that card and the reason.
+card replaced them, each with that card and the reason. Run
+`hybrid-light-210`, `hybrid-edge-211`, `hybrid-cull-212` and `hybrid-smooth-226`
+from a terminal: they time frames, and a job started by the system scheduler
+misses their limits on the same code.
 
 Two URL parameters are useful when comparing paths:
 `?simulationRenderer=cpu` keeps every GPU-capable simulation on its CPU
