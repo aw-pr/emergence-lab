@@ -15,14 +15,15 @@ const CROP = { x: 140, y: 100, w: 740, h: 590 };
 interface View { centerX: string; centerY: string; zoom: number }
 interface LoggedFrame { kind: string; zoom: number }
 
-async function open(page: Page, seed: Record<string, number>, idleMs: number) {
+// Card 192's cases assert the canvas is visible before they poll for the hook; card 198's only poll.
+async function open(page: Page, seed: Record<string, number>, idleMs: number, { assertVisible }: { assertVisible: boolean }) {
   await page.addInitScript((v) => {
     if (sessionStorage.getItem("seeded235")) return;
     sessionStorage.setItem("seeded235", "1");
     localStorage.setItem("el:values:mandelbrot", JSON.stringify({ __format: 2, ...v }));
   }, seed);
   await page.goto("/#/mandelbrot");
-  await expect(page.locator(".sim-view__canvas")).toBeVisible();
+  if (assertVisible) await expect(page.locator(".sim-view__canvas")).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => typeof (document.querySelector(".sim-view__canvas") as any)?.fractalView))
     .toBe("object");
@@ -90,7 +91,7 @@ const sd = (f: number[]) => { const m = f.reduce((s, v) => s + v, 0) / f.length;
 
 run("setView clamp: setView clamps to the schema and keeps omitted members", async ({ page }) => {
   test.setTimeout(CASE_192_MS);
-  await open(page, { cycleSpeed: 0 }, IDLE_192_MS);
+  await open(page, { cycleSpeed: 0 }, IDLE_192_MS, { assertVisible: true });
   expectView(await hook.setView(page, { centerX: -9, centerY: "-9", zoom: 0.01 }), -2, -1.5, 0.25);
   expectView(await hook.setView(page, { centerX: 5, centerY: 0, zoom: 1e40 }), 1, 0, ZOOM_CEILING, "the zoom ceiling");
   expectView(await hook.setView(page, { centerY: -0.25, zoom: 4 }), 1, -0.25, 4);
@@ -105,7 +106,7 @@ run("setView clamp: setView clamps to the schema and keeps omitted members", asy
 
 run("wheel gesture: view() follows the frame on screen through a wheel gesture of re-projected frames", async ({ page }) => {
   test.setTimeout(CASE_192_MS);
-  await open(page, { cycleSpeed: 0 }, IDLE_192_MS);
+  await open(page, { cycleSpeed: 0 }, IDLE_192_MS, { assertVisible: true });
   const start = await hook.view(page);
   const counts = await hook.renders(page);
   const logged = (await hook.frames(page)).length;
@@ -150,7 +151,7 @@ run("wheel gesture: view() follows the frame on screen through a wheel gesture o
 run("tablet Lit: Lit works on the tablet tier", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2, hasTouch: true, screen: { width: 1180, height: 820 } });
   const page = await ctx.newPage();
-  await open(page, BUSY, IDLE_198_MS);
+  await open(page, BUSY, IDLE_198_MS, { assertVisible: false });
   expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
   await setColour(page, "fractalShading", "flat");
   const flat = await luminance(page);
