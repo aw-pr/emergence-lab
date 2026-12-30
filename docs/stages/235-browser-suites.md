@@ -139,3 +139,7 @@ Cold read: GPT-6.1 Sol at high, read-only, on 2026-12-28. Five blockers, all fol
 Gaps. The pinned values above are the orchestrator's and are not on the card; the worker reads its own. `hybrid-startup-221` can miss its ratio with no fault in the build; criterion 3 says what to do.
 
 Preparation receipt: strict lint OK; base red, positive control, four fault tests and one cross-family cold read as above.
+
+## Recovery log
+
+- Fixer round 1, dispatched 2026-12-30T07:08:08Z on base 18881085885faf12cde7c61a12012e1e90100e06. Fixed from 1551886cd4432b80fcd5fbf351e76626b7a209dc (wip/235-browser-suites-attempt-1) in 33f2a71a431e0bed43bf843339ce93d6e96f1b32. A GPU suite started before the previous one had ended, so its result is not isolated evidence., A waiting limit in a replacement case or its config differs from the case it was carried from, without Deliverable 3 or 4 naming it., The same as criterion 4: a carried limit that differs from its source without approval.. Evidence in state/uat/235-browser-suites/fix/1/evidence.md.
