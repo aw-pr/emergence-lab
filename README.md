@@ -99,6 +99,11 @@ npm run build
 The browser suites under `e2e/` run with Playwright (`npx playwright test`,
 which starts its own Vite server on port 5173). Many of them are long sweeps
 or GPU timing checks that expect a desktop browser with nothing else running.
+`node scripts/run-browser-suites.cjs` runs the suites of the hybrid
+logistic-Mandelbrot geometry and the fractal viewers one after another (`--only
+id,id` picks some); it needs the GPU and takes about an hour. The `retired` list
+in `e2e/browser-suites.json` names the old cases it leaves out because a later
+card replaced them, each with that card and the reason.
 
 Two URL parameters are useful when comparing paths:
 `?simulationRenderer=cpu` keeps every GPU-capable simulation on its CPU

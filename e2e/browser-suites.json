@@ -1,0 +1,163 @@
+{
+  "suites": [
+    {"id":"fractal-hook-192","config":"e2e/fractal-hook-192.config.ts","env":{"FRACTAL_HOOK":"192"}},
+    {"id":"fractal-lit-198","config":"e2e/fractal-lit-198.config.ts","env":{"FRACTAL_LIT":"198"}},
+    {"id":"fractal-235","config":"e2e/fractal-235.config.ts","env":{"FRACTAL_235":"1"}},
+    {"id":"inside-out-cycling","config":"e2e/inside-out-cycling.config.ts","env":{"INSIDE_OUT_CYCLING":"1"}},
+    {"id":"hybrid-light-210","config":"e2e/hybrid-light-210.config.ts","env":{"HYBRID_210":"1"}},
+    {"id":"hybrid-edge-211","config":"e2e/hybrid-edge-211.config.ts","env":{"HYBRID_211":"1"}},
+    {"id":"hybrid-cull-212","config":"e2e/hybrid-cull-212.config.ts","env":{"HYBRID_212":"1"}},
+    {"id":"hybrid-drop-215","config":"e2e/hybrid-drop-215.config.ts","env":{"HYBRID_215":"1"}},
+    {"id":"hybrid-seams-216","config":"e2e/hybrid-seams-216.config.ts","env":{"HYBRID_216":"1"}},
+    {"id":"hybrid-under-217","config":"e2e/hybrid-under-217.config.ts","env":{"HYBRID_217":"1"}},
+    {"id":"hybrid-roots-219","config":"e2e/hybrid-roots-219.config.ts","env":{"HYBRID_219":"1"}},
+    {"id":"hybrid-roots-235","config":"e2e/hybrid-roots-235.config.ts","env":{"ROOTS_235":"1"}},
+    {"id":"hybrid-fixed-detail-220","config":"e2e/hybrid-fixed-detail-220.config.ts","env":{"HYBRID_220":"1"}},
+    {"id":"hybrid-startup-221","config":"e2e/hybrid-startup-221.config.ts","env":{"HYBRID_221":"1"}},
+    {"id":"opens-cascade-224","config":"e2e/opens-cascade-224.config.ts","env":{"OPENS_224":"1"}},
+    {"id":"eased-opening-225","config":"e2e/eased-opening-225.config.ts","env":{"EASED_225":"1"}},
+    {"id":"hybrid-smooth-226","config":"e2e/hybrid-smooth-226.config.ts","env":{"SMOOTH_226":"1"}},
+    {"id":"hybrid-resize-227","config":"e2e/hybrid-resize-227.config.ts","env":{"RESIZE_227":"1"}},
+    {"id":"hybrid-cascade-234","config":"e2e/hybrid-cascade-234.config.ts","env":{"CASCADE_234":"1"}}
+  ],
+  "retired": [
+    {
+      "suite": "hybrid-edge-211",
+      "title": "sheet outlines in the flat diagnostic are smooth at the cusp end 6x and 11x, the fork and the bulb rim",
+      "by": "219-hybrid-roots",
+      "why": "Superseded by title in card 219, which raised the bulb-rim limit from 1.1 to 1.14 because the child sheet's own outline shows where the column used to hide it. The other three limits live on in the outlines case of hybrid-roots-235."
+    },
+    {
+      "suite": "hybrid-cull-212",
+      "title": "the left end at the opening matches the cloud pixel for pixel over most of its area",
+      "by": "235-browser-suites",
+      "why": "Card 220 gave the hybrid picture its own fixed point density, so its left end no longer copies the cloud: the share read 0.8155 before that card and 0.6847 with it, against a floor of 0.75."
+    },
+    {
+      "suite": "hybrid-drop-215",
+      "title": "hybrid submits only slots that can draw: exact counters on desktop and tablet",
+      "by": "216-hybrid-seams",
+      "why": "Superseded by title in card 216, whose sheet mesh has a different triangle count. The counters live on in the mesh case of hybrid-roots-235."
+    },
+    {
+      "suite": "hybrid-drop-215",
+      "title": "the hybrid picture: the opening is the one layout the rule allows, and zoomed frames stay within the stated dust tolerance of landed hybrid",
+      "by": "216-hybrid-seams",
+      "why": "Superseded by title in card 216, whose sheet mesh changes the hybrid opening's frame hash. The picture comparison lives on in the picture case of hybrid-roots-235."
+    },
+    {
+      "suite": "hybrid-drop-215",
+      "title": "switching Geometry in the panel without a reload rebuilds each mode as a cold load does",
+      "by": "216-hybrid-seams",
+      "why": "Superseded by title in card 216, whose sheet mesh has a different triangle count after the switch back. It lives on in the geometry switch case of hybrid-roots-235."
+    },
+    {
+      "suite": "hybrid-seams-216",
+      "title": "cases 1 and 3: flat diagnostic, the ridge at c = -0.75 (desktop, tablet) and the c = -1.25 root (desktop) carry no slab and no sliver",
+      "by": "219-hybrid-roots",
+      "why": "Superseded by title in card 219, which removed the column these boxes were built around. Its slab limits live on in case 2 of hybrid-roots-219."
+    },
+    {
+      "suite": "hybrid-seams-216",
+      "title": "case 2: normals diagnostic, the flank of the period-2 sheet at the c = -0.75 ridge has no stepped teeth (desktop, tablet)",
+      "by": "219-hybrid-roots",
+      "why": "Superseded by title in card 219: the flank it measures was the edge of the column that card removed. The normals are judged on the mesh itself in the mesh case of hybrid-roots-235."
+    },
+    {
+      "suite": "hybrid-seams-216",
+      "title": "cases 4, 5 and 7: hybrid cold load, counters, the opening frame on any of up to three loads, and the picture against landed hybrid",
+      "by": "219-hybrid-roots",
+      "why": "Superseded by title in card 219, whose mesh changes the triangle count, the opening hashes and three tile bands. They live on in the mesh, picture and frames cases of hybrid-roots-235."
+    },
+    {
+      "suite": "hybrid-seams-216",
+      "title": "case 8: switching Geometry in the panel without a reload rebuilds hybrid as a cold load does",
+      "by": "219-hybrid-roots",
+      "why": "Superseded by title in card 219, whose mesh has a different triangle count after the switch back. It lives on in the geometry switch case of hybrid-roots-235."
+    },
+    {
+      "suite": "hybrid-seams-216",
+      "title": "case 9: from above, carried forward from card 217: the grazing pose just above the plane and the opaque-sheet opening, each matched on any of up to three cold loads",
+      "by": "219-hybrid-roots",
+      "why": "Superseded by title in card 219, whose mesh changes the grazing-pose and opaque-opening hashes. They live on in the frames case of hybrid-roots-235."
+    },
+    {
+      "suite": "hybrid-under-217",
+      "title": "from above unchanged, hybrid: the opening on both tiers and the grazing pose just above the plane, each matched on any of up to three cold loads",
+      "by": "216-hybrid-seams",
+      "why": "Superseded by title in card 216, whose sheet mesh changes the opening and grazing-pose hashes. They live on in the frames case of hybrid-roots-235."
+    },
+    {
+      "suite": "hybrid-under-217",
+      "title": "from above unchanged, opaque sheets: the hybrid opening at surface opacity 1, matched on any of up to three cold loads",
+      "by": "216-hybrid-seams",
+      "why": "Superseded by title in card 216, whose sheet mesh changes the opaque opening's hash. It lives on in the frames case of hybrid-roots-235."
+    },
+    {
+      "suite": "hybrid-under-217",
+      "title": "hybrid counters unchanged on desktop and tablet",
+      "by": "216-hybrid-seams",
+      "why": "Superseded by title in card 216, whose sheet mesh has a different triangle count. The counters live on in the mesh case of hybrid-roots-235."
+    },
+    {
+      "suite": "hybrid-roots-219",
+      "title": "case 1: mesh truth at the roots, desktop and tablet: seams carry the child's own cycle, the child reaches the parent at each root, normals point up, the topology stays whole, and the cold-load counters",
+      "by": "235-browser-suites",
+      "why": "It reads the mesh by wrapping a module the page ran until card 226 moved the build to a worker, and its counters are from before card 220. Replaced by the mesh case of hybrid-roots-235."
+    },
+    {
+      "suite": "hybrid-roots-219",
+      "title": "case 4: the hybrid picture elsewhere stays within the stated tolerance of landed hybrid",
+      "by": "235-browser-suites",
+      "why": "Its reference readings are of the picture before card 220 changed the hybrid point density. Replaced by the picture case of hybrid-roots-235."
+    },
+    {
+      "suite": "hybrid-roots-219",
+      "title": "case 5: sheet outlines in the flat diagnostic are smooth at the cusp end 6x and 11x, the fork and the bulb rim (card 211's measure)",
+      "by": "235-browser-suites",
+      "why": "The bulb rim read 1.1417 on 2026-12-28 against its limit of 1.14; the operator set the limit at 1.15. Replaced by the outlines case of hybrid-roots-235."
+    },
+    {
+      "suite": "hybrid-roots-219",
+      "title": "case 7: switching Geometry in the panel without a reload rebuilds hybrid as a cold load does",
+      "by": "235-browser-suites",
+      "why": "Its hybrid counters are from before card 220 changed the hybrid point density. Replaced by the geometry switch case of hybrid-roots-235."
+    },
+    {
+      "suite": "hybrid-roots-219",
+      "title": "case 8: the hybrid opening on both tiers and, from card 217, the grazing pose just above the plane and the opaque-sheet opening, each matched on any of up to three cold loads",
+      "by": "235-browser-suites",
+      "why": "Its hybrid frame hashes are from before card 220 changed the hybrid point density. Replaced by the frames case of hybrid-roots-235."
+    },
+    {
+      "suite": "eased-opening-225",
+      "title": "arrival desktop: sheets and points ease in, and again after a setting change",
+      "by": "226-hybrid-smooth-startup",
+      "why": "Superseded by title in card 226, which changed the arrival timings it freezes. Its other assertions live on in the light and frames cases of hybrid-smooth-226."
+    },
+    {
+      "suite": "eased-opening-225",
+      "title": "arrival tablet: sheets and points ease in",
+      "by": "226-hybrid-smooth-startup",
+      "why": "Superseded by title in card 226, which changed the arrival timings it freezes. Its other assertions live on in the light and frames cases of hybrid-smooth-226."
+    },
+    {
+      "suite": "fractal-hook-192",
+      "title": "setView clamps to the schema and keeps omitted members",
+      "by": "235-browser-suites",
+      "why": "It expects a zoom ceiling of 1e8, which card 195 raised to 1e30. Replaced by the setView clamp case of fractal-235."
+    },
+    {
+      "suite": "fractal-hook-192",
+      "title": "view() follows the frame on screen through a wheel gesture",
+      "by": "235-browser-suites",
+      "why": "It counts reduced-quality renders during a wheel gesture, which card 194 replaced with re-projected frames. Replaced by the wheel gesture case of fractal-235."
+    },
+    {
+      "suite": "fractal-lit-198",
+      "title": "tablet tier: Lit works",
+      "by": "235-browser-suites",
+      "why": "It takes the opening for Flat, but Lit has been the default since commit 6caaec39b, so it compares Lit with Lit. Replaced by the tablet Lit case of fractal-235."
+    }
+  ]
+}
