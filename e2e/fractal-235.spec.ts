@@ -4,6 +4,10 @@ import { test, expect, type Page } from "@playwright/test";
 // cards 194 (re-projected gestures), 195 (zoom to 1e30) and 6caaec39b (Lit by default) left it.
 const run = process.env.FRACTAL_235 === "1" ? test : test.skip;
 
+// The limits of the card each case came from: the config carries card 198's 180 s per case.
+const CASE_192_MS = 120_000;
+const IDLE_192_MS = 60_000;
+const IDLE_198_MS = 90_000;
 const ZOOM_CEILING = 1e30;
 const BUSY = { centerX: -0.745, centerY: 0.113, zoom: 300, cycleSpeed: 0 };
 const CROP = { x: 140, y: 100, w: 740, h: 590 };
@@ -11,7 +15,7 @@ const CROP = { x: 140, y: 100, w: 740, h: 590 };
 interface View { centerX: string; centerY: string; zoom: number }
 interface LoggedFrame { kind: string; zoom: number }
 
-async function open(page: Page, seed: Record<string, number>) {
+async function open(page: Page, seed: Record<string, number>, idleMs: number) {
   await page.addInitScript((v) => {
     if (sessionStorage.getItem("seeded235")) return;
     sessionStorage.setItem("seeded235", "1");
@@ -24,7 +28,7 @@ async function open(page: Page, seed: Record<string, number>) {
     .toBe("object");
   // Only the canvas paints or takes the pointer: overlays (About, HUD, chart) stay out of shots.
   await page.addStyleTag({ content: "body * { visibility: hidden !important; } .sim-view__canvas { visibility: visible !important; }" });
-  expect(await hook.idle(page)).toBe("idle");
+  expect(await hook.idle(page, idleMs)).toBe("idle");
 }
 
 const hook = {
@@ -32,15 +36,15 @@ const hook = {
     page.evaluate(() => (document.querySelector(".sim-view__canvas") as any).fractalView.view() as View),
   setView: (page: Page, next: Record<string, string | number>) =>
     page.evaluate((n) => (document.querySelector(".sim-view__canvas") as any).fractalView.setView(n) as View, next),
-  idle: (page: Page) =>
-    page.evaluate(async () => {
+  idle: (page: Page, withinMs: number) =>
+    page.evaluate(async (ms) => {
       const fv = (document.querySelector(".sim-view__canvas") as any).fractalView;
       const outcome = await Promise.race([
         fv.idle().then(() => "idle"),
-        new Promise((resolve) => setTimeout(() => resolve("still busy after 60 s"), 60_000)),
+        new Promise((resolve) => setTimeout(() => resolve(`still busy after ${ms / 1000} s`), ms)),
       ]);
       return outcome as string;
-    }),
+    }, withinMs),
   renders: (page: Page) =>
     page.evaluate(() => (document.querySelector(".sim-view__canvas") as any).fractalView.renders() as { full: number; preview: number }),
   frames: (page: Page) =>
@@ -66,7 +70,7 @@ async function setColour(page: Page, key: string, value: string) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }, value);
-  expect(await hook.idle(page)).toBe("idle");
+  expect(await hook.idle(page, IDLE_198_MS)).toBe("idle");
 }
 
 // Luminance, 0 to 1, of the canvas crop, read from a screenshot.
@@ -85,11 +89,12 @@ const changed = (a: number[], b: number[], t: number) => a.filter((v, i) => Math
 const sd = (f: number[]) => { const m = f.reduce((s, v) => s + v, 0) / f.length; return Math.sqrt(f.reduce((s, v) => s + (v - m) ** 2, 0) / f.length); };
 
 run("setView clamp: setView clamps to the schema and keeps omitted members", async ({ page }) => {
-  await open(page, { cycleSpeed: 0 });
+  test.setTimeout(CASE_192_MS);
+  await open(page, { cycleSpeed: 0 }, IDLE_192_MS);
   expectView(await hook.setView(page, { centerX: -9, centerY: "-9", zoom: 0.01 }), -2, -1.5, 0.25);
   expectView(await hook.setView(page, { centerX: 5, centerY: 0, zoom: 1e40 }), 1, 0, ZOOM_CEILING, "the zoom ceiling");
   expectView(await hook.setView(page, { centerY: -0.25, zoom: 4 }), 1, -0.25, 4);
-  expect(await hook.idle(page)).toBe("idle");
+  expect(await hook.idle(page, IDLE_192_MS)).toBe("idle");
   // Malformed input throws and changes nothing (decided on card 192).
   for (const bad of [{ centerX: "1.2.3" }, { centerY: "abc" }, { zoom: Number.NaN }, { zoom: Infinity }]) {
     const threw = await page.evaluate((b) => { try { (document.querySelector(".sim-view__canvas") as any).fractalView.setView(b); return false; } catch { return true; } }, bad);
@@ -99,7 +104,8 @@ run("setView clamp: setView clamps to the schema and keeps omitted members", asy
 });
 
 run("wheel gesture: view() follows the frame on screen through a wheel gesture of re-projected frames", async ({ page }) => {
-  await open(page, { cycleSpeed: 0 });
+  test.setTimeout(CASE_192_MS);
+  await open(page, { cycleSpeed: 0 }, IDLE_192_MS);
   const start = await hook.view(page);
   const counts = await hook.renders(page);
   const logged = (await hook.frames(page)).length;
@@ -110,7 +116,7 @@ run("wheel gesture: view() follows the frame on screen through a wheel gesture o
     await page.waitForTimeout(16);
   }
   await expect.poll(async () => (await hook.view(page)).zoom).toBeGreaterThan(start.zoom);
-  expect(await hook.idle(page)).toBe("idle");
+  expect(await hook.idle(page, IDLE_192_MS)).toBe("idle");
   const end = await hook.view(page);
   expect(end.zoom).toBeGreaterThan(start.zoom);
   expect(Number(end.centerX)).not.toBe(Number(start.centerX));
@@ -144,7 +150,7 @@ run("wheel gesture: view() follows the frame on screen through a wheel gesture o
 run("tablet Lit: Lit works on the tablet tier", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2, hasTouch: true, screen: { width: 1180, height: 820 } });
   const page = await ctx.newPage();
-  await open(page, BUSY);
+  await open(page, BUSY, IDLE_198_MS);
   expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
   await setColour(page, "fractalShading", "flat");
   const flat = await luminance(page);
