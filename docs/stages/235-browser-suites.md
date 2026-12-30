@@ -143,3 +143,7 @@ Preparation receipt: strict lint OK; base red, positive control, four fault test
 ## Recovery log
 
 - Fixer round 1, dispatched 2026-12-30T07:08:08Z on base 18881085885faf12cde7c61a12012e1e90100e06. Fixed from 1551886cd4432b80fcd5fbf351e76626b7a209dc (wip/235-browser-suites-attempt-1) in 33f2a71a431e0bed43bf843339ce93d6e96f1b32. A GPU suite started before the previous one had ended, so its result is not isolated evidence., A waiting limit in a replacement case or its config differs from the case it was carried from, without Deliverable 3 or 4 naming it., The same as criterion 4: a carried limit that differs from its source without approval.. Evidence in state/uat/235-browser-suites/fix/1/evidence.md.
+
+## Recovery log
+
+- Fixer round 2, dispatched 2026-12-30T10:12:08Z on base 18881085885faf12cde7c61a12012e1e90100e06. Fixed from 33f2a71a431e0bed43bf843339ce93d6e96f1b32 (wip/235-browser-suites-attempt-2) in 6ad887d5b8c0a19b86570ff99100a7f89ab7097e. Setup shared between cases from different source cards carries one source's assertion into a case whose source lacks it., not reproduced. Evidence in state/uat/235-browser-suites/fix/2/evidence.md.
