@@ -159,3 +159,13 @@ Regression rehearsal on the control: `HYBRID_220=1 npx playwright test -c e2e/hy
 Cold read: GPT-6.1 Sol at medium, read-only, before the commit. No blocker. Folded in: one call site and nothing kept between builds (criterion 3), the exact lookup count and the idle and zero-weight rows in the unit test, the drawn count taken once, the pairing of outlines without sheet coverage, and what to do if a frame hash differs on the host. Not taken: a picture check of the rebuild at 40 samples; criterion 3 reads for what it would catch.
 
 ## Recovery log
+
+2026-12-30, landed at `1f65b1677` on the first attempt (worker about 5 minutes, verifier about 12). Timing by the orchestrating chat from a terminal, landed code against `974d72822`, in turn, card 226's desktop light case:
+
+| | Before | Landed |
+| --- | --- | --- |
+| First build, points start | 6,086 and 6,140 ms | 5,376 and 5,128 ms |
+| Rebuild, points start | 6,725 and 6,916 ms | 5,969 and 6,114 ms |
+| Rebuild, fade ratio (floor 0.30) | 0.308 and 0.304 | 0.353 and 0.348 |
+
+The whole of `SMOOTH_226=1 npx playwright test -c e2e/hybrid-smooth-226.config.ts` on the landed code: 14 passed in 5.5 minutes. Before card 234 the rebuild's ratio read 0.39 to 0.41, so about half of the lost margin is back; the rest is not located.
