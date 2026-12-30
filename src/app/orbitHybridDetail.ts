@@ -168,6 +168,38 @@ export function* hideBulbSheetPointsSteps(
   return hidden;
 }
 
+/**
+ * The rule of hideBulbSheetPointsSteps for one slot of a packed cloud. The
+ * rows of a cell are one contiguous run sharing a c and a period, so the
+ * outline is asked once a run.
+ */
+export function hideBulbSheetSlotPoints(
+  cloud: Pick<HybridDetailCloud, "positions" | "periods" | "weights" | "sampleIndices" | "sampleCount" | "slotCount">,
+  outlines: OrbitBulbOutlines,
+  slot: number,
+): void {
+  const { positions, periods, weights, sampleIndices, sampleCount, slotCount } = cloud;
+  let runRe = Number.NaN;
+  let runIm = Number.NaN;
+  let runPeriod = 0;
+  let covered = false;
+  for (let row = 0; row < sampleCount; row += 1) {
+    const point = row * slotCount + slot;
+    const period = periods[point];
+    if (period <= ORBIT_SURFACE_SHEET_PERIOD_LIMIT) continue;
+    if (sampleIndices[point] >= sampleCount || !(weights[point] > 0)) continue;
+    const re = positions[point * 3];
+    const im = positions[point * 3 + 1];
+    if (re !== runRe || im !== runIm || period !== runPeriod) {
+      runRe = re;
+      runIm = im;
+      runPeriod = period;
+      covered = outlines.contains(re, im, period);
+    }
+    if (covered) weights[point] = 0;
+  }
+}
+
 /** A fixed hash of an integer into [0, 1). */
 export function hybridDetailFraction(index: number): number {
   let value = Math.imul(index ^ (index >>> 16), 0x21f0aaad);

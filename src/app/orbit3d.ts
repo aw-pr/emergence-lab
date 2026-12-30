@@ -80,7 +80,7 @@ import {
   HYBRID_DETAIL_SAMPLE_COUNT,
   ORBIT_CYCLE_SELECTOR_GLSL,
   applyHybridFixedDetailSteps,
-  hideBulbSheetPointsSteps,
+  hideBulbSheetSlotPoints,
 } from "./orbitHybridDetail.ts";
 import {
   SlotPacker,
@@ -3707,6 +3707,8 @@ export class Orbit3DPointCloud {
               const replaceableSlots: number[] = [];
               let chaoticSites = 0;
               const sheetCoverage = sheetCoverageAt;
+              // The fixed detail pass hides its own points under the bulbs' sheets.
+              const slotOutlines = fixedDetail ? null : bulbOutlines;
               yield* chunked(liveSlotCount, 1024, (from, to) => {
                 for (let slot = from; slot < to; slot += 1) {
                   let allPeriodic = true;
@@ -3745,6 +3747,7 @@ export class Orbit3DPointCloud {
                   }
                   if (allPeriodic) replaceableSlots.push(slot);
                   else if (firstRowChaotic) chaoticSites += 1;
+                  if (slotOutlines) hideBulbSheetSlotPoints(resolvedCloud, slotOutlines, slot);
                 }
               });
 
@@ -3804,9 +3807,6 @@ export class Orbit3DPointCloud {
                 drawnPoints = fixed.drawnPoints;
                 fixedDetailPacked = true;
               } else {
-                if (bulbOutlines && !fixedDetail) {
-                  drawnPoints -= yield* hideBulbSheetPointsSteps(resolvedCloud, bulbOutlines);
-                }
                 uploadCloud = yield* withoutIdleDarkSlots(replacement);
               }
               packedCloud = uploadCloud;

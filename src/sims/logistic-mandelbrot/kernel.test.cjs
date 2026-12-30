@@ -2584,6 +2584,71 @@ test("a bulb's sheet hides only the long cycles inside its outline", () => {
   assert.deepEqual([...cloud.weights], [0, 0.5, 0.5, 0.5, 0, 0.5]);
 });
 
+test("hiding slot by slot matches the point rule and asks the outline once a cell", () => {
+  const seed = bulbs.ORBIT_BULB_SEEDS.find((entry) => entry.period === 12);
+  const { outlines, acceptedOutlines } = bulbs.appendOrbitBulbSheets(emptyParentMesh(), bulbGrid, [seed]);
+  const reach = Math.max(...acceptedOutlines[0].outline.map((point) => Math.hypot(point.re - seed.re, point.im - seed.im)));
+  const inside = { re: seed.re, im: seed.im, period: 12 };
+  const alsoInside = { re: seed.re + reach * 0.05, im: seed.im, period: 12 };
+  const outside = { re: seed.re + reach * 1.01, im: seed.im, period: 12 };
+  const otherPeriod = { re: seed.re, im: seed.im, period: 10 };
+  const short = { re: seed.re, im: seed.im, period: 4 };
+  const chaotic = { re: seed.re, im: seed.im, period: 0 };
+  const sampleCount = 48;
+  const slots = [
+    [inside, outside, alsoInside, short],
+    [otherPeriod, inside],
+    [chaotic],
+    [outside, inside],
+  ];
+  const slotCount = slots.length;
+  const total = slotCount * sampleCount;
+  const cloud = {
+    positions: new Float32Array(total * 3),
+    periods: new Float32Array(total),
+    weights: new Float32Array(total),
+    sampleIndices: new Float32Array(total).fill(sampleCount),
+    sampleCount,
+    slotCount,
+  };
+  slots.forEach((cells, slot) => {
+    let row = 0;
+    for (const cell of cells) {
+      for (let sample = 0; sample < (cell.period || sampleCount); sample += 1, row += 1) {
+        const point = row * slotCount + slot;
+        cloud.positions.set([cell.re, cell.im, sample], point * 3);
+        cloud.periods[point] = cell.period;
+        cloud.weights[point] = 0.5;
+        cloud.sampleIndices[point] = sample;
+      }
+    }
+  });
+  const zeroWeight = 0;
+  const idle = 5 * slotCount;
+  cloud.weights[zeroWeight] = 0;
+  cloud.sampleIndices[idle] = sampleCount;
+
+  const byPoint = { ...cloud, weights: cloud.weights.slice() };
+  const hidden = paced.runSteps(hybridDetail.hideBulbSheetPointsSteps(byPoint, outlines));
+  assert.equal(hidden, 4 * 12 - 2, "the four cells inside, less the idle and the zero-weight row");
+
+  let lookups = 0;
+  const counted = {
+    contains(re, im, period) {
+      lookups += 1;
+      return outlines.contains(re, im, period);
+    },
+  };
+  for (let slot = 0; slot < slotCount; slot += 1) {
+    hybridDetail.hideBulbSheetSlotPoints(cloud, counted, slot);
+  }
+  for (let point = 0; point < total; point += 1) {
+    assert.equal(cloud.weights[point], byPoint.weights[point], `slot ${point % slotCount}, row ${Math.floor(point / slotCount)}`);
+  }
+  assert.equal(cloud.weights[idle], 0.5, "an idle row is left alone");
+  assert.equal(lookups, 7, "one lookup for each cell of a cycle longer than eight");
+});
+
 test("a rejected bulb adds no triangles and hides no points", () => {
   const good = bulbs.ORBIT_BULB_SEEDS[0];
   const bad = { re: 0.9, im: 0.9, period: 9 };
