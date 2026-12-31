@@ -1,7 +1,11 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { SavedPresetStore, PresetValidator, backupJSON, SAVED_PRESETS_KEY, MAX_IMPORT_BYTES } = require('../../.test-build/app/savedPresets.js');
+const { SavedPresetStore, PresetValidator, speedProfileFor, backupJSON, SAVED_PRESETS_KEY, MAX_IMPORT_BYTES } = require('../../.test-build/app/savedPresets.js');
 const { BoidsKernel } = require('../../.test-build/sims/boids/kernel.js');
+
+test('Gray-Scott starts at 1.25x playback on top of each preset’s step count', () => {
+  assert.equal(speedProfileFor('gray-scott').initial, 1.25);
+});
 
 const schema = [
   { key: 'count', label: 'Count', type: 'number', min: 1, max: 100, step: 1, default: 10 },

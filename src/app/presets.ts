@@ -9,10 +9,10 @@ export interface ParamPreset {
 
 const PRESETS: Record<string, readonly ParamPreset[]> = {
   "weights-as-tissue": [
-    { id: "butterfly", label: "Butterfly", params: { target: "butterfly", openingLesion: 0 } },
-    { id: "planarian", label: "Planarian", params: { target: "planarian", openingLesion: 0 } },
+    { id: "monarch", label: "Monarch", params: { target: "monarch", openingLesion: 0 } },
+    { id: "elephant", label: "Elephant", params: { target: "elephant", openingLesion: 0 } },
     { id: "aw-mark", label: "AW mark", params: { target: "aw-mark", openingLesion: 0 } },
-    { id: "heavy-damage", label: "Heavy damage", params: { target: "butterfly", openingLesion: 0.6 } },
+    { id: "heavy-damage", label: "Heavy damage", params: { target: "monarch", openingLesion: 0.6 } },
   ],
   "naming-game": NAMING_GAME_RECORDINGS.map(({ id, title, synthetic }) => ({
     id,
@@ -24,32 +24,32 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
     {
       id: "mitosis",
       label: "Mitosis",
-      params: { Du: 0.2097, Dv: 0.105, F: 0.0367, k: 0.0649, stepsPerFrame: 20 },
+      params: { Du: 0.2097, Dv: 0.105, F: 0.0367, k: 0.0649, stepsPerFrame: 14 },
     },
     {
       id: "coral",
       label: "Coral",
-      params: { Du: 0.2097, Dv: 0.105, F: 0.0545, k: 0.062, stepsPerFrame: 20 },
+      params: { Du: 0.2097, Dv: 0.105, F: 0.0545, k: 0.062, stepsPerFrame: 7 },
     },
     {
       id: "worms",
       label: "Worms",
-      params: { Du: 0.2097, Dv: 0.105, F: 0.054, k: 0.063, stepsPerFrame: 20 },
+      params: { Du: 0.2097, Dv: 0.105, F: 0.054, k: 0.063, stepsPerFrame: 9 },
     },
     {
       id: "maze",
       label: "Maze",
-      params: { Du: 0.2097, Dv: 0.105, F: 0.029, k: 0.057, stepsPerFrame: 20 },
+      params: { Du: 0.2097, Dv: 0.105, F: 0.029, k: 0.057, stepsPerFrame: 6 },
     },
     {
       id: "spots",
       label: "Spots",
-      params: { Du: 0.2097, Dv: 0.105, F: 0.026, k: 0.0597, stepsPerFrame: 20 },
+      params: { Du: 0.2097, Dv: 0.105, F: 0.026, k: 0.0597, stepsPerFrame: 9 },
     },
     {
       id: "waves",
       label: "Waves",
-      params: { Du: 0.2097, Dv: 0.105, F: 0.018, k: 0.0487, stepsPerFrame: 20 },
+      params: { Du: 0.2097, Dv: 0.105, F: 0.018, k: 0.0487, stepsPerFrame: 2 },
     },
     // A "U-skate gliders" preset (F=0.062, k=0.0609) shipped here until the
     // 2026-09-02 sweep retired it. That is the canonical u-skate pair from the
@@ -810,7 +810,7 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
         realSliceOnly: false,
         exposure: 1.35,
         pointDensity: 1,
-        colourMode: "mono",
+        colourMode: "inside-out",
       },
     },
   ],
@@ -971,6 +971,11 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
   ],
   "neural-cellular-automaton": [
     {
+      id: "butterfly",
+      label: "The butterfly",
+      params: { weights: "butterfly", organisms: 1, fireRate: 0.5 },
+    },
+    {
       id: "grow",
       label: "Grow from one cell",
       params: { weights: "planarian", organisms: 1, fireRate: 0.5 },
@@ -1060,4 +1065,13 @@ const PRESETS: Record<string, readonly ParamPreset[]> = {
 
 export function presetsFor(slug: string): readonly ParamPreset[] {
   return PRESETS[slug] ?? [];
+}
+
+/** Simulations that open on a preset, by preset id, when nothing is saved. */
+const OPENING_PRESET_IDS: Readonly<Record<string, string>> = {
+  "logistic-mandelbrot": "cascade",
+};
+
+export function openingPresetFor(slug: string): ParamPreset | undefined {
+  return presetsFor(slug).find((preset) => preset.id === OPENING_PRESET_IDS[slug]);
 }

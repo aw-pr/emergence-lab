@@ -1,5 +1,7 @@
 # AGENTS.md: emergence-lab
 
+For session pickup, read through the first history marker with `sed '/^<!-- handoff:history -->$/q' HANDOFF.md` when the marker exists. Search the indexed topics for the task. Check live Git and runtime state before acting. Treat older instructions as dated evidence.
+
 ## Phase: hone
 
 emergence-lab is in the **hone phase**: refinement, parameter tuning,

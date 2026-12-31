@@ -24,9 +24,9 @@ export interface SimAbout {
 const ABOUT: Readonly<Record<string, SimAbout>> = {
   "weights-as-tissue": {
     history:
-      "Fallon Durant, Michael Levin and colleagues studied how a planarian recovers its shape after injury (Biophysical Journal, 2017), which is why a planarian is one of the pictures on offer. Here the injury is to the network that draws the picture, whether the butterfly, the planarian or the AW mark. In Optimal Brain Damage (1990), LeCun, Denker and Solla asked which weights a trained network could lose with the least harm.",
+      "Fallon Durant, Michael Levin and colleagues studied how a planarian recovers its shape after injury (Biophysical Journal, 2017), which is where the idea for this exhibit comes from. Here the injury is to the network that draws the picture, whether the monarch butterfly or the elephant, each cut from a photograph, or the AW mark. In Optimal Brain Damage (1990), LeCun, Denker and Solla asked which weights a trained network could lose with the least harm.",
     maths:
-      "Following Matthew Tancik and colleagues (2020), the network represents each pixel position with Fourier features, waves at several scales that help it draw fine detail. It predicts red, green and blue there. Each training step fits one quarter of the 64 by 64 picture, every second pixel of every second row, and the four interleaved quarters take turns. Adam uses gradient descent to reduce the mean squared difference between that quarter's colours and the target.",
+      "Following Matthew Tancik and colleagues (2020), the network represents each pixel position with Fourier features, waves at several scales that help it draw fine detail. It predicts red, green and blue there, and learns a picture of 256 by 256 pixels. Each training step fits 1,024 of them, every eighth pixel of every eighth row, and the 64 interleaved sets take turns, so every pixel comes round once in 64 steps. Adam uses gradient descent to reduce the mean squared difference between those pixels' colours and the target. With WebGL2 the picture on screen is the network itself, evaluated on the graphics card at all 256 by 256 points; without it the page shows a coarser picture of 64 by 64 samples. The picture error compares those 64 by 64 samples with the target at the same points.",
     interaction:
       "Drag across the squares to zero weights or add noise. Even with the brush centred on the picture, its rim can still catch a nearby weight. The brush never paints pixels directly. The picture changes because the damaged network draws it differently, and continued training lets it learn the colours again.",
   },
@@ -220,11 +220,11 @@ const ABOUT: Readonly<Record<string, SimAbout>> = {
   },
   "neural-cellular-automaton": {
     history:
-      "Mordvintsev, Randazzo, Niklasson and Levin published Growing Neural Cellular Automata in Distill in 2020. Their model explores a question from Levin's lab: how do cells agree on a shape and rebuild it after damage? Here the shared rule was trained offline to grow a picture of a planarian.",
+      "Mordvintsev, Randazzo, Niklasson and Levin published Growing Neural Cellular Automata in Distill in 2020. Their model explores a question from Levin's lab: how do cells agree on a shape and rebuild it after damage? Here the shared rule was trained offline to grow a picture of a butterfly.",
     maths:
       "Each cell senses sixteen channels through an identity filter, which reads its own values, and two Sobel filters, which measure changes across its neighbours. A small network shared by every cell turns those readings into an update, and a random selection of cells applies it each step. A cell keeps its state only if it or a neighbour shows enough opacity both before and after the step.",
     interaction:
-      "Click or drag to wipe the cells under the pointer and watch the organism regrow them. A small hole or band closes within seconds, but a cut through half the body can grow back slightly wrong. The fire rate changes live, while changing the organism count restarts growth. The AW mark in the Organism menu grows the operator's initials and, after fewer training steps with small round wounds than the planarian, closes a small round hole but does not regrow a cut through half its height. Trained with cuts grows a planarian that practised with half-plane cuts as well as circles and recovered its shape more closely in the lower-half cut test.",
+      "Click or drag to wipe the cells under the pointer and watch the butterfly regrow them. A band across the wings closes again within a few hundred updates, but a cut through half the body does not always grow back true. The fire rate changes live, while changing the organism count restarts growth. The planarian, a flatworm with two white eyes, is still in the Organism menu. The AW mark in the Organism menu grows the operator's initials and, after fewer training steps with small round wounds than the planarian, closes a small round hole but does not regrow a cut through half its height. Trained with cuts grows a planarian that practised with half-plane cuts as well as circles and recovered its shape more closely in the lower-half cut test.",
   },
   lenia: {
     history:
@@ -238,7 +238,7 @@ const ABOUT: Readonly<Record<string, SimAbout>> = {
     history:
       "Frankle and colleagues studied when two training runs could be joined by a straight line of low error in Linear Mode Connectivity and the Lottery Ticket Hypothesis (ICML, 2020). Wortsman and colleagues averaged models fine-tuned from a common starting point in Model soups (ICML, 2022). A hidden layer can reorder its neurons and compensate in the next layer while drawing exactly the same picture. Mixing weights by position can therefore pair unrelated features. Ainsworth, Hayase and Srinivasa aligned the neurons before averaging in Git Re-Basin (arXiv 2209.04836, 2022).",
     maths:
-      "The middle network takes (1 - alpha) * A + alpha * B for each weight and bias, then draws its own picture. The marker below it runs from A at zero to B at one. Each loss curve measures the blend's mean squared colour error against one original artwork, the butterfly or the planarian. Lower means a closer match.",
+      "The middle network takes (1 - alpha) * A + alpha * B for each weight and bias, then draws its own picture. The marker below it runs from A at zero to B at one. Each loss curve measures the blend's mean squared colour error against one original picture, the monarch or the elephant, each cut from a photograph, read at 64 by 64 sample points of the 256 by 256 pictures. Lower means a closer match.",
   },
   "self-sorting-cells": {
     history:
@@ -246,7 +246,7 @@ const ABOUT: Readonly<Record<string, SimAbout>> = {
     maths:
       "A bubble cell checks one random neighbour and swaps an out-of-order pair (sortedness is the share of cells at least as large as their left neighbour, counting the first cell as ordered). An insertion cell swaps left past a larger neighbour once the stretch to its left is ordered, starting a new stretch after each broken cell. A selection cell tries target columns from the left until it can swap with a larger occupant, so even distant cells can become neighbours (aggregation is the share of neighbouring pairs with the same policy).",
     interaction:
-      "Press or drag to break cells under the brush, which places one disc per pointer event, so a fast drag can leave gaps. Broken cells stop making moves, and the Broken cells can move setting decides whether other cells can push them. Changing the view or activation rate keeps the current run, while changing any other model parameter restarts it from the same seed and clears brush damage.",
+      "Press or drag to break cells under the brush, which places one disc per pointer event, so a fast drag can leave gaps. Broken cells stop making moves, and the Broken cells can move setting decides whether other cells can push them. Changing the view, activation rate or brush size keeps the current run, while changing any other model parameter restarts it from the same seed and clears brush damage.",
   },
 };
 

@@ -77,6 +77,10 @@ export interface RendererBackend {
    * kernel. A continuous-time simulation steps once at dt seconds instead.
    */
   advanceDirect?(steps: number, params: SimParams, dt?: number): boolean;
+  /** Preserve resident state for a live-only reinitialisation. */
+  updateDirectLive?(params: SimParams): boolean;
+  readDirectMetrics?(out: Float32Array): boolean;
+  directComplete?(): boolean | undefined;
   /** Apply a grid-space brush directly to GPU-resident simulation state. */
   applyDirectImpulse?(
     x: number,
@@ -91,6 +95,9 @@ export interface RendererBackend {
   ): Orbit3DMarkerSnapshot | null;
   setOrbit3dMarker?(re: number, im: number): Orbit3DMarkerSnapshot | null;
   updateOrbit3dParams?(params: SimParams): boolean;
+  /** The Cascade reveal's position in layers; its fraction lights the layer
+   * being added. */
+  setOrbit3dRevealPosition?(position: number): void;
   orbit3dReady?(): boolean;
   orbit3dOrbit?(deltaAzimuth: number, deltaElevation: number): void;
   orbit3dSyncCameraToSweep?(progress: number, maxDelta: number): void;

@@ -1,5 +1,7 @@
 import { NCA_WEIGHT_SETS } from "./weights.js";
 
+export const NCA_DEFAULT_WEIGHTS = "butterfly";
+
 type NcaWeights = { w1: Float32Array; b1: Float32Array; w2: Float32Array };
 
 export const NCA_WEIGHT_SET_NAMES: readonly string[] = Object.freeze(

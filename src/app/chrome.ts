@@ -18,6 +18,9 @@ export interface LabChrome {
   mode: ChromeMode;
   /** Where "← Gallery" goes when the host site owns the gallery. */
   siteGalleryHref: string;
+  /** The host draws its own way back to the gallery, so the embedded stage
+   * leaves "← Gallery" out of its pills. */
+  hostDrawsBack: boolean;
   /** Base URL for static assets (thumbnails, KaTeX css). */
   assetBase: string;
   /** Host notification for sim title changes (site-embedded mounts). */
@@ -28,6 +31,7 @@ function defaultChrome(): LabChrome {
   return {
     mode: "standalone",
     siteGalleryHref: "/labs",
+    hostDrawsBack: false,
     assetBase: import.meta.env.BASE_URL,
   };
 }

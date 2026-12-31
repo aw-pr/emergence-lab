@@ -1,3 +1,9 @@
+import {
+  ACTIVE, ALGOTYPE_OPTIONS, BUBBLE, FROZEN_KIND_OPTIONS, IMMOVABLE, INSERTION,
+  MOVABLE, REPEATED_DISTINCT_VALUES, VALUE_OPTIONS,
+  clamp, enumIndex, nextRandomState, numberParam, seedFrom, seedRows,
+} from "./model.js";
+
 type ParamDescriptor = {
   key: string;
   label: string;
@@ -37,48 +43,16 @@ interface SimKernel {
   readMetrics?(out: Float32Array): void;
 }
 
-const BUBBLE = 0;
-const INSERTION = 1;
-const SELECTION = 2;
-
-const ACTIVE = 0;
-const MOVABLE = 1;
-const IMMOVABLE = 2;
-
-const ALGOTYPE_OPTIONS = ["bubble", "insertion", "selection", "bubble-insertion", "bubble-selection", "insertion-selection", "all-three"] as const;
-const ALGOTYPE_MIXES: readonly (readonly number[])[] = [
-  [BUBBLE],
-  [INSERTION],
-  [SELECTION],
-  [BUBBLE, INSERTION],
-  [BUBBLE, SELECTION],
-  [INSERTION, SELECTION],
-  [BUBBLE, INSERTION, SELECTION],
-];
-const VALUE_OPTIONS = ["distinct", "repeated"] as const;
-const FROZEN_KIND_OPTIONS = ["movable", "immovable"] as const;
 const VIEW_OPTIONS = ["value", "algotype", "frozen"] as const;
 
 const VIEW_VALUE = 0;
 const VIEW_ALGOTYPE = 1;
 
-const REPEATED_DISTINCT_VALUES = 10;
 const ALGOTYPE_SHADES = [0.3, 0.65, 1.0] as const;
 
 const DEFAULT_CELL_SIZE = 3;
 const DEFAULT_FROZEN_SHARE = 0;
 const DEFAULT_ACTIVATIONS = 0.25;
-
-function numberParam(params: SimParams, key: string, fallback: number): number {
-  const value = params[key];
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-function enumIndex(params: SimParams, key: string, options: readonly string[]): number {
-  const value = params[key];
-  const index = typeof value === "string" ? options.indexOf(value) : -1;
-  return index < 0 ? 0 : index;
-}
 
 /** Past this magnitude a double no longer resolves half a cell, so a press is ignored rather than misjudged. */
 const BRUSH_LIMIT = 1e9;
@@ -88,14 +62,6 @@ const EMPTY_INT32 = new Int32Array(0);
 const EMPTY_UINT8 = new Uint8Array(0);
 const EMPTY_FLOAT32 = new Float32Array(0);
 const EMPTY_INT8 = new Int8Array(0);
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
-function seedFrom(params: SimParams): number {
-  return (Math.floor(numberParam(params, "seed", 1)) >>> 0) || 1;
-}
 
 export class SelfSortingCellsKernel implements SimKernel {
   readonly name = "Self-Sorting Cells";
@@ -108,6 +74,7 @@ export class SelfSortingCellsKernel implements SimKernel {
     { key: "cellSize", label: "Cell size", type: "number", default: DEFAULT_CELL_SIZE, min: 1, max: 16, step: 1, group: "Cells", info: "Sets how many CSS pixels each cell spans, within the resolution preset's cell budget. Changing it restarts the run." },
     { key: "frozenShare", label: "Broken cells", type: "number", default: DEFAULT_FROZEN_SHARE, min: 0, max: 0.5, step: 0.01, group: "Damage", info: "The share of each row's cells that start broken and never act on their own. Changing it restarts the run." },
     { key: "frozenKind", label: "Broken cells can move", type: "enum", default: "movable", options: FROZEN_KIND_OPTIONS, group: "Damage", info: "Movable broken cells can still be pushed aside by working cells; immovable ones block every swap that touches them. This also sets what the brush breaks, and changing it restarts the run." },
+    { key: "brushSize", label: "Brush size", type: "number", default: 17, min: 4, max: 60, step: 1, live: true, group: "Damage", info: "The radius of the brush in CSS pixels. A change applies at once and keeps the run." },
     { key: "activationsPerCell", label: "Activations per frame", type: "number", default: DEFAULT_ACTIVATIONS, min: 0.05, max: 4, step: 0.05, live: true, info: "How many times, on average, each cell gets a turn to act every frame. Higher values sort faster; a change applies at once and keeps the run." },
     { key: "view", label: "View", type: "enum", default: "value", options: VIEW_OPTIONS, live: true, info: "Colour cells by their value, by their sorting policy, or by damage. A change applies at once and keeps the run." },
   ] as const satisfies readonly ParamDescriptor[];
@@ -202,7 +169,6 @@ export class SelfSortingCellsKernel implements SimKernel {
     this.frozenKindChoice = frozenKindChoice;
     this.seed = seed;
     this.initialised = true;
-    this.rngState = seed;
     this.activationCarry = 0;
     this.swapCount = 0;
     this.closedEpisodeSum = 0;
@@ -228,33 +194,14 @@ export class SelfSortingCellsKernel implements SimKernel {
     this.rowLastDirection.fill(0);
     this.ideals.fill(0);
 
-    const mix = ALGOTYPE_MIXES[algotypeChoice];
-    const repeated = valueChoice === 1;
-    const brokenPerRow = Math.min(w, Math.round(frozenShare * w));
-    const brokenKind = frozenKindChoice === 1 ? IMMOVABLE : MOVABLE;
-
+    this.rngState = seedRows(
+      w, h, seed, algotypeChoice, valueChoice, frozenShare, frozenKindChoice,
+      this.values, this.algotypes, this.frozen, this.shuffleScratch,
+    );
     this.totalSorted = 0;
     this.totalSame = 0;
     for (let y = 0; y < h; y += 1) {
       const base = y * w;
-      for (let i = 0; i < w; i += 1) {
-        this.values[base + i] = repeated ? Math.floor((i * REPEATED_DISTINCT_VALUES) / w) + 1 : i + 1;
-        this.algotypes[base + i] = mix[i % mix.length];
-        this.frozen[base + i] = ACTIVE;
-      }
-      this.shuffleRow(this.values, base, w);
-      this.shuffleRow(this.algotypes, base, w);
-
-      const scratch = this.shuffleScratch;
-      for (let i = 0; i < w; i += 1) scratch[i] = i;
-      for (let n = 0; n < brokenPerRow; n += 1) {
-        const pick = n + Math.floor(this.random() * (w - n));
-        const column = scratch[pick];
-        scratch[pick] = scratch[n];
-        scratch[n] = column;
-        this.frozen[base + column] = brokenKind;
-      }
-
       let sorted = 0;
       for (let i = 1; i < w; i += 1) {
         if (this.values[base + i] >= this.values[base + i - 1]) sorted += 1;
@@ -263,7 +210,7 @@ export class SelfSortingCellsKernel implements SimKernel {
       this.rowSorted[y] = sorted;
       this.totalSorted += sorted;
     }
-    this.brokenCount = brokenPerRow * h;
+    this.brokenCount = Math.round(frozenShare * w) * h;
 
     this.writeAllState();
     this.complete = this.computeComplete();
@@ -550,21 +497,8 @@ export class SelfSortingCellsKernel implements SimKernel {
     this.state[index] = frozen === MOVABLE ? 0.75 : frozen === IMMOVABLE ? 1 : 0.1 + 0.3 * rank;
   }
 
-  private shuffleRow(cells: Int32Array | Uint8Array, base: number, length: number): void {
-    for (let i = length - 1; i > 0; i -= 1) {
-      const j = Math.floor(this.random() * (i + 1));
-      const held = cells[base + i];
-      cells[base + i] = cells[base + j];
-      cells[base + j] = held;
-    }
-  }
-
   private random(): number {
-    let x = this.rngState;
-    x ^= x << 13;
-    x ^= x >>> 17;
-    x ^= x << 5;
-    this.rngState = x >>> 0;
+    this.rngState = nextRandomState(this.rngState);
     return this.rngState / 0x100000000;
   }
 }

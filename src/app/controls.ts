@@ -102,6 +102,11 @@ export interface ControlsOptions {
   initialParams: SimParams;
   /** Factory-default params (schema defaults + per-sim overrides), ignoring persistence. Used by "Reset to defaults". */
   defaultParams: SimParams;
+  /**
+   * The preset this simulation opens on: its full opening values, which "Reset
+   * to defaults" returns to, and whether the panel opened on them.
+   */
+  openingPreset?: { id: string; params: SimParams; shown: boolean };
   initialStepsPerFrame: number;
   defaultStepsPerFrame?: number;
   stepsControl: StepsControlOptions;
@@ -168,6 +173,7 @@ export class ControlsPanel {
   private readonly defaultColourOptions: ColourMapOptions;
   private readonly defaultDisplayOptions: DisplayOptions;
   private readonly defaultParams: SimParams;
+  private readonly openingPreset?: ControlsOptions["openingPreset"];
   private readonly defaultResolution: ResolutionPreset;
   private readonly showResolutionControl: boolean;
   private readonly showExtremeResolution: boolean;
@@ -235,6 +241,7 @@ export class ControlsPanel {
     this.defaultColourOptions = { ...options.defaultColourOptions };
     this.defaultDisplayOptions = { ...options.defaultDisplayOptions };
     this.defaultParams = { ...options.defaultParams };
+    this.openingPreset = options.openingPreset;
     this.defaultResolution = options.defaultResolution;
     this.showResolutionControl = options.showResolutionControl ?? true;
     this.showExtremeResolution = options.showExtremeResolution ?? false;
@@ -852,6 +859,7 @@ export class ControlsPanel {
       this.applyParams(preset.params, options.paramSchema);
     });
 
+    if (this.openingPreset?.shown) select.value = this.openingPreset.id;
     this.kernelPresetSelect = select;
     wrap.appendChild(select);
 
@@ -1238,7 +1246,7 @@ export class ControlsPanel {
       this.resolutionSelect.value = this.defaultResolution;
     }
     if (this.kernelPresetSelect) {
-      this.kernelPresetSelect.value = KERNEL_DEFAULT_PRESET;
+      this.kernelPresetSelect.value = this.openingPreset?.id ?? KERNEL_DEFAULT_PRESET;
     }
     this.syncColourControls();
     if (this.showAutoCycleControl && this.autoCycle !== this.defaultAutoCycle) {
@@ -1251,7 +1259,8 @@ export class ControlsPanel {
 
     const nextParams = defaultParamsFromSchema(this.paramSchema);
     for (const descriptor of this.paramSchema) {
-      const defaultValue = this.defaultParams[descriptor.key] ?? descriptor.default;
+      const defaultValue = this.openingPreset?.params[descriptor.key]
+        ?? this.defaultParams[descriptor.key] ?? descriptor.default;
       this.syncParamControl(descriptor, defaultValue);
       nextParams[descriptor.key] = defaultValue;
 

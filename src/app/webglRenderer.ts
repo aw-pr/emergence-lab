@@ -36,6 +36,13 @@ import {
   type BoidsGpuDiagnosticCanvas,
   type GpuBoidsSimulation,
 } from "./boidsGpu.ts";
+import { createSelfSortingGpu, type SelfSortingGpu } from "./selfSortingGpu.ts";
+import {
+  PICTURE_SAMPLES,
+  PictureNetworkPass,
+  pictureNetworkPanels,
+  type PictureNetworkPanel,
+} from "./pictureNetworkGpu.ts";
 import { detectDeviceTier, fractalSamplesPerPixel } from "./qualityProfiles.ts";
 import {
   createProgram,
@@ -108,6 +115,9 @@ uniform float u_particleGlyphRadius;
 uniform bool u_trailMode;
 uniform bool u_streamerMode;
 uniform float u_streamerWidth;
+uniform bool u_pictureOverlay;
+uniform sampler2D u_picture;
+uniform vec4 u_picturePanel;
 
 in vec2 v_uv;
 out vec4 outColor;
@@ -471,6 +481,18 @@ vec3 boidPaletteColour(vec2 velocity) {
 void main() {
   ivec2 size = ivec2(u_sourceSize);
   ivec2 coord = ivec2(clamp(floor(v_uv * u_sourceSize), vec2(0.0), u_sourceSize - vec2(1.0)));
+
+  if (u_pictureOverlay) {
+    // A picture network's samples, filtered smoothly over its panel's cells
+    // and coloured as the grid colours a cell. The picture's top row is
+    // texel row 0 and sits at the top of the panel.
+    vec2 position = v_uv * u_sourceSize;
+    vec2 cell = vec2(coord);
+    if (any(lessThan(cell, u_picturePanel.xy)) || any(greaterThanEqual(cell, u_picturePanel.xy + u_picturePanel.zw))) discard;
+    vec2 local = (position - u_picturePanel.xy) / u_picturePanel.zw;
+    outColor = vec4(colourFromRaw(texture(u_picture, vec2(local.x, 1.0 - local.y))), 1.0);
+    return;
+  }
 
   if (u_boidsGlyph) {
     vec3 bg = vec3(5.0, 8.0, 18.0) / 255.0;
@@ -1186,6 +1208,12 @@ interface UniformLocations {
   streamerWidth: WebGLUniformLocation;
 }
 
+interface PictureOverlayUniforms {
+  overlay: WebGLUniformLocation;
+  picture: WebGLUniformLocation;
+  panel: WebGLUniformLocation;
+}
+
 interface PostUniformLocations {
   tex: WebGLUniformLocation;
   mix: WebGLUniformLocation;
@@ -1774,6 +1802,8 @@ export class WebGLRendererBackend implements RendererBackend {
   private fillField: FractalField | null = null;
   private useFill = false;
   private readonly fieldEngines: RegisteredFieldEngine[];
+  private sorting: SelfSortingGpu | null = null;
+  private sortingEnabled: boolean;
   private readonly forceCpuSimulation = simulationRendererOverrideFromUrl() === "cpu";
   /**
    * Boids can step on the GPU on every tier with float render targets,
@@ -1784,6 +1814,14 @@ export class WebGLRendererBackend implements RendererBackend {
   private boidsKernel: SimKernel | null = null;
   private boidsHeld = false;
   private readonly orbit3d: Orbit3DPointCloud | null;
+  /**
+   * Draws the picture networks of Weights as Tissue and Network Merging at
+   * their 256 by 256 training points while the kernels keep training on the
+   * CPU. Built on the first draw that needs it; off for good after a failure.
+   */
+  private pictureNetwork: PictureNetworkPass | null = null;
+  private pictureNetworkFailed = false;
+  private pictureOverlayUniforms: PictureOverlayUniforms | null = null;
   private orbit3dBuildKey = "";
   private orbit3dGroundTexture: WebGLTexture | null = null;
   private orbit3dGroundFbo: WebGLFramebuffer | null = null;
@@ -1868,6 +1906,7 @@ export class WebGLRendererBackend implements RendererBackend {
     );
     const floatTargets = gl.getExtension("EXT_color_buffer_float");
     this.supportsDeepMandelbrot = !!floatTargets;
+    this.sortingEnabled = !!floatTargets && !!options.selfSortingGpu;
     this.fieldEngines = GPU_FIELD_ENGINES.map(build => build(gl, this.quadBuffer, !!floatTargets));
     this.boids =
       floatTargets && !this.forceCpuSimulation && !options.boidsOnCpu
@@ -1948,6 +1987,7 @@ export class WebGLRendererBackend implements RendererBackend {
     kernel: SimKernel,
     params: Record<string, number | boolean | string>,
   ): boolean {
+    if (this.sorting && kernel.name === "Self-Sorting Cells") return true;
     if (this.supportsOrbit3d(mode, kernel)) return true;
     if (this.claimingFieldEngine(mode, kernel)) return true;
     if (this.boidsStepping(mode, kernel)) return true;
@@ -1973,11 +2013,23 @@ export class WebGLRendererBackend implements RendererBackend {
     // The kernel is re-initialised next; the flock is taken over again from
     // its fresh seed when it is first drawn.
     this.releaseBoids();
+    this.sorting?.destroy();
+    this.sorting = null;
+    delete (this.gl.canvas as HTMLCanvasElement).dataset.pictureSamples;
     const orbit3d = this.supportsOrbit3d(mode, kernel);
     if (!orbit3d) this.orbit3d?.cancelBuild();
     const claimant = orbit3d ? undefined : this.claimingFieldEngine(mode, kernel);
     for (const field of this.fieldEngines) {
       if (field !== claimant) field.release();
+    }
+    if (this.sortingEnabled && kernel.name === "Self-Sorting Cells") {
+      try {
+        this.sorting = createSelfSortingGpu(this.gl, this.gridWidth, this.gridHeight, params);
+      } catch (error) {
+        console.warn("Self-Sorting Cells GPU unavailable, using CPU", error);
+      }
+      if (this.sorting) return;
+      this.sortingEnabled = false;
     }
     if (orbit3d) {
       this.updateOrbit3dParams(params);
@@ -1994,11 +2046,31 @@ export class WebGLRendererBackend implements RendererBackend {
     this.configureTexture(kernel.channelCount);
   }
 
+  updateDirectLive(params: SimParams): boolean {
+    if (!this.sorting) return false;
+    this.sorting.setLive(params.view, numericParam(params, "activationsPerCell", 0.25));
+    return true;
+  }
+
+  readDirectMetrics(out: Float32Array): boolean {
+    if (!this.sorting) return false;
+    this.sorting.readMetrics(out);
+    return true;
+  }
+
+  directComplete(): boolean | undefined {
+    return this.sorting?.isComplete();
+  }
+
   advanceDirect(
     steps: number,
     params: Record<string, number | boolean | string>,
     dt?: number,
   ): boolean {
+    if (this.sorting) {
+      this.sorting.advance(steps);
+      return true;
+    }
     if (this.boids?.ready && this.boidsKernel) {
       this.syncBoids(this.boidsKernel, "particle", params);
       if (!this.boids.ready) return false;
@@ -2014,6 +2086,10 @@ export class WebGLRendererBackend implements RendererBackend {
     radius: number,
     strength: number,
   ): boolean {
+    if (this.sorting) {
+      this.sorting.applyImpulse(x, y, radius, strength);
+      return true;
+    }
     return this.readyFieldEngine()?.applyImpulse(x, y, radius, strength) ?? false;
   }
 
@@ -2065,8 +2141,6 @@ export class WebGLRendererBackend implements RendererBackend {
     const buildKey = orbit3dBuildKey(
       this.gridWidth,
       this.gridHeight,
-      this.displayWidth,
-      this.displayHeight,
       params,
     );
     if (buildKey !== this.orbit3dBuildKey) {
@@ -2082,6 +2156,10 @@ export class WebGLRendererBackend implements RendererBackend {
       this.orbit3d.setPlottedIterations(numericParam(params, "plottedIterations", 1));
     }
     return true;
+  }
+
+  setOrbit3dRevealPosition(position: number): void {
+    this.orbit3d?.setRevealPosition(position);
   }
 
   orbit3dReady(): boolean {
@@ -2121,6 +2199,10 @@ export class WebGLRendererBackend implements RendererBackend {
     }
     if (this.supportsOrbit3d(mode, kernel)) {
       this.drawOrbit3d(frame);
+      return;
+    }
+    if (this.sorting) {
+      this.drawGpuField(this.sorting, frame, "gpu-self-sorting");
       return;
     }
     const field = this.claimingFieldEngine(mode, kernel);
@@ -2177,6 +2259,7 @@ export class WebGLRendererBackend implements RendererBackend {
     delete canvas.dataset.orbit3dBoundaryDetailOpacity;
     delete canvas.dataset.orbit3dPointBudget;
     delete canvas.dataset.orbit3dBuild;
+    delete canvas.dataset.orbit3dArrival;
     delete canvas.dataset.orbit3dBoundaryDetail;
     delete canvas.dataset.orbit3dGeometry;
     delete canvas.dataset.orbit3dTriangles;
@@ -2188,6 +2271,7 @@ export class WebGLRendererBackend implements RendererBackend {
     delete canvas.dataset.orbit3dBandPoints;
     delete canvas.dataset.orbit3dHybridCloudPointsBefore;
     delete canvas.dataset.orbit3dHybridCloudPoints;
+    delete canvas.dataset.orbit3dHybridDrawnPoints;
     delete canvas.dataset.orbit3dPeakGeometryBytes;
     delete canvas.dataset.orbit3dSurface;
     delete canvas.dataset.orbit3dSurfaceFallback;
@@ -2209,6 +2293,9 @@ export class WebGLRendererBackend implements RendererBackend {
       delete canvas.dataset.simulationRenderer;
       delete canvas.dataset.orbit3dSampler;
     }
+    const pictures = mode === "grid" ? pictureNetworkPanels(kernel) : null;
+    delete canvas.dataset.pictureSamples;
+    if (pictures) canvas.dataset.simulationRenderer = "cpu-kernel";
     const expectedLength = this.gridWidth * this.gridHeight * kernel.channelCount;
     if (state.length !== expectedLength) return;
 
@@ -2224,7 +2311,92 @@ export class WebGLRendererBackend implements RendererBackend {
       frame.speedScale,
       state,
     );
-    this.drawMappedState(kernel, mode, displayOptions, frame.frameSeconds);
+    const overlay = pictures ? this.pictureNetworkOverlay(pictures) : undefined;
+    if (this.drawMappedState(kernel, mode, displayOptions, frame.frameSeconds, overlay)) {
+      canvas.dataset.simulationRenderer = "gpu-picture";
+      canvas.dataset.pictureSamples = String(PICTURE_SAMPLES);
+    }
+  }
+
+  /**
+   * Bring the picture panels up to date on the graphics card and return the
+   * draw that lays them over the grid, or undefined where the page keeps the
+   * kernel's own block picture. The draw is made with the grid's own program
+   * and uniforms, so every palette colours the panels as it colours the grid.
+   * Any WebGL error raised from here to the end of the draw counts as the
+   * pass's: the grid is drawn again over the panels, and the pass is off.
+   */
+  private pictureNetworkOverlay(
+    panels: readonly PictureNetworkPanel[],
+  ): (() => boolean) | undefined {
+    if (
+      this.forceCpuSimulation ||
+      this.pictureNetworkFailed ||
+      panels.length === 0 ||
+      this.gl.isContextLost()
+    ) {
+      return undefined;
+    }
+    const gl = this.gl;
+    let pass: PictureNetworkPass;
+    let uniforms: PictureOverlayUniforms;
+    try {
+      uniforms = this.pictureOverlayUniforms ??= this.getPictureOverlayUniforms();
+      for (let i = 0; i < 8 && gl.getError() !== gl.NO_ERROR; i += 1);
+      pass = this.pictureNetwork ??= new PictureNetworkPass(gl, this.quadBuffer);
+      pass.prepare(panels);
+    } catch (error) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.activeTexture(gl.TEXTURE0);
+      this.disablePictureNetwork(error);
+      return undefined;
+    }
+    return () => {
+      gl.useProgram(this.program);
+      gl.bindVertexArray(this.vao);
+      try {
+        gl.uniform1i(uniforms.overlay, 1);
+        const drew = pass.composite(panels, (rect, unit) => {
+          gl.uniform1i(uniforms.picture, unit);
+          gl.uniform4f(uniforms.panel, rect.x, rect.y, rect.width, rect.height);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        });
+        gl.uniform1i(uniforms.overlay, 0);
+        gl.uniform1i(uniforms.picture, 0);
+        const error = gl.getError();
+        if (error !== gl.NO_ERROR) {
+          throw new Error(`picture network pass raised WebGL error ${error}`);
+        }
+        return drew;
+      } catch (error) {
+        gl.uniform1i(uniforms.overlay, 0);
+        gl.uniform1i(uniforms.picture, 0);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        this.disablePictureNetwork(error);
+        return false;
+      }
+    };
+  }
+
+  private getPictureOverlayUniforms(): PictureOverlayUniforms {
+    const uniform = (name: string) =>
+      mustCreate(this.gl.getUniformLocation(this.program, name), `${name} uniform`);
+    return {
+      overlay: uniform("u_pictureOverlay"),
+      picture: uniform("u_picture"),
+      panel: uniform("u_picturePanel"),
+    };
+  }
+
+  private disablePictureNetwork(error: unknown): void {
+    this.pictureNetworkFailed = true;
+    try {
+      this.pictureNetwork?.destroy();
+    } catch {
+      // The block picture is already in place; nothing further to release.
+    }
+    this.pictureNetwork = null;
+    console.warn("Picture networks unavailable on the graphics card, showing the kernel's picture", error);
   }
 
   setOrbit3dCameraPose(pose: string): void {
@@ -2330,6 +2502,8 @@ export class WebGLRendererBackend implements RendererBackend {
     canvas.dataset.orbit3dBoundaryDetailOpacity = String(this.orbit3d.boundaryDetailOpacity);
     canvas.dataset.orbit3dPointBudget = String(stats.pointBudget);
     canvas.dataset.orbit3dBuild = stats.building ? "building" : "complete";
+    if (stats.pointsArriving) canvas.dataset.orbit3dArrival = "points";
+    else delete canvas.dataset.orbit3dArrival;
     canvas.dataset.orbit3dSampler = stats.samplingPath;
     canvas.dataset.orbit3dBoundaryDetail = stats.boundaryDetail;
     canvas.dataset.orbit3dGeometry = stats.geometryMode;
@@ -2345,6 +2519,7 @@ export class WebGLRendererBackend implements RendererBackend {
         stats.hybridCloudPointCountBefore,
       );
       canvas.dataset.orbit3dHybridCloudPoints = String(stats.hybridCloudPointCount);
+      canvas.dataset.orbit3dHybridDrawnPoints = String(stats.hybridDrawnPointCount);
       canvas.dataset.orbit3dPeakGeometryBytes = String(stats.peakGeometryBytes);
       canvas.dataset.orbit3dSheetCoverage = stats.sheetCoverageShare.toFixed(6);
       canvas.dataset.orbit3dSamplerCoverage = stats.samplerCoverageShare.toFixed(6);
@@ -2359,6 +2534,7 @@ export class WebGLRendererBackend implements RendererBackend {
       delete canvas.dataset.orbit3dBandPoints;
       delete canvas.dataset.orbit3dHybridCloudPointsBefore;
       delete canvas.dataset.orbit3dHybridCloudPoints;
+      delete canvas.dataset.orbit3dHybridDrawnPoints;
       delete canvas.dataset.orbit3dPeakGeometryBytes;
       delete canvas.dataset.orbit3dSheetCoverage;
       delete canvas.dataset.orbit3dSamplerCoverage;
@@ -2709,8 +2885,9 @@ export class WebGLRendererBackend implements RendererBackend {
   }
 
   private drawGpuField(
-    simulation: GpuFieldEngine,
+    simulation: Pick<GpuFieldEngine, "bindForPresentation">,
     frame: RendererBackendFrame,
+    renderer = "gpu-ping-pong",
   ): void {
     if (!simulation.bindForPresentation()) return;
     const canvas = this.gl.canvas as HTMLCanvasElement;
@@ -2718,7 +2895,7 @@ export class WebGLRendererBackend implements RendererBackend {
     delete canvas.dataset.fractalSupersample;
     delete canvas.dataset.orbit3dSampler;
     delete canvas.dataset.orbit3dBoundaryDetail;
-    canvas.dataset.simulationRenderer = "gpu-ping-pong";
+    canvas.dataset.simulationRenderer = renderer;
     this.setUniforms(
       frame.kernel,
       frame.colourOptions,
@@ -2732,12 +2909,17 @@ export class WebGLRendererBackend implements RendererBackend {
     this.drawMappedState(frame.kernel, frame.mode, frame.displayOptions, frame.frameSeconds);
   }
 
+  /**
+   * Draw the grid, then `overlay` over it in the same target. Returns whether
+   * the overlay drew.
+   */
   private drawMappedState(
     kernel: SimKernel,
     mode: RenderMode,
     displayOptions: DisplayOptions,
     frameSeconds: number | undefined,
-  ): void {
+    overlay?: () => boolean,
+  ): boolean {
     const gl = this.gl;
     const rect = containRect(
       this.displayWidth,
@@ -2760,17 +2942,22 @@ export class WebGLRendererBackend implements RendererBackend {
       gl.useProgram(this.program);
       gl.bindVertexArray(this.vao);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      return;
+      return overlay?.() ?? false;
     }
 
     // Trails and/or bloom: render the scene into an offscreen texture first,
-    // then present it (with the bloom post-pass when enabled).
+    // then present it (with the bloom post-pass when enabled). The overlay
+    // joins the scene, so bloom lights it as it lights the grid.
+    let overlaid = false;
     const sceneTexture =
       trailFade > 0
         ? this.renderTrailScene(rect, trailFade, backgroundFor(kernel))
-        : this.renderPlainScene(rect);
-    if (!sceneTexture) return;
+        : this.renderPlainScene(rect, () => {
+            overlaid = overlay?.() ?? false;
+          });
+    if (!sceneTexture) return false;
     this.present(rect, sceneTexture, bloom);
+    return overlaid;
   }
 
   private claimingFieldEngine(mode: RenderMode, kernel: SimKernel): RegisteredFieldEngine | undefined {
@@ -3502,6 +3689,7 @@ export class WebGLRendererBackend implements RendererBackend {
   /** Render the main shader into the offscreen scene texture (bloom input). */
   private renderPlainScene(
     rect: { x: number; y: number; width: number; height: number },
+    overlay?: () => void,
   ): WebGLTexture | null {
     const gl = this.gl;
     this.ensureSceneTarget(rect.width, rect.height);
@@ -3513,6 +3701,7 @@ export class WebGLRendererBackend implements RendererBackend {
     gl.useProgram(this.program);
     gl.bindVertexArray(this.vao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    overlay?.();
     return this.sceneTexture;
   }
 
@@ -3744,7 +3933,10 @@ export class WebGLRendererBackend implements RendererBackend {
       field.engine?.destroy();
     }
     this.releaseBoids();
+    this.sorting?.destroy();
     this.boids?.destroy();
+    this.pictureNetwork?.destroy();
+    this.pictureNetwork = null;
     this.orbit3d?.destroy();
     if (this.orbit3dGroundTexture) gl.deleteTexture(this.orbit3dGroundTexture);
     if (this.orbit3dInteriorDistanceTexture) gl.deleteTexture(this.orbit3dInteriorDistanceTexture);
@@ -4077,6 +4269,7 @@ export class WebGLRendererBackend implements RendererBackend {
 }
 
 export interface WebGLRendererOptions {
+  selfSortingGpu?: boolean;
   /** Keep Boids on its CPU kernel, for one-shot stills drawn from the kernel's own state. */
   boidsOnCpu?: boolean;
 }
@@ -4282,16 +4475,12 @@ function isCircularPhaseState(kernel: SimKernel): boolean {
 function orbit3dBuildKey(
   width: number,
   height: number,
-  viewportWidth: number,
-  viewportHeight: number,
   params: Record<string, number | boolean | string>,
 ): string {
   const hybrid = params.geometryMode === "hybrid";
   return [
     width,
     height,
-    hybrid ? viewportWidth : 0,
-    hybrid ? viewportHeight : 0,
     hybrid ? "hybrid" : "cloud",
     numericParam(params, "warmupIterations", 0),
     numericParam(params, "sampleCount", 0),
@@ -4353,7 +4542,7 @@ function orbit3dSamplerOverrideFromUrl(): "cpu" | null {
  * every tier when eligible, so `?simulationRenderer=gpu` is the same as no parameter.
  * Read once when the backend is built; any other value is ignored.
  */
-function simulationRendererOverrideFromUrl(): "cpu" | "gpu" | null {
+export function simulationRendererOverrideFromUrl(): "cpu" | "gpu" | null {
   if (typeof window === "undefined") return null;
   const value = new URLSearchParams(window.location.search).get("simulationRenderer");
   return value === "cpu" || value === "gpu" ? value : null;

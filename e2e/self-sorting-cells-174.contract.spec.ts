@@ -20,7 +20,7 @@ const PRESETS = [
   { id: "stuck-routed-around", label: "Stuck cells routed around", params: P("selection", "distinct", 0.03, "immovable", 0.25, "value") },
 ];
 const GROUPING = {
-  sections: [{ keys: ["algotypes", "values", "cellSize"], label: "Cells" }, { keys: ["frozenShare", "frozenKind"], label: "Damage" }],
+  sections: [{ keys: ["algotypes", "values", "cellSize"], label: "Cells" }, { keys: ["frozenShare", "frozenKind", "brushSize"], label: "Damage" }],
   ungrouped: ["activationsPerCell"],
   view: ["view"],
 };
@@ -85,7 +85,7 @@ const iterations = (page: Page) =>
 
 async function open(page: Page) {
   await page.goto("about:blank");
-  await page.goto(`/#/${SLUG}`);
+  await page.goto(`/?simulationRenderer=cpu#/${SLUG}`);
   const canvas = page.locator(".sim-view__canvas");
   await expect(canvas).toBeVisible();
   await expect(page.locator(".sim-view")).not.toHaveClass(/sim-view--immersive/);

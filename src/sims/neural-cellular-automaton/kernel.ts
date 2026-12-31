@@ -1,4 +1,4 @@
-import { NCA_WEIGHT_SET_NAMES, ncaSeedCells, ncaWeights } from "./model.js";
+import { NCA_DEFAULT_WEIGHTS, NCA_WEIGHT_SET_NAMES, ncaSeedCells, ncaWeights } from "./model.js";
 
 interface ParamDescriptor {
   key: string;
@@ -49,7 +49,6 @@ const EMPTY_STATE = new Float32Array(0);
 const EMPTY_MASK = new Uint8Array(0);
 const EMPTY_WORKSPACE = new Float64Array(0);
 
-const DEFAULT_WEIGHTS = "planarian-regrowth";
 const ORGANISMS = { default: 1, min: 1, max: 6 };
 const FIRE_RATE = { default: 0.5, min: 0.1, max: 1 };
 
@@ -65,7 +64,7 @@ export class NeuralCellularAutomatonKernel implements SimKernel {
   readonly channelRanges = [[0, 1], [0, 1], [0, 1], [0, 1]] as const;
   readonly paramSchema: readonly ParamDescriptor[] = [
     {
-      key: "weights", label: "Organism", type: "enum", default: DEFAULT_WEIGHTS,
+      key: "weights", label: "Organism", type: "enum", default: NCA_DEFAULT_WEIGHTS,
       options: NCA_WEIGHT_SET_NAMES,
       info: "Chooses the shape the cells grow into. Changing it restarts growth.",
     },
@@ -84,7 +83,7 @@ export class NeuralCellularAutomatonKernel implements SimKernel {
 
   private width = 0;
   private height = 0;
-  private weightName = DEFAULT_WEIGHTS;
+  private weightName = NCA_DEFAULT_WEIGHTS;
   private weights: ReturnType<typeof ncaWeights> | null = null;
   private organisms = ORGANISMS.default;
   private fireRate = FIRE_RATE.default;
@@ -104,7 +103,7 @@ export class NeuralCellularAutomatonKernel implements SimKernel {
   init(width: number, height: number, params: SimParams): void {
     const weightName = typeof params.weights === "string" && NCA_WEIGHT_SET_NAMES.includes(params.weights)
       ? params.weights
-      : DEFAULT_WEIGHTS;
+      : NCA_DEFAULT_WEIGHTS;
     const organisms = Math.round(boundedNumber(params.organisms, ORGANISMS));
     const seed = typeof params.seed === "number" ? (Math.floor(params.seed) >>> 0) || 1 : 1;
     const resize = !this.weights || width !== this.width || height !== this.height;

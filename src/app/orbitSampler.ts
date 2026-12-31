@@ -12,6 +12,17 @@ import {
   periodDetectionWindow,
 } from "../sims/logistic-mandelbrot/model.ts";
 import { SlotPacker, admissionOrder, distinctPointCount } from "./orbitPacking.ts";
+import {
+  type BuildPace,
+  type PacedSteps,
+  chunked,
+  firstTilePacing,
+  paceTile,
+  runSteps,
+  syncPace,
+} from "./pacedSteps.ts";
+import { boundaryDistanceSteps } from "./orbitSheets.ts";
+export { boundaryDistanceField } from "./orbitSheets.ts";
 import { raisedTierPointCap } from "./orbitPointBudgets.ts";
 import {
   isRefineCandidate,
@@ -23,6 +34,20 @@ import {
 const SAMPLE_BATCH_SIZE = 4;
 const MAX_WARMUP_ITERATIONS = 20000;
 const MAX_SAMPLE_COUNT = 96;
+/** Texture width of a sampling tile; its height follows from the cells it holds. */
+const TILE_WIDTH = 2048;
+/** Most cells one tile holds when the caller cannot wait, and when it is paced. */
+const SYNC_TILE_CELLS = 1 << 19;
+const PACED_TILE_CELLS = 1 << 16;
+/** Warmup iterations in a paced build's first and smallest tile, which bounds its GPU time. */
+const PACED_LEAST_TILE_ITERATIONS = 1500 << 16;
+/** A cell costs at least this many iterations of a tile's work, whatever its warmup. */
+const PACED_LEAST_CELL_ITERATIONS = 1500;
+/** Most warmup iterations a paced tile may need: cells that never settle run them all. */
+const PACED_MOST_TILE_ITERATIONS = 1500 << 19;
+const PACED_TILES_IN_FLIGHT = 2;
+/** Cells one CPU step handles between two looks at the clock. */
+const STEP_CELLS = 1 << 15;
 
 const FULLSCREEN_VERTEX_SHADER = `#version 300 es
 precision highp float;
@@ -518,6 +543,13 @@ export interface OrbitCloudBuffers {
   buildBytes: number;
   /** Bytes of the sampler readback arrays the build held. */
   samplerBytes: number;
+  /**
+   * Exact sampled c (re, im) per slot, present only when the build asked to
+   * retain it: written for a slot holding one cell whose cycle is longer
+   * than its slot, or an unresolved cell below the raised tier; NaN
+   * elsewhere. A packed slot holds several cells and has no single c.
+   */
+  siteCoordinates?: Float64Array;
 }
 
 export interface GpuOrbitCloudOptions {
@@ -549,6 +581,8 @@ export interface GpuOrbitCloudOptions {
   boundaryDetailWarmup: number;
   boundaryDetailSubdivision: number;
   boundaryDetailPointWeight: number;
+  /** Return `siteCoordinates` for a caller that resamples those sites. */
+  retainSiteCoordinates?: boolean;
 }
 
 /**
@@ -615,11 +649,26 @@ export interface OrbitSampleResult {
   /** RMS deviation of Re(z) about `centres` per cell. */
   spreads: Float32Array;
   escaped: Uint8Array;
+  /** Set for the cloud builder only, in place of the two sample arrays. */
+  compact?: CompactSamples;
+}
+
+/**
+ * The samples of the bounded cells alone, each cell's in a row, one block per
+ * tile. Many small blocks instead of two arrays of hundreds of megabytes,
+ * whose allocation makes the collector stop the page.
+ */
+interface CompactSamples {
+  blocks: { samples: Float32Array; centres: Float32Array }[];
+  /** Per cell: its block, and its place among that block's cells. */
+  blockOf: Uint16Array;
+  placeOf: Int32Array;
 }
 
 export type OrbitMetadataResult = Omit<OrbitSampleResult, "samples" | "sampleCentres">;
 
 interface SampleTargets {
+  checked?: boolean;
   width: number;
   height: number;
   pixelCount: number;
@@ -631,6 +680,21 @@ interface SampleTargets {
   hierarchyTexture: WebGLTexture | null;
   centreTexture: WebGLTexture | null;
   framebuffer: WebGLFramebuffer;
+}
+
+interface TileReadback {
+  /**
+   * One per result layer: Chromium keeps a fenced copy of a pixel buffer for
+   * a single read, and stalls on the next. Null for a tile read straight from
+   * its target.
+   */
+  buffers: WebGLBuffer[] | null;
+  fence: WebGLSync | null;
+  first: number;
+  cells: number;
+  /** When it was submitted, and the frames presented by then. */
+  submittedAt: number;
+  framesBefore: number;
 }
 
 export class OrbitSampler {
@@ -683,6 +747,22 @@ export class OrbitSampler {
     sampleCount: number,
     metadataOnly: boolean,
   ): OrbitSampleResult | null {
+    return runSteps(this.sampleSteps(coordinates, warmupIterations, sampleCount, syncPace(), metadataOnly));
+  }
+
+  /**
+   * Sample in tiles: each tile runs the whole pipeline on a small target and
+   * is read back through a pixel buffer behind a fence. A paced caller submits
+   * at most one tile per frame, sized so its GPU work fits beside the picture.
+   */
+  *sampleSteps(
+    coordinates: Float64Array,
+    warmupIterations: number,
+    sampleCount: number,
+    pace: BuildPace,
+    metadataOnly = false,
+    compact = false,
+  ): PacedSteps<OrbitSampleResult | null> {
     if (
       coordinates.length === 0 ||
       coordinates.length % 2 !== 0 ||
@@ -691,24 +771,108 @@ export class OrbitSampler {
     ) {
       return null;
     }
+    const gl = this.gl;
     const cellCount = coordinates.length / 2;
+    const warmup = Math.max(0, Math.min(MAX_WARMUP_ITERATIONS, Math.round(warmupIterations)));
+    const readbacks: TileReadback[] = [];
+    const buffers: WebGLBuffer[] = [];
+    const free: WebGLBuffer[][] = [];
     let targets: SampleTargets | null = null;
     try {
-      targets = this.createTargets(coordinates, sampleCount, metadataOnly);
-      const finalStateIndex = this.runSampler(
-        targets,
+      const capacity = Math.min(cellCount, pace.sync ? SYNC_TILE_CELLS : pace.eager ? 1 << 17 : Math.min(
+        PACED_TILE_CELLS,
+        Math.ceil(PACED_MOST_TILE_ITERATIONS / Math.max(1, warmup)),
+      ));
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        if (gl.getError() === gl.NO_ERROR) break;
+      }
+      targets = this.createTargets(capacity, sampleCount, metadataOnly);
+      const layers = 1 + (metadataOnly ? 0 : targets.batchCount * 2);
+      yield "frame";
+      const result: OrbitSampleResult = {
         cellCount,
-        Math.max(0, Math.min(MAX_WARMUP_ITERATIONS, Math.round(warmupIterations))),
         sampleCount,
-      );
-      const result = this.readResult(
-        targets,
-        finalStateIndex,
         coordinates,
-        cellCount,
-        sampleCount,
-      );
-      if (this.gl.getError() !== this.gl.NO_ERROR) return null;
+        samples: new Float32Array(metadataOnly || compact ? 0 : cellCount * sampleCount),
+        sampleCentres: new Float32Array(metadataOnly || compact ? 0 : cellCount * sampleCount),
+        periods: new Float32Array(cellCount),
+        interiors: new Float32Array(cellCount),
+        centres: new Float32Array(cellCount),
+        spreads: new Float32Array(cellCount),
+        escaped: new Uint8Array(cellCount),
+        ...(compact
+          ? { compact: { blocks: [], blockOf: new Uint16Array(cellCount), placeOf: new Int32Array(cellCount) } }
+          : {}),
+      };
+      const scratch = new Float32Array(targets.pixelCount * 4);
+      const bounded = new Int32Array(capacity);
+      // A tile's GPU time follows its cells times their warmup. The size a
+      // paced build has settled on is kept in that measure on the pace, so the
+      // next call, whatever its warmup, starts from it and not from the least.
+      const cellWork = Math.max(PACED_LEAST_CELL_ITERATIONS, warmup);
+      const cellsFor = (work: number): number =>
+        Math.min(capacity, PACED_TILE_CELLS, Math.max(1024, Math.ceil(work / cellWork)));
+      const pacing = pace.tile ??= firstTilePacing(PACED_LEAST_TILE_ITERATIONS);
+      let wasEager = pace.eager;
+      let next = 0;
+      while (next < cellCount || readbacks.length > 0) {
+        const oldest = readbacks[0];
+        if (oldest && (pace.sync || this.tileReady(oldest))) {
+          if (wasEager && !pace.eager) {
+            // The picture is on show from here: back to the smallest tile.
+            wasEager = false;
+            pacing.work = PACED_LEAST_TILE_ITERATIONS;
+          }
+          if (!pace.sync && !wasEager && pace.frames) {
+            paceTile(pacing, {
+              work: oldest.cells * cellWork,
+              flightMs: performance.now() - oldest.submittedAt,
+              worstFrameMs: pace.frames.worstSince(oldest.framesBefore),
+              baselineMs: pace.frames.baselineMs,
+            }, PACED_LEAST_TILE_ITERATIONS, PACED_MOST_TILE_ITERATIONS);
+          }
+          yield* this.unpackTile(oldest, targets, result, scratch, bounded, pace);
+          if (oldest.buffers) free.push(oldest.buffers);
+          readbacks.shift();
+        }
+        if (next < cellCount && readbacks.length < (pace.sync ? 1 : PACED_TILES_IN_FLIGHT)) {
+          const cells = Math.min(
+            pace.sync || pace.eager ? capacity : cellsFor(pacing.work),
+            cellCount - next,
+          );
+          let tileBuffers = pace.sync ? null : free.pop() ?? null;
+          if (!tileBuffers && !pace.sync) {
+            tileBuffers = [];
+            for (let layer = 0; layer < layers; layer += 1) {
+              const buffer = requireResource(gl.createBuffer(), "orbit readback buffer");
+              buffers.push(buffer);
+              tileBuffers.push(buffer);
+              gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+              gl.bufferData(gl.PIXEL_PACK_BUFFER, targets.pixelCount * 16, gl.STREAM_READ);
+            }
+            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+            yield "frame";
+          }
+          const readback: TileReadback = {
+            buffers: tileBuffers,
+            fence: null,
+            first: next,
+            cells,
+            submittedAt: performance.now(),
+            framesBefore: pace.frames?.count ?? 0,
+          };
+          readbacks.push(readback);
+          this.submitTile(targets, readback, coordinates, warmup, sampleCount);
+          next += cells;
+          if (warmup >= 10_000 && cellCount > 50_000) pace.progress = next / cellCount;
+          // Both checks wait for the GPU process, so they run for the first
+          // tile, which proves the targets, and the last, which collects any
+          // later error.
+          if ((pace.sync || !targets.checked || next >= cellCount) && gl.getError() !== gl.NO_ERROR) return null;
+          targets.checked = true;
+        }
+        yield "frame";
+      }
       return result;
     } catch (error) {
       console.error(
@@ -717,10 +881,173 @@ export class OrbitSampler {
       );
       return null;
     } finally {
+      for (const readback of readbacks) gl.deleteSync(readback.fence);
+      for (const buffer of buffers) gl.deleteBuffer(buffer);
       if (targets) this.releaseTargets(targets);
-      this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
-      this.gl.bindVertexArray(null);
-      this.gl.useProgram(null);
+      this.unbind();
+    }
+  }
+
+  private unbind(): void {
+    const gl = this.gl;
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindVertexArray(null);
+    gl.useProgram(null);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
+  private tileReady(readback: TileReadback): boolean {
+    const gl = this.gl;
+    if (!readback.fence) return true;
+    const status = gl.clientWaitSync(readback.fence, 0, 0);
+    if (status === gl.WAIT_FAILED) throw new Error("orbit readback fence failed");
+    return status !== gl.TIMEOUT_EXPIRED;
+  }
+
+  /** Draw one tile and queue its readback, leaving nothing bound. */
+  private submitTile(
+    targets: SampleTargets,
+    readback: TileReadback,
+    coordinates: Float64Array,
+    warmupIterations: number,
+    sampleCount: number,
+  ): void {
+    const gl = this.gl;
+    const { first, cells } = readback;
+    const height = Math.ceil(cells / targets.width);
+    const packed = new Float32Array(targets.width * height * 4);
+    for (let cell = 0; cell < cells; cell += 1) {
+      const re = coordinates[(first + cell) * 2];
+      const im = coordinates[(first + cell) * 2 + 1];
+      const reHigh = Math.fround(re);
+      const imHigh = Math.fround(im);
+      const offset = cell * 4;
+      packed[offset] = reHigh;
+      packed[offset + 1] = Math.fround(re - reHigh);
+      packed[offset + 2] = imHigh;
+      packed[offset + 3] = Math.fround(im - imHigh);
+    }
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, targets.coordinateTexture);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, targets.width, height, gl.RGBA, gl.FLOAT, packed);
+    this.runSampler(targets, height, cells, warmupIterations, sampleCount);
+
+    if (readback.buffers) {
+      for (let layer = 0; layer < readback.buffers.length; layer += 1) {
+        this.attachResultLayer(targets, layer);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, readback.buffers[layer]);
+        gl.readPixels(0, 0, targets.width, height, gl.RGBA, gl.FLOAT, 0);
+      }
+      readback.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+    }
+    this.unbind();
+  }
+
+  /** Make one result layer readable: 0 is the metadata, then the samples, then the centres. */
+  private attachResultLayer(targets: SampleTargets, layer: number): void {
+    const gl = this.gl;
+    if (layer === 0) {
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, targets.metadataTexture, 0);
+    } else {
+      const sampled = layer <= targets.batchCount;
+      gl.framebufferTextureLayer(
+        gl.FRAMEBUFFER,
+        gl.COLOR_ATTACHMENT0,
+        sampled ? targets.sampleTexture : targets.centreTexture,
+        0,
+        sampled ? layer - 1 : layer - 1 - targets.batchCount,
+      );
+    }
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+  }
+
+  private *unpackTile(
+    readback: TileReadback,
+    targets: SampleTargets,
+    result: OrbitSampleResult,
+    scratch: Float32Array,
+    bounded: Int32Array,
+    pace: BuildPace,
+  ): PacedSteps {
+    const gl = this.gl;
+    const { first, cells } = readback;
+    const { cellCount, sampleCount, periods, interiors, centres, spreads, escaped } = result;
+    const read = (layer: number): void => {
+      if (!readback.buffers) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, targets.framebuffer);
+        this.attachResultLayer(targets, layer);
+        gl.readPixels(0, 0, targets.width, Math.ceil(cells / targets.width), gl.RGBA, gl.FLOAT, scratch);
+        return;
+      }
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, readback.buffers[layer]);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, scratch, 0, cells * 4);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    };
+    read(0);
+    gl.deleteSync(readback.fence);
+    readback.fence = null;
+    let boundedCount = 0;
+    for (let local = 0; local < cells; local += 1) {
+      const cell = first + local;
+      // The escape flag shares the period channel as a negative sentinel so
+      // z and w are free for the centre and spread; escaped cells read
+      // period 0, and samples and centres of 0, as allocated.
+      const period = scratch[local * 4];
+      if (period < 0) {
+        escaped[cell] = 1;
+        interiors[cell] = 1;
+        continue;
+      }
+      periods[cell] = period;
+      interiors[cell] = scratch[local * 4 + 1];
+      centres[cell] = scratch[local * 4 + 2];
+      spreads[cell] = scratch[local * 4 + 3];
+      bounded[boundedCount] = local;
+      boundedCount += 1;
+    }
+    if (boundedCount === 0 || !targets.centreTexture) return;
+    const { compact } = result;
+    let outputs = [result.samples, result.sampleCentres];
+    if (compact) {
+      const block = {
+        samples: new Float32Array(boundedCount * sampleCount),
+        centres: new Float32Array(boundedCount * sampleCount),
+      };
+      for (let index = 0; index < boundedCount; index += 1) {
+        compact.blockOf[first + bounded[index]] = compact.blocks.length;
+        compact.placeOf[first + bounded[index]] = index;
+      }
+      compact.blocks.push(block);
+      outputs = [block.samples, block.centres];
+    }
+    if (!pace.sync) yield "chunk";
+    let layer = 1;
+    for (const output of outputs) {
+      for (let batch = 0; batch < targets.batchCount; batch += 1) {
+        read(layer);
+        layer += 1;
+        for (let lane = 0; lane < SAMPLE_BATCH_SIZE; lane += 1) {
+          const sample = batch * SAMPLE_BATCH_SIZE + lane;
+          if (sample >= sampleCount) break;
+          if (compact) {
+            for (let index = 0; index < boundedCount; index += 1) {
+              output[index * sampleCount + sample] = scratch[bounded[index] * SAMPLE_BATCH_SIZE + lane];
+            }
+            continue;
+          }
+          const offset = sample * cellCount + first;
+          for (let index = 0; index < boundedCount; index += 1) {
+            const local = bounded[index];
+            output[offset + local] = scratch[local * SAMPLE_BATCH_SIZE + lane];
+          }
+        }
+        if (!pace.sync) yield "chunk";
+      }
     }
   }
 
@@ -733,15 +1060,11 @@ export class OrbitSampler {
     gl.deleteProgram(this.centreProgram);
   }
 
-  private createTargets(coordinates: Float64Array, sampleCount: number, metadataOnly: boolean): SampleTargets {
+  private createTargets(cells: number, sampleCount: number, metadataOnly: boolean): SampleTargets {
     const gl = this.gl;
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      if (gl.getError() === gl.NO_ERROR) break;
-    }
-    const cellCount = coordinates.length / 2;
     const maxSize = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE));
-    const width = Math.min(maxSize, cellCount);
-    const height = Math.ceil(cellCount / width);
+    const width = Math.min(maxSize, TILE_WIDTH, cells);
+    const height = Math.ceil(cells / width);
     const pixelCount = width * height;
     const batchCount = Math.ceil(sampleCount / SAMPLE_BATCH_SIZE);
     const maxLayers = Number(gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS));
@@ -749,20 +1072,7 @@ export class OrbitSampler {
       throw new Error("orbit sampler target exceeds WebGL2 texture limits");
     }
 
-    const packedCoordinates = new Float32Array(pixelCount * 4);
-    for (let cell = 0; cell < cellCount; cell += 1) {
-      const re = coordinates[cell * 2];
-      const im = coordinates[cell * 2 + 1];
-      const reHigh = Math.fround(re);
-      const imHigh = Math.fround(im);
-      const offset = cell * 4;
-      packedCoordinates[offset] = reHigh;
-      packedCoordinates[offset + 1] = Math.fround(re - reHigh);
-      packedCoordinates[offset + 2] = imHigh;
-      packedCoordinates[offset + 3] = Math.fround(im - imHigh);
-    }
-
-    const coordinateTexture = createTexture2D(gl, width, height, packedCoordinates);
+    const coordinateTexture = createTexture2D(gl, width, height, null);
     const stateTextures: [WebGLTexture, WebGLTexture] = [
       createTexture2D(gl, width, height, null),
       createTexture2D(gl, width, height, null),
@@ -808,6 +1118,7 @@ export class OrbitSampler {
 
   private runSampler(
     targets: SampleTargets,
+    height: number,
     cellCount: number,
     warmupIterations: number,
     sampleCount: number,
@@ -815,7 +1126,7 @@ export class OrbitSampler {
     const gl = this.gl;
     gl.bindVertexArray(this.vao);
     gl.bindFramebuffer(gl.FRAMEBUFFER, targets.framebuffer);
-    gl.viewport(0, 0, targets.width, targets.height);
+    gl.viewport(0, 0, targets.width, height);
 
     gl.framebufferTexture2D(
       gl.FRAMEBUFFER,
@@ -825,7 +1136,7 @@ export class OrbitSampler {
       0,
     );
     gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
-    requireCompleteFramebuffer(gl);
+    if (targets.checked !== true) requireCompleteFramebuffer(gl);
     gl.useProgram(this.warmupProgram);
     bindTexture(gl, this.warmupProgram, "u_coords", targets.coordinateTexture, 0);
     gl.uniform1i(gl.getUniformLocation(this.warmupProgram, "u_cellCount"), cellCount);
@@ -854,7 +1165,7 @@ export class OrbitSampler {
         batch,
       );
       gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
-      requireCompleteFramebuffer(gl);
+      if (targets.checked !== true) requireCompleteFramebuffer(gl);
       gl.useProgram(this.sampleProgram);
       bindTexture(gl, this.sampleProgram, "u_coords", targets.coordinateTexture, 0);
       bindTexture(gl, this.sampleProgram, "u_state", targets.stateTextures[source], 1);
@@ -888,7 +1199,7 @@ export class OrbitSampler {
     gl.drawBuffers(targets.centreTexture
       ? [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2, gl.COLOR_ATTACHMENT3]
       : [gl.COLOR_ATTACHMENT0]);
-    requireCompleteFramebuffer(gl);
+    if (targets.checked !== true) requireCompleteFramebuffer(gl);
     gl.useProgram(this.periodProgram);
     bindTexture(gl, this.periodProgram, "u_coords", targets.coordinateTexture, 0);
     bindTexture(gl, this.periodProgram, "u_state", targets.stateTextures[source], 1);
@@ -924,105 +1235,10 @@ export class OrbitSampler {
     for (let batch = 2; batch < targets.batchCount; batch += 1) {
       gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, targets.centreTexture, 0, batch);
       gl.uniform1i(gl.getUniformLocation(this.centreProgram, "u_sampleOffset"), batch * SAMPLE_BATCH_SIZE);
-      requireCompleteFramebuffer(gl);
+      if (targets.checked !== true) requireCompleteFramebuffer(gl);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     return source;
-  }
-
-  private readResult(
-    targets: SampleTargets,
-    finalStateIndex: 0 | 1,
-    coordinates: Float64Array,
-    cellCount: number,
-    sampleCount: number,
-  ): OrbitSampleResult {
-    const gl = this.gl;
-    const metadata = new Float32Array(targets.pixelCount * 4);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, targets.framebuffer);
-    gl.framebufferTexture2D(
-      gl.FRAMEBUFFER,
-      gl.COLOR_ATTACHMENT0,
-      gl.TEXTURE_2D,
-      targets.metadataTexture,
-      0,
-    );
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
-    gl.readBuffer(gl.COLOR_ATTACHMENT0);
-    gl.readPixels(0, 0, targets.width, targets.height, gl.RGBA, gl.FLOAT, metadata);
-
-    const periods = new Float32Array(cellCount);
-    const interiors = new Float32Array(cellCount);
-    const centres = new Float32Array(cellCount);
-    const spreads = new Float32Array(cellCount);
-    const escaped = new Uint8Array(cellCount);
-    for (let cell = 0; cell < cellCount; cell += 1) {
-      // The escape flag shares the period channel as a negative sentinel so
-      // z and w are free for the centre and spread; escaped cells read
-      // period 0 as before.
-      const period = metadata[cell * 4];
-      if (period < 0) {
-        escaped[cell] = 1;
-        interiors[cell] = 1;
-        continue;
-      }
-      periods[cell] = period;
-      interiors[cell] = metadata[cell * 4 + 1];
-      centres[cell] = metadata[cell * 4 + 2];
-      spreads[cell] = metadata[cell * 4 + 3];
-    }
-
-    const samples = new Float32Array(targets.centreTexture ? cellCount * sampleCount : 0);
-    const sampleCentres = new Float32Array(samples.length);
-    const packed = new Float32Array(targets.centreTexture ? targets.pixelCount * SAMPLE_BATCH_SIZE : 0);
-    const outputs = targets.centreTexture
-      ? [[targets.sampleTexture, samples], [targets.centreTexture, sampleCentres]] as const
-      : [];
-    for (const [texture, output] of outputs) {
-      for (let batch = 0; batch < targets.batchCount; batch += 1) {
-        gl.framebufferTextureLayer(
-          gl.FRAMEBUFFER,
-          gl.COLOR_ATTACHMENT0,
-          texture,
-          0,
-          batch,
-        );
-        gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
-        requireCompleteFramebuffer(gl);
-        gl.readPixels(0, 0, targets.width, targets.height, gl.RGBA, gl.FLOAT, packed);
-        for (let lane = 0; lane < SAMPLE_BATCH_SIZE; lane += 1) {
-          const sample = batch * SAMPLE_BATCH_SIZE + lane;
-          if (sample >= sampleCount) break;
-          const targetOffset = sample * cellCount;
-          for (let cell = 0; cell < cellCount; cell += 1) {
-            output[targetOffset + cell] = escaped[cell] === 1
-              ? 0
-              : packed[cell * SAMPLE_BATCH_SIZE + lane];
-          }
-        }
-      }
-    }
-    // Keep the final state attachment live until all reads complete on drivers
-    // that defer framebuffer work; attaching it here also avoids an unused arg.
-    gl.framebufferTexture2D(
-      gl.FRAMEBUFFER,
-      gl.COLOR_ATTACHMENT0,
-      gl.TEXTURE_2D,
-      targets.stateTextures[finalStateIndex],
-      0,
-    );
-    return {
-      cellCount,
-      sampleCount,
-      coordinates,
-      samples,
-      sampleCentres,
-      periods,
-      interiors,
-      centres,
-      spreads,
-      escaped,
-    };
   }
 
   private releaseTargets(targets: SampleTargets): void {
@@ -1077,22 +1293,23 @@ interface PackedTier {
   bytes: number;
 }
 
-function packItems(
+function* packItems(
   rowsPerItem: Uint8Array,
   storable: number,
   slotCap: number,
   sampleCount: number,
   seed: number,
-): PackedTier {
+): PacedSteps<PackedTier> {
   const items = new Int32Array(storable);
   const slots = new Int32Array(storable);
   const rows = new Uint8Array(storable);
   const tableBytes = items.byteLength + slots.byteLength + rows.byteLength;
-  const admit = (order: Uint32Array | null): PackedTier | null => {
+  const admit = function* (order: Uint32Array | null): PacedSteps<PackedTier | null> {
     const packer = new SlotPacker(sampleCount);
     let stored = 0;
     for (let index = 0; index < rowsPerItem.length; index += 1) {
       const item = order === null ? index : order[index];
+      if ((index & 0xffff) === 0xffff) yield "chunk";
       const itemRows = rowsPerItem[item];
       if (itemRows === 0) continue;
       if (packer.slotCount >= slotCap && !packer.fitsOpenSlot(itemRows)) {
@@ -1114,7 +1331,7 @@ function packItems(
       bytes: tableBytes + (order === null ? 0 : order.byteLength),
     };
   };
-  return admit(null) ?? (admit(admissionOrder(rowsPerItem.length, seed)) as PackedTier);
+  return (yield* admit(null)) ?? ((yield* admit(admissionOrder(rowsPerItem.length, seed))) as PackedTier);
 }
 
 function emptyPackedTier(sampleCount: number): PackedTier {
@@ -1175,13 +1392,25 @@ function sampleResultBytes(result: OrbitSampleResult): number {
     + result.interiors.byteLength
     + result.centres.byteLength
     + result.spreads.byteLength
-    + result.escaped.byteLength;
+    + result.escaped.byteLength
+    + (result.compact
+      ? result.compact.blockOf.byteLength + result.compact.placeOf.byteLength
+        + result.compact.blocks.reduce((sum, block) => sum + block.samples.byteLength * 2, 0)
+      : 0);
 }
 
 export function buildGpuOrbitCloud(
   sampler: OrbitSampler,
   options: GpuOrbitCloudOptions,
 ): OrbitCloudBuffers | null {
+  return runSteps(buildGpuOrbitCloudSteps(sampler, options, syncPace()));
+}
+
+export function* buildGpuOrbitCloudSteps(
+  sampler: OrbitSampler,
+  options: GpuOrbitCloudOptions,
+  pace: BuildPace,
+): PacedSteps<OrbitCloudBuffers | null> {
   const {
     sampleWidth,
     sampleHeight,
@@ -1203,19 +1432,22 @@ export function buildGpuOrbitCloud(
     boundaryDetailWarmup,
     boundaryDetailSubdivision,
     boundaryDetailPointWeight,
+    retainSiteCoordinates = false,
   } = options;
   const baseCellCount = sampleWidth * sampleHeight;
   const baseCoordinates = new Float64Array(baseCellCount * 2);
-  for (let cell = 0; cell < baseCellCount; cell += 1) {
-    const x = cell % sampleWidth;
-    const y = (cell - x) / sampleWidth;
-    baseCoordinates[cell * 2] = cellCoordinate(RE_MIN, RE_MAX, x, sampleWidth);
-    baseCoordinates[cell * 2 + 1] =
-      realSliceOnly || y === Math.floor(sampleHeight / 2)
-        ? 0
-        : cellCoordinate(IM_MIN, IM_MAX, y, sampleHeight);
-  }
-  const base = sampleInBatches(sampler, baseCoordinates, warmupIterations, sampleCount);
+  yield* chunked(baseCellCount, STEP_CELLS, (from, to) => {
+    for (let cell = from; cell < to; cell += 1) {
+      const x = cell % sampleWidth;
+      const y = (cell - x) / sampleWidth;
+      baseCoordinates[cell * 2] = cellCoordinate(RE_MIN, RE_MAX, x, sampleWidth);
+      baseCoordinates[cell * 2 + 1] =
+        realSliceOnly || y === Math.floor(sampleHeight / 2)
+          ? 0
+          : cellCoordinate(IM_MIN, IM_MAX, y, sampleHeight);
+    }
+  });
+  const base = yield* sampleInBatches(sampler, baseCoordinates, warmupIterations, sampleCount, pace);
   if (!base) return null;
   let samplerBytes = base.reduce((sum, batch) => sum + sampleResultBytes(batch.sample), 0);
 
@@ -1227,23 +1459,25 @@ export function buildGpuOrbitCloud(
   const baseRowsPerCell = new Uint8Array(baseCellCount);
   let boundedCandidates = 0;
   for (const { first, sample } of base) {
-    for (let local = 0; local < sample.cellCount; local += 1) {
-      const cell = first + local;
-      if (sample.escaped[local] === 1) {
-        escapeMask[cell] = 1;
-        continue;
+    yield* chunked(sample.cellCount, STEP_CELLS, (from, to) => {
+      for (let local = from; local < to; local += 1) {
+        const cell = first + local;
+        if (sample.escaped[local] === 1) {
+          escapeMask[cell] = 1;
+          continue;
+        }
+        boundedCandidates += 1;
+        const period = sample.periods[local];
+        baseRowsPerCell[cell] = distinctPointCount(period, sampleCount);
+        if (isRefineCandidate(period, 1)) tailMask[cell] = 1;
       }
-      boundedCandidates += 1;
-      const period = sample.periods[local];
-      baseRowsPerCell[cell] = distinctPointCount(period, sampleCount);
-      if (isRefineCandidate(period, 1)) tailMask[cell] = 1;
-    }
+    });
   }
 
   // The base tier keeps every bounded cell when its slot cap allows, packed
   // in grid order; when the cap binds, cells are admitted in `admissionOrder`
   // until it does, and nothing is swapped out afterwards.
-  const baseTier = packItems(
+  const baseTier = yield* packItems(
     baseRowsPerCell,
     boundedCandidates,
     baseSlotCap,
@@ -1265,38 +1499,42 @@ export function buildGpuOrbitCloud(
     : 0;
   const widenedDetailRing = effectiveDetailRing > 1;
   const boundaryRings = widenedDetailRing
-    ? escapeBoundaryRings(escapeMask, sampleWidth, sampleHeight, 6)
+    ? yield* escapeBoundaryRingsSteps(escapeMask, sampleWidth, sampleHeight, 6)
     : new Uint8Array(0);
   const detailRingCells = new Uint32Array(widenedDetailRing ? 6 : 0);
   const detailRingBoundedCells = new Uint32Array(widenedDetailRing ? 6 : 0);
-  for (let cell = 0; cell < boundaryRings.length; cell += 1) {
-    const ring = boundaryRings[cell];
-    if (ring === 0 || ring > 6) continue;
-    detailRingCells[ring - 1] += 1;
-    if (escapeMask[cell] === 0) detailRingBoundedCells[ring - 1] += 1;
-  }
+  yield* chunked(boundaryRings.length, STEP_CELLS, (from, to) => {
+    for (let cell = from; cell < to; cell += 1) {
+      const ring = boundaryRings[cell];
+      if (ring === 0 || ring > 6) continue;
+      detailRingCells[ring - 1] += 1;
+      if (escapeMask[cell] === 0) detailRingBoundedCells[ring - 1] += 1;
+    }
+  });
   let tailSeen = 0;
   let detailCoreSeen = 0;
-  for (let cell = 0; cell < baseCellCount; cell += 1) {
-    const escaped = escapeMask[cell] === 1;
-    const boundaryBand = boundaryDetailActive && (
-      widenedDetailRing
-        ? boundaryRings[cell] === 1
-        : isEscapeEdgeCell(escapeMask, sampleWidth, sampleHeight, cell)
-    );
-    if (escaped && !boundaryBand) continue;
-    const tailCandidate = !escaped && tailMask[cell] === 1;
-    if (refineActive && tailCandidate) {
-      const candidateSlot = reservoirSlot(tailSeen, refineCandidateCap);
-      tailSeen += 1;
-      if (candidateSlot >= 0) tailCandidates[candidateSlot] = cell;
+  yield* chunked(baseCellCount, STEP_CELLS, (from, to) => {
+    for (let cell = from; cell < to; cell += 1) {
+      const escaped = escapeMask[cell] === 1;
+      const boundaryBand = boundaryDetailActive && (
+        widenedDetailRing
+          ? boundaryRings[cell] === 1
+          : isEscapeEdgeCell(escapeMask, sampleWidth, sampleHeight, cell)
+      );
+      if (escaped && !boundaryBand) continue;
+      const tailCandidate = !escaped && tailMask[cell] === 1;
+      if (refineActive && tailCandidate) {
+        const candidateSlot = reservoirSlot(tailSeen, refineCandidateCap);
+        tailSeen += 1;
+        if (candidateSlot >= 0) tailCandidates[candidateSlot] = cell;
+      }
+      if (boundaryDetailActive && (tailCandidate || boundaryBand)) {
+        const candidateSlot = reservoirSlot(detailCoreSeen, boundaryDetailCandidateCap);
+        detailCoreSeen += 1;
+        if (candidateSlot >= 0) detailCandidates[candidateSlot] = cell;
+      }
     }
-    if (boundaryDetailActive && (tailCandidate || boundaryBand)) {
-      const candidateSlot = reservoirSlot(detailCoreSeen, boundaryDetailCandidateCap);
-      detailCoreSeen += 1;
-      if (candidateSlot >= 0) detailCandidates[candidateSlot] = cell;
-    }
-  }
+  });
   let detailCandidatesAdmitted = Math.min(
     detailCoreSeen,
     boundaryDetailCandidateCap,
@@ -1306,17 +1544,19 @@ export function buildGpuOrbitCloud(
     const firstSlot = detailCandidatesAdmitted;
     const ringCapacity = boundaryDetailCandidateCap - firstSlot;
     let ringSeen = 0;
-    for (let cell = 0; cell < baseCellCount; cell += 1) {
-      if (boundaryRings[cell] !== ring) continue;
-      if (escapeMask[cell] === 0 && tailMask[cell] === 1) continue;
-      if (ringCapacity > 0) {
-        const candidateSlot = reservoirSlot(ringSeen, ringCapacity);
-        if (candidateSlot >= 0) {
-          detailCandidates[firstSlot + candidateSlot] = cell;
+    yield* chunked(baseCellCount, STEP_CELLS, (from, to) => {
+      for (let cell = from; cell < to; cell += 1) {
+        if (boundaryRings[cell] !== ring) continue;
+        if (escapeMask[cell] === 0 && tailMask[cell] === 1) continue;
+        if (ringCapacity > 0) {
+          const candidateSlot = reservoirSlot(ringSeen, ringCapacity);
+          if (candidateSlot >= 0) {
+            detailCandidates[firstSlot + candidateSlot] = cell;
+          }
         }
+        ringSeen += 1;
       }
-      ringSeen += 1;
-    }
+    });
     detailRingSeen += ringSeen;
     detailCandidatesAdmitted += Math.min(ringSeen, ringCapacity);
   }
@@ -1327,7 +1567,7 @@ export function buildGpuOrbitCloud(
   // sample the sub-cells and pack the survivors. Level 1 and the raised tier
   // subdivide base cells; level 2 subdivides level-1 jobs, so `parentCells`
   // maps a parent back to the base cell its boundary distance comes from.
-  const refineTier = (
+  const refineTier = function* (
     parentCoordinates: Float64Array,
     parentCells: Int32Array | null,
     candidates: Int32Array,
@@ -1339,7 +1579,7 @@ export function buildGpuOrbitCloud(
     parentHeight: number,
     seed: number,
     nextLevel: boolean,
-  ): RefinementTier | null => {
+  ): PacedSteps<RefinementTier | null> {
     const candidateCount = Math.min(candidatesSeen, candidates.length);
     const subCells = subdivision * subdivision;
     const jobs = candidateCount * subCells;
@@ -1347,39 +1587,43 @@ export function buildGpuOrbitCloud(
     const parents = new Int32Array(jobs);
     const parentIndices = parentCells === null ? parents : new Int32Array(jobs);
     const coordinates = new Float64Array(jobs * 2);
-    for (let candidate = 0; candidate < candidateCount; candidate += 1) {
-      const parent = candidates[candidate];
-      const first = candidate * subCells;
-      coordinates.set(
-        subCellCentres(
-          parentCoordinates[parent * 2],
-          parentCoordinates[parent * 2 + 1],
-          parentWidth,
-          parentHeight,
-          subdivision,
-        ),
-        first * 2,
-      );
-      parents.fill(parentCells === null ? parent : parentCells[parent], first, first + subCells);
-      if (parentCells !== null) parentIndices.fill(parent, first, first + subCells);
-    }
-    const batches = sampleInBatches(sampler, coordinates, warmup, sampleCount);
+    yield* chunked(candidateCount, 2048, (from, to) => {
+      for (let candidate = from; candidate < to; candidate += 1) {
+        const parent = candidates[candidate];
+        const first = candidate * subCells;
+        coordinates.set(
+          subCellCentres(
+            parentCoordinates[parent * 2],
+            parentCoordinates[parent * 2 + 1],
+            parentWidth,
+            parentHeight,
+            subdivision,
+          ),
+          first * 2,
+        );
+        parents.fill(parentCells === null ? parent : parentCells[parent], first, first + subCells);
+        if (parentCells !== null) parentIndices.fill(parent, first, first + subCells);
+      }
+    });
+    const batches = yield* sampleInBatches(sampler, coordinates, warmup, sampleCount, pace);
     if (!batches) return null;
     const rowsPerJob = new Uint8Array(jobs);
     const nextLevelMask = nextLevel ? new Uint8Array(jobs) : null;
     let storable = 0;
     for (const { first, sample } of batches) {
-      for (let local = 0; local < sample.cellCount; local += 1) {
-        if (sample.escaped[local] === 1) continue;
-        const period = sample.periods[local];
-        rowsPerJob[first + local] = distinctPointCount(period, sampleCount);
-        if (nextLevelMask && isRefineCandidate(period, 2)) nextLevelMask[first + local] = 1;
-        storable += 1;
-      }
+      yield* chunked(sample.cellCount, STEP_CELLS, (from, to) => {
+        for (let local = from; local < to; local += 1) {
+          if (sample.escaped[local] === 1) continue;
+          const period = sample.periods[local];
+          rowsPerJob[first + local] = distinctPointCount(period, sampleCount);
+          if (nextLevelMask && isRefineCandidate(period, 2)) nextLevelMask[first + local] = 1;
+          storable += 1;
+        }
+      });
     }
     // Surviving sub-cells pack in job order; a tier that cannot hold them
     // all is repacked in a uniform order over the jobs and thins evenly.
-    const packed = packItems(
+    const packed = yield* packItems(
       rowsPerJob,
       storable,
       capacitySlots,
@@ -1413,7 +1657,7 @@ export function buildGpuOrbitCloud(
   const refineSlotCap = refineActive ? Math.floor(refineRowBudget / sampleCount) : 0;
   let level1 = emptyTier(sampleCount);
   if (refineActive) {
-    const built = refineTier(
+    const built = yield* refineTier(
       baseCoordinates,
       null,
       tailCandidates,
@@ -1444,13 +1688,16 @@ export function buildGpuOrbitCloud(
       : 0;
     level2Candidates = new Int32Array(level2CandidateCap);
     let level2Seen = 0;
-    for (let job = 0; job < level1.jobs && level2CandidateCap > 0; job += 1) {
-      if (level1.nextLevelMask[job] !== 1) continue;
-      const candidateSlot = reservoirSlot(level2Seen, level2CandidateCap);
-      level2Seen += 1;
-      if (candidateSlot >= 0) level2Candidates[candidateSlot] = job;
-    }
-    const built = refineTier(
+    const nextLevelMask = level1.nextLevelMask;
+    yield* chunked(level2CandidateCap > 0 ? level1.jobs : 0, STEP_CELLS, (from, to) => {
+      for (let job = from; job < to; job += 1) {
+        if (nextLevelMask[job] !== 1) continue;
+        const candidateSlot = reservoirSlot(level2Seen, level2CandidateCap);
+        level2Seen += 1;
+        if (candidateSlot >= 0) level2Candidates[candidateSlot] = job;
+      }
+    });
+    const built = yield* refineTier(
       level1.coordinates,
       level1.parents,
       level2Candidates,
@@ -1474,7 +1721,7 @@ export function buildGpuOrbitCloud(
     const detailSlotCap = Math.floor(
       raisedTierPointCap(gpuPointBudget, lowerTierPoints) / sampleCount,
     );
-    const built = refineTier(
+    const built = yield* refineTier(
       baseCoordinates,
       null,
       detailCandidates,
@@ -1502,56 +1749,73 @@ export function buildGpuOrbitCloud(
   const centres = new Float32Array(pointCount);
   const boundaries = new Float32Array(pointCount);
   const weights = new Float32Array(pointCount);
-  const sampleIndices = new Float32Array(pointCount).fill(sampleCount);
+  yield "chunk";
+  const sampleIndices = new Float32Array(pointCount);
+  yield* chunked(pointCount, 1 << 20, (from, to) => sampleIndices.fill(sampleCount, from, to));
   const rowsBySampleIndex = new Uint32Array(sampleCount);
   const cellScale = realSliceOnly
     ? (RE_MAX - RE_MIN) / sampleWidth
     : ((RE_MAX - RE_MIN) / sampleWidth + (IM_MAX - IM_MIN) / sampleHeight) / 2;
-  const distances = boundaryDistanceField(escapeMask, sampleWidth, sampleHeight);
+  const distances = yield* boundaryDistanceSteps(escapeMask, sampleWidth, sampleHeight);
 
   // Each stored cell writes its distinct points down its slot: rows
   // firstRow..firstRow+rows-1 carry orbit samples 0..rows-1 in order.
-  const writeTier = (
+  const siteCoordinates = retainSiteCoordinates
+    ? new Float64Array(slotCount * 2).fill(Number.NaN)
+    : null;
+  const writeTier = function* (
     tier: PackedTier,
     rowsPerItem: Uint8Array,
     slotOffset: number,
     batches: SampleBatch[],
     parents: Int32Array | null,
     weight: number,
-  ): void => {
+  ): PacedSteps {
     const batchOf = batchIndexLookup(batches);
-    for (let stored = 0; stored < tier.stored; stored += 1) {
-      const item = tier.items[stored];
-      const batch = batches[batchOf(item)];
-      const sample = batch.sample;
-      const local = item - batch.first;
-      const slot = slotOffset + tier.slots[stored];
-      const firstRow = tier.rows[stored];
-      const rows = rowsPerItem[item];
-      const re = sample.coordinates[local * 2];
-      const im = sample.coordinates[local * 2 + 1];
-      const period = sample.periods[local];
-      const boundary = Math.min(
-        1,
-        distances[parents === null ? item : parents[item]] * cellScale,
-      );
-      for (let k = 0; k < rows; k += 1) {
-        const point = (firstRow + k) * slotCount + slot;
-        const position = point * 3;
-        positions[position] = re;
-        positions[position + 1] = im;
-        positions[position + 2] = sample.samples[k * sample.cellCount + local];
-        periods[point] = period;
-        centres[point] = sample.sampleCentres[k * sample.cellCount + local];
-        boundaries[point] = boundary;
-        weights[point] = weight;
-        sampleIndices[point] = k;
-        rowsBySampleIndex[k] += 1;
+    yield* chunked(tier.stored, 4096, (from, to) => {
+      for (let stored = from; stored < to; stored += 1) {
+        const item = tier.items[stored];
+        const batch = batches[batchOf(item)];
+        const sample = batch.sample;
+        const local = item - batch.first;
+        const slot = slotOffset + tier.slots[stored];
+        const firstRow = tier.rows[stored];
+        const rows = rowsPerItem[item];
+        const re = sample.coordinates[local * 2];
+        const im = sample.coordinates[local * 2 + 1];
+        const period = sample.periods[local];
+        if (
+          siteCoordinates &&
+          (period > sampleCount || (period === 0 && slot < boundaryDetailBaseSlots))
+        ) {
+          siteCoordinates[slot * 2] = re;
+          siteCoordinates[slot * 2 + 1] = im;
+        }
+        const boundary = Math.min(
+          1,
+          distances[parents === null ? item : parents[item]] * cellScale,
+        );
+        const compact = sample.compact as CompactSamples;
+        const block = compact.blocks[compact.blockOf[local]];
+        const place = compact.placeOf[local] * sampleCount;
+        for (let k = 0; k < rows; k += 1) {
+          const point = (firstRow + k) * slotCount + slot;
+          const position = point * 3;
+          positions[position] = re;
+          positions[position + 1] = im;
+          positions[position + 2] = block.samples[place + k];
+          periods[point] = period;
+          centres[point] = block.centres[place + k];
+          boundaries[point] = boundary;
+          weights[point] = weight;
+          sampleIndices[point] = k;
+          rowsBySampleIndex[k] += 1;
+        }
       }
-    }
+    });
   };
-  writeTier(baseTier, baseRowsPerCell, 0, base, null, 1);
-  writeTier(
+  yield* writeTier(baseTier, baseRowsPerCell, 0, base, null, 1);
+  yield* writeTier(
     level1.packed,
     level1.rowsPerJob,
     baseSlots,
@@ -1559,7 +1823,7 @@ export function buildGpuOrbitCloud(
     level1.parents,
     refinePointWeight(1),
   );
-  writeTier(
+  yield* writeTier(
     level2.packed,
     level2.rowsPerJob,
     baseSlots + level1Slots,
@@ -1567,7 +1831,7 @@ export function buildGpuOrbitCloud(
     level2.parents,
     refinePointWeight(2),
   );
-  writeTier(
+  yield* writeTier(
     detail.packed,
     detail.rowsPerJob,
     boundaryDetailBaseSlots,
@@ -1595,7 +1859,8 @@ export function buildGpuOrbitCloud(
     + level1.layoutBytes
     + level2Candidates.byteLength
     + level2.layoutBytes
-    + detail.layoutBytes;
+    + detail.layoutBytes
+    + (siteCoordinates?.byteLength ?? 0);
   const jobRecord = (
     tier: RefinementTier,
     parentCoordinates: Float64Array,
@@ -1653,6 +1918,7 @@ export function buildGpuOrbitCloud(
     rowsBySampleIndex,
     buildBytes,
     samplerBytes,
+    ...(siteCoordinates ? { siteCoordinates } : {}),
   };
 }
 
@@ -1666,32 +1932,45 @@ export function escapeBoundaryRings(
   height: number,
   maxRing: number,
 ): Uint8Array {
+  return runSteps(escapeBoundaryRingsSteps(escapeMask, width, height, maxRing));
+}
+
+function* escapeBoundaryRingsSteps(
+  escapeMask: Uint8Array,
+  width: number,
+  height: number,
+  maxRing: number,
+): PacedSteps<Uint8Array> {
   const ringLimit = Math.max(0, Math.min(254, Math.floor(maxRing)));
   const rings = new Uint8Array(escapeMask.length);
   if (ringLimit === 0) return rings;
   const far = ringLimit + 1;
   rings.fill(far);
-  for (let cell = 0; cell < escapeMask.length; cell += 1) {
-    if (isEscapeEdgeCell(escapeMask, width, height, cell)) rings[cell] = 1;
-  }
+  yield* chunked(escapeMask.length, STEP_CELLS, (from, to) => {
+    for (let cell = from; cell < to; cell += 1) {
+      if (isEscapeEdgeCell(escapeMask, width, height, cell)) rings[cell] = 1;
+    }
+  });
   const relax = (cell: number, neighbour: number, best: number): number =>
     escapeMask[cell] === escapeMask[neighbour]
       ? Math.min(best, rings[neighbour] + 1)
       : best;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const cell = y * width + x;
-      let best = rings[cell];
-      if (x > 0) best = relax(cell, cell - 1, best);
-      if (y > 0) {
-        best = relax(cell, cell - width, best);
-        if (x > 0) best = relax(cell, cell - width - 1, best);
-        if (x + 1 < width) best = relax(cell, cell - width + 1, best);
+  yield* chunked(height, 16, (from, to) => {
+    for (let y = from; y < to; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const cell = y * width + x;
+        let best = rings[cell];
+        if (x > 0) best = relax(cell, cell - 1, best);
+        if (y > 0) {
+          best = relax(cell, cell - width, best);
+          if (x > 0) best = relax(cell, cell - width - 1, best);
+          if (x + 1 < width) best = relax(cell, cell - width + 1, best);
+        }
+        rings[cell] = Math.min(best, far);
       }
-      rings[cell] = Math.min(best, far);
     }
-  }
-  for (let y = height - 1; y >= 0; y -= 1) {
+  });
+  yield* chunked(height, 16, (from, to) => { for (let y = height - 1 - from; y >= height - to; y -= 1) {
     for (let x = width - 1; x >= 0; x -= 1) {
       const cell = y * width + x;
       let best = rings[cell];
@@ -1703,7 +1982,7 @@ export function escapeBoundaryRings(
       }
       rings[cell] = Math.min(best, far);
     }
-  }
+  } });
   for (let cell = 0; cell < rings.length; cell += 1) {
     if (rings[cell] > ringLimit) rings[cell] = 0;
   }
@@ -1714,20 +1993,21 @@ export function escapeBoundaryRings(
  * Sample `coordinates` in calls of at most MAX_SAMPLE_JOBS_PER_CALL jobs.
  * Null when any call fails; a failed batch is never dropped silently.
  */
-function sampleInBatches(
+function* sampleInBatches(
   sampler: OrbitSampler,
   coordinates: Float64Array,
   warmupIterations: number,
   sampleCount: number,
-): SampleBatch[] | null {
+  pace: BuildPace,
+): PacedSteps<SampleBatch[] | null> {
   const jobs = coordinates.length / 2;
   const batches: SampleBatch[] = [];
   for (let first = 0; first < jobs; first += MAX_SAMPLE_JOBS_PER_CALL) {
     const count = Math.min(MAX_SAMPLE_JOBS_PER_CALL, jobs - first);
     const slice = first === 0 && count === jobs
       ? coordinates
-      : coordinates.slice(first * 2, (first + count) * 2);
-    const sample = sampler.sample(slice, warmupIterations, sampleCount);
+      : coordinates.subarray(first * 2, (first + count) * 2);
+    const sample = yield* sampler.sampleSteps(slice, warmupIterations, sampleCount, pace, false, true);
     if (!sample) return null;
     batches.push({ first, sample });
   }
@@ -1770,51 +2050,6 @@ function isEscapeEdgeCell(
     }
   }
   return false;
-}
-
-/** Two-pass chamfer distance from each cell to the sampled escape boundary. */
-export function boundaryDistanceField(
-  escapeMask: Uint8Array,
-  width: number,
-  height: number,
-): Float32Array {
-  const distances = new Float32Array(escapeMask.length);
-  const far = 1e9;
-  const diagonal = Math.SQRT2;
-  for (let index = 0; index < escapeMask.length; index += 1) {
-    distances[index] = escapeMask[index] === 1 ? 0 : far;
-  }
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const index = y * width + x;
-      let best = distances[index];
-      if (x > 0) best = Math.min(best, distances[index - 1] + 1);
-      if (y > 0) {
-        best = Math.min(best, distances[index - width] + 1);
-        if (x > 0) best = Math.min(best, distances[index - width - 1] + diagonal);
-        if (x < width - 1) {
-          best = Math.min(best, distances[index - width + 1] + diagonal);
-        }
-      }
-      distances[index] = best;
-    }
-  }
-  for (let y = height - 1; y >= 0; y -= 1) {
-    for (let x = width - 1; x >= 0; x -= 1) {
-      const index = y * width + x;
-      let best = distances[index];
-      if (x < width - 1) best = Math.min(best, distances[index + 1] + 1);
-      if (y < height - 1) {
-        best = Math.min(best, distances[index + width] + 1);
-        if (x < width - 1) {
-          best = Math.min(best, distances[index + width + 1] + diagonal);
-        }
-        if (x > 0) best = Math.min(best, distances[index + width - 1] + diagonal);
-      }
-      distances[index] = best;
-    }
-  }
-  return distances;
 }
 
 /** Deterministic reservoir sampling keeps a full-domain point budget. */

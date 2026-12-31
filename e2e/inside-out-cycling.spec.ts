@@ -760,7 +760,7 @@ test.describe("controls and cache", () => {
     const snapshot = await paramSnapshot(page);
     expect(snapshot.cycleSpeed).toBe("0.1");
     expect(snapshot.cycleBands).toBe(String(SHIPPED_CYCLE_BANDS));
-    expect(snapshot.geometryMode).toBe("cloud");
+    expect(snapshot.geometryMode).toBe("hybrid");
     expect(snapshot.colourMode).toBe("inside-out");
     expect(errors).toEqual([]);
   });

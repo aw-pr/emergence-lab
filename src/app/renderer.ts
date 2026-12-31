@@ -15,6 +15,7 @@ import {
   type RendererBackend,
 } from "./rendererBackend.ts";
 import { createWebGLRendererBackend } from "./webglRenderer.ts";
+import { orbit3dFrameMotion } from "./orbit3d.ts";
 import type { SimKernel, SimParams } from "./types.ts";
 import { historyOnReinit, sampledMetricSchema } from "./metricsHistory.ts";
 import type { QualityProfile } from "./qualityProfiles.ts";
@@ -44,6 +45,8 @@ export interface RendererOptions {
    */
   autoCycle?: boolean;
   qualityProfile?: QualityProfile;
+  selfSortingGpu?: boolean;
+  transientCellSizeFallback?: number;
 }
 
 /** Seconds a completed run stays on screen before auto-cycling to a new one. */
@@ -108,6 +111,7 @@ export class Renderer {
   private displayOptions: DisplayOptions;
   private renderMode: RenderMode;
   private readonly qualityProfile?: QualityProfile;
+  private transientCellSizeFallback?: number;
 
   private running = false;
   private rafHandle = 0;
@@ -168,6 +172,7 @@ export class Renderer {
     this.resolution = options.resolution ?? DEFAULT_RESOLUTION;
     this.autoCycle = options.autoCycle ?? false;
     this.qualityProfile = options.qualityProfile;
+    this.transientCellSizeFallback = options.transientCellSizeFallback;
     const metricSchema = sampledMetricSchema(this.kernel);
     this.metricsOut = metricSchema ? new Float32Array(metricSchema.length) : null;
     this.orbitAutoRotateEnabled =
@@ -175,7 +180,8 @@ export class Renderer {
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     this.backend =
-      createWebGLRendererBackend(this.canvas) ?? new CanvasRendererBackend(this.canvas);
+      createWebGLRendererBackend(this.canvas, { selfSortingGpu: options.selfSortingGpu }) ??
+      new CanvasRendererBackend(this.canvas);
     if (this.kernel.name === "Mandelbrot") {
       (this.kernel as MandelbrotKernel).topDown = this.backend.kind === "canvas2d";
       this.params = this.viewParams(this.params);
@@ -354,10 +360,10 @@ export class Renderer {
         booleanParam(this.params, "cascadeReveal", false) &&
         !booleanParam(previous, "cascadeReveal", false);
       if (cascadeStarted) {
-        this.cascadePosition = 1;
+        this.setCascadePosition(1);
         this.params.plottedIterations = 1;
       } else if (!booleanParam(this.params, "cascadeReveal", false)) {
-        this.cascadePosition = numericParam(this.params, "plottedIterations", 1);
+        this.setCascadePosition(numericParam(this.params, "plottedIterations", 1));
       }
 
       const sweepStarted =
@@ -630,6 +636,14 @@ export class Renderer {
 
   private impulseRadiusCells(): number {
     const cellSize = this.configuredCellSize();
+    const brush = this.params.brushSize;
+    if (typeof brush === "number" && Number.isFinite(brush) && brush > 0 &&
+        this.kernel.paramSchema.some(param => param.key === "brushSize")) {
+      const rect = this.canvas.getBoundingClientRect();
+      const contain = containRect(this.displayWidth, this.displayHeight, this.gridWidth, this.gridHeight);
+      const cssPerCell = (contain.width / this.gridWidth) * (rect.width / this.displayWidth);
+      if (cssPerCell > 0) return Math.max(1, brush / cssPerCell);
+    }
     if (cellSize !== undefined) return Math.max(1, Math.round(52 / cellSize));
 
     const shorter = Math.min(this.gridWidth, this.gridHeight);
@@ -667,7 +681,7 @@ export class Renderer {
     const dt = Math.max(0, (timestamp - this.lastTimestamp) / 1000);
     this.lastTimestamp = timestamp;
     this.elapsedTime += dt;
-    this.advanceOrbit3dAnimations(dt);
+    this.advanceOrbit3dAnimations(orbit3dFrameMotion(dt));
 
     this.stepAccumulator += this.stepsPerFrame;
     const stepCount = Math.floor(this.stepAccumulator);
@@ -702,7 +716,7 @@ export class Renderer {
       }
       cpuKernelStepped = stepCount > 0;
     }
-    if (cpuKernelStepped) this.sampleMetrics();
+    if (cpuKernelStepped || directStepHandled) this.sampleMetrics(directStepHandled);
     if (stepCount > 0) {
       this.iterationCount += stepCount;
       this.onIterationChange?.(this.iterationCount);
@@ -733,29 +747,36 @@ export class Renderer {
       return;
     }
 
-    if (this.kernel.isComplete?.()) {
+    if (this.backend.directComplete?.() ?? this.kernel.isComplete?.()) {
       this.cycleHold = CYCLE_HOLD_SECONDS;
     }
   }
 
-  /** The CPU kernel's state is stale while a GPU engine steps, so callers
-   * sample only on a frame in which the kernel itself stepped. */
-  private sampleMetrics(): void {
+  private sampleMetrics(direct: boolean): void {
     if (!this.metricsOut || !this.metricsSink) return;
-    this.kernel.readMetrics?.(this.metricsOut);
+    if (direct) {
+      if (!this.backend.readDirectMetrics?.(this.metricsOut)) return;
+    } else {
+      this.kernel.readMetrics?.(this.metricsOut);
+    }
     this.metricsSink.sample(this.metricsOut);
   }
 
   private prepareOrbit3dAnimations(): void {
     if (this.renderMode !== "orbit3d") return;
     if (booleanParam(this.params, "cascadeReveal", false)) {
-      this.cascadePosition = 1;
+      this.setCascadePosition(1);
       this.params.plottedIterations = 1;
     } else {
-      this.cascadePosition = numericParam(this.params, "plottedIterations", 1);
+      this.setCascadePosition(numericParam(this.params, "plottedIterations", 1));
     }
     this.sweepRe = ORBIT_SWEEP_START;
     this.sweepHold = 0;
+  }
+
+  private setCascadePosition(position: number): void {
+    this.cascadePosition = position;
+    this.backend.setOrbit3dRevealPosition?.(position);
   }
 
   private applyOrbit3dCameraPose(): void {
@@ -787,10 +808,10 @@ export class Renderer {
         Math.min(96, Math.round(numericParam(this.params, "sampleCount", 1))),
       );
       const duration = Math.max(0.1, numericParam(this.params, "cascadeDuration", 12));
-      this.cascadePosition = Math.min(
+      this.setCascadePosition(Math.min(
         sampleCount,
         this.cascadePosition + dt * Math.max(0, sampleCount - 1) / duration,
-      );
+      ));
       const plottedIterations = Math.max(1, Math.floor(this.cascadePosition));
       if (this.params.plottedIterations !== plottedIterations) {
         this.params = { ...this.params, plottedIterations };
@@ -932,6 +953,7 @@ export class Renderer {
       ...(frameSeconds === undefined ? {} : { frameSeconds }),
       speedScale: this.stepsPerFrame,
     });
+    delete this.canvas.dataset.simLoad;
   }
 
   private recordFps(dt: number): void {
@@ -1028,14 +1050,21 @@ export class Renderer {
     this.canvas.dataset.renderSize = `${width}x${height}`;
     this.canvas.dataset.renderQuality = quality;
 
-    this.backend.setGrid(
-      width,
-      height,
-      this.kernel,
-      this.renderMode,
-      { ...initParams },
-    );
+    if (!keepRun || !this.backend.updateDirectLive?.(initParams)) {
+      this.backend.setGrid(width, height, this.kernel, this.renderMode, { ...initParams });
+    }
     const direct = this.usesDirectRendering();
+    if (this.transientCellSizeFallback !== undefined) {
+      if (this.params.cellSize !== 1) {
+        this.transientCellSizeFallback = undefined;
+      } else if (!direct) {
+        this.params.cellSize = this.transientCellSizeFallback;
+        this.transientCellSizeFallback = undefined;
+        this.reinitGrid();
+        this.notifyParamsChange();
+        return;
+      }
+    }
     const kernelParams = this.reprojectsFractal ? { ...initParams, palettePhase: 0, cycleSpeed: 0 } : { ...initParams };
     if (!(direct && this.kernel.name === "Mandelbrot")) {
       this.kernel.init(direct ? 1 : width, direct ? 1 : height, kernelParams);

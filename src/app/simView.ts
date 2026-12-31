@@ -10,6 +10,7 @@ import { setSimDocumentTitle } from "./docTitle.ts";
 import { getChrome, siteOwnsChrome } from "./chrome.ts";
 import { isEditableKeyboardEvent } from "./keyboardTarget.ts";
 import { isFramedBySite } from "./embed.ts";
+import { simulationRendererOverrideFromUrl } from "./webglRenderer.ts";
 import { loadKernel } from "./loader.ts";
 import { findEntry } from "./registry.ts";
 import {
@@ -30,6 +31,7 @@ import {
   loadCustomObstacleLayouts,
   loadRenderOptions,
   loadResolution,
+  loadValues,
   saveCustomObstacleLayout,
   saveCustomObstacleField,
   type CustomObstacleLayoutSlot,
@@ -106,7 +108,7 @@ const VIEW_PARAM_KEYS: Readonly<Record<string, readonly string[]>> = {
 import type { ParamDescriptor, SimKernel, SimParams } from "./types.ts";
 import { createMetricsChart } from "./metricsChart.ts";
 import { sampledMetricSchema } from "./metricsHistory.ts";
-import { presetsFor, type ParamPreset } from "./presets.ts";
+import { openingPresetFor, presetsFor, type ParamPreset } from "./presets.ts";
 import {
   channelMappingFor,
   defaultColourOptionsFor,
@@ -450,6 +452,7 @@ export async function renderSimView(
     kernel = await loadKernel(slug);
   } catch (error) {
     immersiveAbort.abort();
+    delete layout.canvas.dataset.simLoad;
     if (!options.signal?.aborted) renderLoadError(layout.body, slug, error);
     return { dispose() {} };
   }
@@ -489,11 +492,32 @@ export async function renderSimView(
     ...tierParamOverridesFor(slug, tier),
     ...(variantDef?.params ?? {}),
   };
+  const openingPreset = options.presetId === undefined && variant === undefined
+    ? openingPresetFor(slug)
+    : undefined;
+  const opensOnPreset = openingPreset !== undefined && loadValues(slug) === null;
+  // The preset's values sit over the factory's, and the device tier's over
+  // both. Tier keys are read from factoryParams at call time because the CPU
+  // fallback amends them after the renderer starts.
+  const openingValues = (): SimParams => ({
+    ...factoryParams,
+    ...openingPreset?.params,
+    ...Object.fromEntries(Object.keys(tierParamOverridesFor(slug, tier))
+      .map((key) => [key, factoryParams[key]])),
+  });
+  const selfSortingGpu = slug === "self-sorting-cells" && tier === "desktop" &&
+    navigator.maxTouchPoints === 0 && simulationRendererOverrideFromUrl() !== "cpu";
   const restored: SimParams = snapshot ? { ...snapshot.params } : restorePersistedParams(
     slug,
     editableSchema,
-    factoryParams,
+    selfSortingGpu ? { ...factoryParams, cellSize: 1 }
+      : opensOnPreset ? openingValues() : factoryParams,
   );
+  // Only withdraw an implicit one-point opening. An explicitly saved 1
+  // survives even if GPU setup fails on this device or a later reset.
+  const savedOnePoint = selfSortingGpu && !snapshot && restored.cellSize === 1 &&
+    restorePersistedParams(slug, editableSchema, factoryParams).cellSize === 1;
+  const transientSize = selfSortingGpu && !snapshot && restored.cellSize === 1 && !savedOnePoint;
   // Variants share one persistence key (the slug), so the variant's selector
   // param must win over any restored value—otherwise picking Rössler could
   // reopen as a previously-saved Lorenz.
@@ -553,14 +577,12 @@ export async function renderSimView(
       explicitSeed === undefined ? next : { ...next, seed: explicitSeed });
   }
 
-  // The orbit cloud builds synchronously inside the Renderer constructor, so
-  // paint the build spinner first; its CSS spin then keeps turning on the
-  // compositor while the main thread is busy.
-  if (renderMode === "orbit3d") {
-    layout.canvas.dataset.orbit3dBuild = "building";
-    await nextPaint();
-    if (options.signal?.aborted) { immersiveAbort.abort(); kernel.destroy(); return { dispose() {} }; }
-  }
+  // The Renderer constructor builds synchronously, so paint the spinner
+  // first; its CSS spin then keeps turning on the compositor while the main
+  // thread is busy.
+  if (renderMode === "orbit3d") layout.canvas.dataset.orbit3dBuild = "building";
+  await nextPaint();
+  if (options.signal?.aborted) { immersiveAbort.abort(); kernel.destroy(); return { dispose() {} }; }
 
   const renderer = new Renderer({
     canvas: layout.canvas,
@@ -574,7 +596,14 @@ export async function renderSimView(
     resolution,
     autoCycle: initialAutoCycle,
     qualityProfile,
+    selfSortingGpu,
+    transientCellSizeFallback: transientSize ? Number(factoryParams.cellSize) : undefined,
   });
+  if (selfSortingGpu) {
+    params.cellSize = renderer.currentParams().cellSize;
+    // The panel persists deviations from its defaults, including on view changes.
+    if (renderer.usesDirectRendering() && !snapshot && !savedOnePoint) factoryParams.cellSize = 1;
+  }
 
   const viewSchema = slug === "mandelbrot"
     ? kernel.paramSchema.map(p => p.key === "zoom" ? { ...p, max: renderer.mandelbrotZoomMax } : p)
@@ -696,6 +725,11 @@ export async function renderSimView(
     paramPresets: presetsFor(slug),
     initialParams: params,
     defaultParams: factoryParams,
+    openingPreset: openingPreset && {
+      id: openingPreset.id,
+      params: openingValues(),
+      shown: opensOnPreset,
+    },
     initialStepsPerFrame: stepsPerFrame,
     defaultStepsPerFrame: speedProfile.initial,
     stepsControl: speedProfile.control,
@@ -1603,14 +1637,15 @@ function buildLayout(
 
   const canvas = document.createElement("canvas");
   canvas.className = "sim-view__canvas";
+  canvas.dataset.simLoad = "loading";
   stage.appendChild(canvas);
 
-  // Shown by styles.css while the canvas reports data-orbit3d-build="building",
-  // so it must stay a later sibling of the canvas.
+  // Shown by styles.css while the canvas reports data-sim-load="loading" or
+  // data-orbit3d-build="building", so it must stay a later sibling of the canvas.
   const buildSpinner = document.createElement("div");
   buildSpinner.className = "sim-view__build-spinner";
   buildSpinner.setAttribute("role", "status");
-  buildSpinner.setAttribute("aria-label", "Building the point cloud");
+  buildSpinner.setAttribute("aria-label", "Loading");
   stage.appendChild(buildSpinner);
 
   const fractalHud = isFractalSlug(slug) ? buildFractalHud(slug !== "markus-lyapunov") : undefined;
@@ -1625,9 +1660,9 @@ function buildLayout(
   if (siteChrome) {
     const pills = document.createElement("div");
     pills.className = "sim-view__pills";
-    pills.appendChild(back);
+    if (!getChrome().hostDrawsBack) pills.appendChild(back);
     if (aboutButton) pills.appendChild(aboutButton);
-    stage.appendChild(pills);
+    if (pills.childElementCount > 0) stage.appendChild(pills);
   }
 
   body.appendChild(stage);

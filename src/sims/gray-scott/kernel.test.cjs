@@ -213,7 +213,7 @@ test("schema defaults use waves regime at gentler pace", () => {
   assert.equal(defaults.F, 0.018);
   assert.equal(defaults.k, 0.0487);
   assert.equal(defaults.dt, 1);
-  assert.equal(defaults.stepsPerFrame, 3);
+  assert.equal(defaults.stepsPerFrame, 2);
 });
 
 test("init creates the expected state shape and readState reference is stable", () => {
@@ -301,9 +301,9 @@ test("seed layout is pinned", () => {
     [1, 1, "bfa5538a8f3284f327823c89a6d203566809b93710aad4316466893e4d39b942"],
     [7, 5, "ee1a99e3b91d2648bdc56c8a9bd531edc67cfcb4e2f1c0534c3c5d0bdf730a27"],
     [200, 136, "bbf1be43f4df6b4ae53a34a59ce35026ff6c49abdb75f67a2b6c2c1e4d304949"],
-    [384, 384, "94b2ed3ff4e27bc31bbfa18bc3f6cb5c9b3d4018563291c8363ce62d96e65df5"],
-    [1280, 785, "55a00cc98f27204342945f250b4cc342e52a924938a583ceb48b7505dd80e2fe"],
-    [1280, 1280, "84d8551cc054a4d67bc789193eedb7c6c312b4a6cdbe1c11cc2e7e1a99b22f32"],
+    [384, 384, "e85f48109a30561c76feb331e4d1939243ce00ade116b178ebecc6926ae8d190"],
+    [1280, 785, "9bd8531483296e4a41b2db8ff33110dc82777e2df7519709619d75b8d7ff4785"],
+    [1280, 1280, "1f1ea8349abcab7b9f6625892cb8062d2197dd93dc3433d79138a37b623aa110"],
   ];
   for (const [width, height, digest] of expected) {
     const kernel = new GrayScottKernel();
@@ -316,6 +316,21 @@ test("seed layout is pinned", () => {
       `${width}x${height}`,
     );
   }
+});
+
+test("the Ultra opening has 64 compact origins at 88-cell spacing", () => {
+  const kernel = new GrayScottKernel();
+  const width = 1660, height = 987;
+  kernel.init(width, height, {});
+  const state = kernel.readState();
+  const x = Math.floor(width / 2), y = Math.floor(height / 2);
+  let seeded = 0;
+  for (let i = 1; i < state.length; i += 2) if (state[i] > 0.1) seeded++;
+  assert.equal(seeded, 64 * 49); // Each radius-four disc covers 49 grid cells.
+  for (let offset = 5; offset < 84; offset++) {
+    assert.equal(readCell(state, width, x + offset, y).v, 0);
+  }
+  assert.equal(readCell(state, width, x + 88, y).v, 0.25);
 });
 
 test("init seeds several separated origins, not one merged structure", () => {

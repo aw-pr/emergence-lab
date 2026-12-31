@@ -18,6 +18,7 @@ const SCHEMA = [
   ["cellSize", "number", 3, 1, 16, 1, _, "Cells"],
   ["frozenShare", "number", 0, 0, 0.5, 0.01, _, "Damage"],
   ["frozenKind", "enum", "movable", _, _, _, ["movable", "immovable"], "Damage"],
+  ["brushSize", "number", 17, 4, 60, 1, _, "Damage"],
   ["activationsPerCell", "number", 0.25, 0.05, 4, 0.05, _, _],
   ["view", "enum", "value", _, _, _, ["value", "algotype", "frozen"], _],
 ];
@@ -84,7 +85,7 @@ test("171 c1: surface and schemas", { skip }, () => {
   );
   for (const p of k.paramSchema) {
     assert.ok(typeof p.info === "string" && p.info.trim().length > 0, `${p.key} has info text`);
-    assert.equal(p.live === true, p.key === "view" || p.key === "activationsPerCell", `${p.key}: live flag`);
+    assert.equal(p.live === true, p.key === "view" || p.key === "activationsPerCell" || p.key === "brushSize", `${p.key}: live flag`);
     assert.ok(!/[\u2013\u2014]/.test(p.info + p.label), `${p.key}: no en or em dash`);
   }
   assert.deepEqual(

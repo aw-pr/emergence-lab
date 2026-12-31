@@ -48,8 +48,23 @@ const BASE_FIXTURE_SHA = "38ad35f7882c76a42633253c8dce4eb8c23fec9b0f938e227ebc81
 const base = () => JSON.parse(readFileSync(join(ROOT, BASE_FIXTURE), "utf8"));
 
 const CYCLIC_DEFAULTS = { states: 23, threshold: 1, neighbourhood: "moore", stepsPerFrame: 1 };
-const GRAY_SCOTT_DEFAULTS = { Du: 0.2097, Dv: 0.105, F: 0.018, k: 0.0487, stencil: "nine-point", dt: 1, stepsPerFrame: 3 };
+const GRAY_SCOTT_DEFAULTS = { Du: 0.2097, Dv: 0.105, F: 0.018, k: 0.0487, stencil: "nine-point", dt: 1, stepsPerFrame: 2 };
 const CHANGED = { "cyclic-ca": CYCLIC_DEFAULTS, "gray-scott": GRAY_SCOTT_DEFAULTS };
+// Defaults changed on purpose after this card, over the base fixture's values.
+const CHANGED_SINCE = {
+  "abelian-sandpile": { initialPile: 262144, grainsPerStep: 0, topplesPerStep: 500000, fitPile: true },
+  "boids": { initialFlocks: 5 },
+  "logistic-mandelbrot": { geometryMode: "hybrid" },
+};
+// Thumbnails drawn again, or added with a new sim, after this card.
+const THUMBNAILS_SINCE = {
+  "abelian-sandpile.png": "2d93feeabb91f36b03fceee6ae75562bf9a19839d7dcabc465c636bd5d856806",
+  "naming-game.png": "e21f99f19184effe3766cfcefa0152dd8f1f6566ea871706ffb6084fd5b64011",
+  "network-merging.png": "f9318965b395e5dff3749754cfe9724c6b4d6b3b67c27561c07e11d1d3163f51",
+  "neural-cellular-automaton.png": "dce10d6eace88fe2114726e22c6e8ec4ea1f690caba5e4494c388e80bd98e3bc",
+  "self-sorting-cells.png": "7f64a3bd372411372df3a2932e96f9d899a9e28e824d83916496acf091aa36af",
+  "weights-as-tissue.png": "07be3e5ecfda0099283b57bdc87ba8d01e059148faa4111503e33824d4a7d335",
+};
 const CYCLIC_PRESETS = [
   { id: "demons", label: "Demons", params: { states: 14, threshold: 1, neighbourhood: "moore" } },
   { id: "turbulence", label: "Turbulence", params: { states: 8, threshold: 2, neighbourhood: "moore" } },
@@ -58,12 +73,12 @@ const CYCLIC_PRESETS = [
 ];
 const GS = { Du: 0.2097, Dv: 0.105 };
 const GRAY_SCOTT_PRESETS = [
-  { id: "mitosis", label: "Mitosis", params: { ...GS, F: 0.0367, k: 0.0649, stepsPerFrame: 20 } },
-  { id: "coral", label: "Coral", params: { ...GS, F: 0.0545, k: 0.062, stepsPerFrame: 20 } },
-  { id: "worms", label: "Worms", params: { ...GS, F: 0.054, k: 0.063, stepsPerFrame: 20 } },
-  { id: "maze", label: "Maze", params: { ...GS, F: 0.029, k: 0.057, stepsPerFrame: 20 } },
-  { id: "spots", label: "Spots", params: { ...GS, F: 0.026, k: 0.0597, stepsPerFrame: 20 } },
-  { id: "waves", label: "Waves", params: { ...GS, F: 0.018, k: 0.0487, stepsPerFrame: 20 } },
+  { id: "mitosis", label: "Mitosis", params: { ...GS, F: 0.0367, k: 0.0649, stepsPerFrame: 14 } },
+  { id: "coral", label: "Coral", params: { ...GS, F: 0.0545, k: 0.062, stepsPerFrame: 7 } },
+  { id: "worms", label: "Worms", params: { ...GS, F: 0.054, k: 0.063, stepsPerFrame: 9 } },
+  { id: "maze", label: "Maze", params: { ...GS, F: 0.029, k: 0.057, stepsPerFrame: 6 } },
+  { id: "spots", label: "Spots", params: { ...GS, F: 0.026, k: 0.0597, stepsPerFrame: 9 } },
+  { id: "waves", label: "Waves", params: { ...GS, F: 0.018, k: 0.0487, stepsPerFrame: 2 } },
 ];
 
 const run = (slug, params, steps) => {
@@ -73,12 +88,12 @@ const run = (slug, params, steps) => {
   return Array.from(kernel.readState());
 };
 
-test("the schema defaults: Cyclic CA reads Square scrolls' values, Gray-Scott reads three steps per frame, every other kernel is unchanged", { skip }, () => {
+test("the schema defaults: Cyclic CA reads Square scrolls' values, Gray-Scott reads two steps per frame, and every other kernel changes only where a later card changed it", { skip }, () => {
   assert.equal(sha256(BASE_FIXTURE), BASE_FIXTURE_SHA, "base fixture edited");
   const fixture = base();
   assert.equal(Object.keys(fixture.defaults).length, 22);
   for (const [slug, expected] of Object.entries(fixture.defaults)) {
-    assert.deepEqual(schemaDefaults(slug), CHANGED[slug] ?? expected, slug);
+    assert.deepEqual(schemaDefaults(slug), CHANGED[slug] ?? { ...expected, ...CHANGED_SINCE[slug] }, slug);
   }
 });
 
@@ -90,19 +105,20 @@ test("a kernel initialised with no params runs exactly as one given the new defa
     assert.deepEqual(implicit, run(slug, defaults, 6), `${slug}: init({}) differs from the new defaults`);
     assert.notDeepEqual(implicit, run(slug, fixture.defaults[slug], 6), `${slug}: init({}) still runs the old defaults`);
   }
-  assert.equal(require("../../.test-build/sims/gray-scott/model.js").readGrayScottConfig({}).stepsPerFrame, 3);
+  assert.equal(require("../../.test-build/sims/gray-scott/model.js").readGrayScottConfig({}).stepsPerFrame, 2);
 });
 
-test("the Cyclic CA and Gray-Scott preset lists are unchanged", { skip }, () => {
+test("Cyclic CA keeps its presets and Gray-Scott uses the tuned step counts", { skip }, () => {
   const { presetsFor } = presetsModule();
   assert.deepEqual(presetsFor("cyclic-ca"), CYCLIC_PRESETS);
   assert.deepEqual(presetsFor("gray-scott"), GRAY_SCOTT_PRESETS);
 });
 
-test("only the Cyclic CA and Gray-Scott thumbnails may change, and the Cyclic CA one does", { skip }, () => {
+test("only the Cyclic CA and Gray-Scott thumbnails and the ones later cards drew may change, and the Cyclic CA one does", { skip }, () => {
   const fixture = base();
-  assert.deepEqual(readdirSync(join(ROOT, "public/thumbnails")).sort(), Object.keys(fixture.thumbnails));
-  for (const [file, digest] of Object.entries(fixture.thumbnails)) {
+  const thumbnails = { ...fixture.thumbnails, ...THUMBNAILS_SINCE };
+  assert.deepEqual(readdirSync(join(ROOT, "public/thumbnails")).sort(), Object.keys(thumbnails).sort());
+  for (const [file, digest] of Object.entries(thumbnails)) {
     if (file === "cyclic-ca.png" || file === "gray-scott.png") continue;
     assert.equal(sha256(`public/thumbnails/${file}`), digest, file);
   }

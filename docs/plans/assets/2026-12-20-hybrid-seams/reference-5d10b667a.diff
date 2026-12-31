@@ -1,0 +1,579 @@
+diff --git a/src/app/orbit3d.ts b/src/app/orbit3d.ts
+index 13432f4d7..0412b9292 100644
+--- a/src/app/orbit3d.ts
++++ b/src/app/orbit3d.ts
+@@ -389,8 +389,16 @@ void main() {
+     return;
+   }
+ 
++  float middleRow = floor(u_gridSize.y * 0.5);
++  float axisOffset = a_position.y - middleRow;
+   float cIm = -1.0 + ((a_position.y + 0.5) / max(u_gridSize.y, 1.0)) * 2.0;
+-  if (abs(a_position.y - floor(u_gridSize.y * 0.5)) < 0.25) cIm = 0.0;
++  // Rows beside the real-axis row interpolate to it, as the sampler does.
++  if (abs(axisOffset) < 1.0) {
++    float neighbourRow = middleRow + (axisOffset < 0.0 ? -1.0 : 1.0);
++    cIm = abs(axisOffset) < 0.001
++      ? 0.0
++      : abs(axisOffset) * (-1.0 + ((neighbourRow + 0.5) / max(u_gridSize.y, 1.0)) * 2.0);
++  }
+   vec2 c = vec2(
+     -2.0 + ((a_position.x + 0.5) / max(u_gridSize.x, 1.0)) * 3.0,
+     cIm
+@@ -3170,7 +3178,7 @@ export class Orbit3DPointCloud {
+             ) {
+               const key = surfacePointId(x, y);
+               if (!pointSampleKeys.has(key)) {
+-                const sample = sampleSurfacePoint(x, y);
++                const sample = sampleSurfacePoint(x, y, pointImaginary);
+                 if (sample.period === 0 && !sample.escaped) {
+                   pointSampleKeys.add(key);
+                   bandSamples.push({ x, y, sample });
+@@ -3199,7 +3207,7 @@ export class Orbit3DPointCloud {
+           if (x >= 0 && x <= sampleWidth - 1 && y >= 0 && y <= sampleHeight - 1) {
+             const key = surfacePointId(x, y);
+             if (!pointSampleKeys.has(key)) {
+-              const sample = sampleSurfacePoint(x, y);
++              const sample = sampleSurfacePoint(x, y, pointImaginary);
+               if (sample.period === 0 && !sample.escaped) {
+                 pointSampleKeys.add(key);
+                 cloudSamples.push({ x, y, sample });
+@@ -3402,9 +3410,7 @@ export class Orbit3DPointCloud {
+ 
+     const cellParameter = (x: number, y: number): [number, number] => [
+       gridCoordinate(RE_MIN, RE_MAX, x, sampleWidth),
+-      y === Math.floor(sampleHeight / 2)
+-        ? 0
+-        : gridCoordinate(IM_MIN, IM_MAX, y, sampleHeight),
++      gridImaginary(y, sampleHeight),
+     ];
+ 
+     const cycleSampleValues = (
+@@ -3978,16 +3984,18 @@ export class Orbit3DPointCloud {
+       return null;
+     };
+ 
+-    const sampleSurfacePoint = (x: number, y: number): OrbitSurfaceSample => {
++    const sampleSurfacePoint = (
++      x: number,
++      y: number,
++      rowImaginary: (gridY: number, gridHeight: number) => number = gridImaginary,
++    ): OrbitSurfaceSample => {
+       const prepared = lookupPreparedSample(x, y);
+       if (prepared) return prepared;
+       const values = new Float32Array(sampleCount);
+       measure.interior = 1;
+       measure.centre = 0;
+       const cRe = gridCoordinate(RE_MIN, RE_MAX, x, sampleWidth);
+-      const cIm = y === Math.floor(sampleHeight / 2)
+-        ? 0
+-        : gridCoordinate(IM_MIN, IM_MAX, y, sampleHeight);
++      const cIm = rowImaginary(y, sampleHeight);
+       const result = sampleClassifiedCell(cRe, cIm, values, 0, measure);
+       const sample: OrbitSurfaceSample = {
+         samples: values,
+@@ -3998,7 +4006,10 @@ export class Orbit3DPointCloud {
+         dissolve: dissolveAtGrid(x, y),
+         escaped: result === ESCAPED,
+       };
+-      adaptiveSamples.set(surfacePointId(x, y), sample);
++      // The sheet reads this cache, so keep only samples taken at its own c.
++      if (cIm === gridImaginary(y, sampleHeight)) {
++        adaptiveSamples.set(surfacePointId(x, y), sample);
++      }
+       return sample;
+     };
+ 
+@@ -5572,6 +5583,30 @@ function measureCycleSpread(
+   measure.spread = Math.sqrt(squares / Math.max(1, period));
+ }
+ 
++/**
++ * Imaginary part of c at a fractional grid row. The middle row is sampled on
++ * the real axis, so the rows either side interpolate to it, keeping the map
++ * continuous and monotonic.
++ */
++function gridImaginary(gridY: number, gridHeight: number): number {
++  const middle = Math.floor(gridHeight / 2);
++  const offset = gridY - middle;
++  if (offset === 0) return 0;
++  if (Math.abs(offset) >= 1) return gridCoordinate(IM_MIN, IM_MAX, gridY, gridHeight);
++  return Math.abs(offset)
++    * gridCoordinate(IM_MIN, IM_MAX, middle + Math.sign(offset), gridHeight);
++}
++
++/**
++ * Imaginary part of c at a fractional grid row for points, which are placed
++ * and culled on the linear rows; only the sheet interpolates to the axis row.
++ */
++function pointImaginary(gridY: number, gridHeight: number): number {
++  return gridY === Math.floor(gridHeight / 2)
++    ? 0
++    : gridCoordinate(IM_MIN, IM_MAX, gridY, gridHeight);
++}
++
+ function gridCoordinate(
+   min: number,
+   max: number,
+diff --git a/src/app/orbitSurface.ts b/src/app/orbitSurface.ts
+index 8828465c2..5c4e9167b 100644
+--- a/src/app/orbitSurface.ts
++++ b/src/app/orbitSurface.ts
+@@ -753,7 +753,6 @@ export function buildOrbitSurface(
+   const indices: number[] = [];
+   const sampler = options.sampler;
+   const boundaryCurves = options.boundaryCurves ?? [];
+-  const refinedCoarseCells = new Set<string>();
+   const refinedLeaves = new Map<string, OrbitSurfaceRefinedCell[]>();
+   if (sampler) {
+     for (const cell of options.refinedCells ?? []) {
+@@ -763,7 +762,6 @@ export function buildOrbitSurface(
+       if (x < 0 || y < 0 || x + 1 >= width || y + 1 >= height) continue;
+       if (depth <= 0 && cell.size !== 1) continue;
+       const key = pointKey(x, y);
+-      refinedCoarseCells.add(key);
+       const leaves = refinedLeaves.get(key) ?? [];
+       if (typeof cell.size === "number" && Number.isFinite(cell.size) && cell.size > 0) {
+         leaves.push({ x: cell.x, y: cell.y, depth, size: cell.size });
+@@ -788,6 +786,14 @@ export function buildOrbitSurface(
+         left.y - right.y || left.x - right.x || left.depth - right.depth);
+     }
+   }
++  const quadDivisions = new Uint16Array(Math.max(0, (width - 1) * (height - 1)));
++  quadDivisions.fill(1);
++  for (const [key, leaves] of refinedLeaves) {
++    if (leaves.length === 0) continue;
++    const [quadX, quadY] = key.split(",").map(Number);
++    const size = leaves[0].size ?? 1 / 2 ** leaves[0].depth;
++    quadDivisions[quadY * (width - 1) + quadX] = Math.max(1, Math.round(1 / size));
++  }
+ 
+   const sampledPoints = new Map<string, PreparedSurfacePoint>();
+   const extraVertices = new Map<string, number>();
+@@ -853,7 +859,195 @@ export function buildOrbitSurface(
+     appendBaseTriangle(topRight, bottomLeft, bottomRight);
+   }
+ 
++  function divisionsAt(x: number, y: number): number {
++    if (x < 0 || y < 0 || x + 1 >= width || y + 1 >= height) return 1;
++    return quadDivisions[y * (width - 1) + x];
++  }
++
++  /**
++   * Leaf count along an axis-aligned side lying on a grid line: that of the
++   * finer of the two coarse quads it separates. Zero off a grid line.
++   */
++  function sideDivisions(x0: number, y0: number, x1: number, y1: number): number {
++    if (y0 === y1 && Number.isInteger(y0)) {
++      const column = Math.floor(Math.min(x0, x1));
++      return Math.max(divisionsAt(column, y0 - 1), divisionsAt(column, y0));
++    }
++    if (x0 === x1 && Number.isInteger(x0)) {
++      const row = Math.floor(Math.min(y0, y1));
++      return Math.max(divisionsAt(x0 - 1, row), divisionsAt(x0, row));
++    }
++    return 0;
++  }
++
++  /** The finer neighbour's points strictly between two corners, in order. */
++  function sidePoints(
++    from: PreparedSurfacePoint,
++    to: PreparedSurfacePoint,
++  ): PreparedSurfacePoint[] {
++    const divisions = sideDivisions(from.x, from.y, to.x, to.y);
++    if (divisions <= 1) return [];
++    const horizontal = from.y === to.y;
++    const start = horizontal ? from.x : from.y;
++    const end = horizontal ? to.x : to.y;
++    const step = 1 / divisions;
++    const length = Math.abs(end - start);
++    const direction = Math.sign(end - start);
++    const points: PreparedSurfacePoint[] = [];
++    for (let k = 1; k * step < length - 1e-9; k += 1) {
++      const along = start + direction * k * step;
++      points.push(horizontal ? pointAt(along, from.y) : pointAt(from.x, along));
++    }
++    return points;
++  }
++
++  function baseSidesNeedPoints(a: number, b: number, c: number): boolean {
++    const corners = [a, b, c];
++    for (let index = 0; index < 3; index += 1) {
++      const first = corners[index];
++      const second = corners[(index + 1) % 3];
++      const firstX = first % width;
++      const secondX = second % width;
++      if (sideDivisions(
++        firstX,
++        (first - firstX) / width,
++        secondX,
++        (second - secondX) / width,
++      ) > 1) return true;
++    }
++    return false;
++  }
++
++  /**
++   * A triangle beside a finer refined quad takes that quad's points on the
++   * shared side, so both sides of every edge carry the same exact vertices
++   * and neither has to be bent onto the other. False when no side needs it.
++   */
++  function appendConformingTriangle(
++    a: PreparedSurfacePoint,
++    b: PreparedSurfacePoint,
++    c: PreparedSurfacePoint,
++  ): boolean {
++    const sides = [sidePoints(a, b), sidePoints(b, c), sidePoints(c, a)];
++    const filled = sides.map((side) => side.length > 0);
++    const filledCount = filled.filter(Boolean).length;
++    if (filledCount === 0) return false;
++    if (indices.length >= ORBIT_SURFACE_TRIANGLE_LIMIT * 3) return true;
++    // With one side carrying points, the opposite corner sees all of them.
++    const apex = filledCount === 1 ? [c, a, b][filled.indexOf(true)] : null;
++    const ring = apex === b
++      ? [b, ...sides[1], c, ...sides[2], a, ...sides[0]]
++      : apex === c
++        ? [c, ...sides[2], a, ...sides[0], b, ...sides[1]]
++        : [a, ...sides[0], b, ...sides[1], c, ...sides[2]];
++    if (ring.every((point) => point.period > 0 && point.period === a.period)) {
++      if (
++        options.joinable &&
++        !options.joinable(nearestCell(a), nearestCell(b), nearestCell(c))
++      ) {
++        return true;
++      }
++      for (let rank = 0; rank < a.period; rank += 1) {
++        const vertices = ring.map((point) => vertexAtPoint(point, a.period, rank));
++        if (apex) {
++          for (let index = 1; index + 1 < vertices.length; index += 1) {
++            appendAcceptedTriangle(vertices[0], vertices[index], vertices[index + 1]);
++          }
++        } else {
++          appendCentredFan(vertices);
++        }
++      }
++      return true;
++    }
++    if (!sampler) return true;
++    if (options.skipChaosTrim && ring.some((point) => point.period === 0)) return true;
++    const periods = Array.from(new Set(ring.map((point) => point.period)))
++      .filter((period) => period > 0)
++      .sort((left, right) => left - right);
++    for (const period of periods) {
++      const polygon: Array<
++        | { kind: "point"; point: PreparedSurfacePoint }
++        | { kind: "edge"; from: PreparedSurfacePoint; to: PreparedSurfacePoint }
++      > = [];
++      for (let corner = 0; corner < ring.length; corner += 1) {
++        const current = ring[corner];
++        const next = ring[(corner + 1) % ring.length];
++        const currentInside = current.period === period;
++        const nextInside = next.period === period;
++        if (currentInside) polygon.push({ kind: "point", point: current });
++        if (currentInside !== nextInside) {
++          polygon.push({ kind: "edge", from: current, to: next });
++        }
++      }
++      if (polygon.length < 3) continue;
++      for (let rank = 0; rank < period; rank += 1) {
++        appendCentredFan(polygon.map((vertex) =>
++          vertex.kind === "point"
++            ? vertexAtPoint(vertex.point, period, rank)
++            : vertexAtTransition(vertex.from, vertex.to, period, rank)));
++      }
++    }
++    return true;
++  }
++
++  /** Fan a convex ring from a vertex added at its mean, keeping its winding. */
++  function appendCentredFan(ringVertices: number[]): void {
++    const ring = ringVertices.filter((vertex) => vertex >= 0);
++    if (ring.length < 3) return;
++    // A seam that could not be located leaves only one side's points, all on
++    // one grid line: fanning them would stand a wall up out of the sheet.
++    const originX = positionValues[ring[0] * 3];
++    const originY = positionValues[ring[0] * 3 + 1];
++    let twiceArea = 0;
++    for (let index = 1; index + 1 < ring.length; index += 1) {
++      const from = ring[index] * 3;
++      const to = ring[index + 1] * 3;
++      twiceArea += (positionValues[from] - originX) * (positionValues[to + 1] - originY)
++        - (positionValues[to] - originX) * (positionValues[from + 1] - originY);
++    }
++    if (Math.abs(twiceArea) < 1e-9) return;
++    if (ring.length === 3) {
++      appendAcceptedTriangle(ring[0], ring[1], ring[2]);
++      return;
++    }
++    let x = 0;
++    let y = 0;
++    let z = 0;
++    let interior = 0;
++    let boundary = 0;
++    let dissolve = 0;
++    for (const vertex of ring) {
++      x += positionValues[vertex * 3];
++      y += positionValues[vertex * 3 + 1];
++      z += positionValues[vertex * 3 + 2];
++      interior += interiorValues[vertex];
++      boundary += boundaryValues[vertex];
++      dissolve += dissolveValues[vertex];
++    }
++    const count = ring.length;
++    const centre = periodValues.length;
++    positionValues.push(x / count, y / count, z / count);
++    periodValues.push(periodValues[ring[0]]);
++    interiorValues.push(interior / count);
++    boundaryValues.push(boundary / count);
++    rankValues.push(rankValues[ring[0]]);
++    dissolveValues.push(dissolve / count);
++    for (let index = 0; index < count; index += 1) {
++      appendAcceptedTriangle(centre, ring[index], ring[(index + 1) % count]);
++    }
++  }
++
+   function appendBaseTriangle(a: number, b: number, c: number): void {
++    if (sampler && baseSidesNeedPoints(a, b, c)) {
++      const ax = a % width;
++      const bx = b % width;
++      const cx = c % width;
++      if (appendConformingTriangle(
++        pointAt(ax, (a - ax) / width),
++        pointAt(bx, (b - bx) / width),
++        pointAt(cx, (c - cx) / width),
++      )) return;
++    }
+     const period = validPeriods[a];
+     if (period > 0 && validPeriods[b] === period && validPeriods[c] === period) {
+       if (options.joinable && !options.joinable(a, b, c)) return;
+@@ -881,6 +1075,7 @@ export function buildOrbitSurface(
+     c: PreparedSurfacePoint,
+   ): void {
+     if (indices.length >= ORBIT_SURFACE_TRIANGLE_LIMIT * 3) return;
++    if (sampler && appendConformingTriangle(a, b, c)) return;
+     if (a.period > 0 && a.period === b.period && a.period === c.period) {
+       if (
+         options.joinable &&
+@@ -1035,12 +1230,7 @@ export function buildOrbitSurface(
+       sample,
+       period,
+       centres: sorted.centres,
+-      heights: conformingSurfaceHeights(
+-        x,
+-        y,
+-        period,
+-        sorted.heights,
+-      ),
++      heights: sorted.heights,
+     };
+     sampledPoints.set(key, point);
+     return point;
+@@ -1153,70 +1343,6 @@ export function buildOrbitSurface(
+       centres: order.map((rank) => sample.sampleCentres?.[offset + rank] ?? sample.interior),
+     };
+   }
+-
+-  function conformingSurfaceHeights(
+-    x: number,
+-    y: number,
+-    period: number,
+-    sampledHeights: number[],
+-  ): number[] {
+-    if (period <= 0) return sampledHeights;
+-    if (Number.isInteger(x) && !Number.isInteger(y)) {
+-      const row = Math.floor(y);
+-      const leftRefined = x > 0 && refinedCoarseCells.has(pointKey(x - 1, row));
+-      const rightRefined = x + 1 < width && refinedCoarseCells.has(pointKey(x, row));
+-      if (leftRefined !== rightRefined) {
+-        return interpolateBaseEdge(
+-          row * width + x,
+-          (row + 1) * width + x,
+-          y - row,
+-          period,
+-          sampledHeights,
+-        );
+-      }
+-    }
+-    if (!Number.isInteger(x) && Number.isInteger(y)) {
+-      const column = Math.floor(x);
+-      const topRefined = y > 0 && refinedCoarseCells.has(pointKey(column, y - 1));
+-      const bottomRefined = y + 1 < height && refinedCoarseCells.has(pointKey(column, y));
+-      if (topRefined !== bottomRefined) {
+-        return interpolateBaseEdge(
+-          y * width + column,
+-          y * width + column + 1,
+-          x - column,
+-          period,
+-          sampledHeights,
+-        );
+-      }
+-    }
+-    return sampledHeights;
+-  }
+-
+-  function interpolateBaseEdge(
+-    firstCell: number,
+-    secondCell: number,
+-    amount: number,
+-    period: number,
+-    fallback: number[],
+-  ): number[] {
+-    if (
+-      firstCell < 0 ||
+-      secondCell < 0 ||
+-      firstCell >= cellCount ||
+-      secondCell >= cellCount ||
+-      validPeriods[firstCell] !== period ||
+-      validPeriods[secondCell] !== period
+-    ) {
+-      return fallback;
+-    }
+-    const interpolated = new Array<number>(period);
+-    for (let rank = 0; rank < period; rank += 1) {
+-      const firstHeight = positionValues[(offsets[firstCell] + rank) * 3 + 2];
+-      const secondHeight = positionValues[(offsets[secondCell] + rank) * 3 + 2];
+-      interpolated[rank] = firstHeight * (1 - amount) + secondHeight * amount;
+-    }
+-    return interpolated;
+-  }
+ }
+ 
+ interface PreparedSurfacePoint extends OrbitSurfaceSamplePoint {
+diff --git a/src/sims/logistic-mandelbrot/kernel.test.cjs b/src/sims/logistic-mandelbrot/kernel.test.cjs
+index c9481e3e3..25d1fccaa 100644
+--- a/src/sims/logistic-mandelbrot/kernel.test.cjs
++++ b/src/sims/logistic-mandelbrot/kernel.test.cjs
+@@ -107,6 +107,52 @@ function assertMeshSound(mesh) {
+   }
+ }
+ 
++// Every triangle has area and the builder's winding in the grid plane, every
++// edge is shared by at most two triangles in opposite directions, and no
++// vertex of a sheet lies inside an edge only one triangle uses (a T-junction).
++function assertMeshTopology(mesh) {
++  const positions = mesh.positions;
++  const sheet = (vertex) => `${mesh.periods[vertex]}|${mesh.ranks[vertex]}`;
++  const edges = new Map();
++  for (let offset = 0; offset < mesh.indices.length; offset += 3) {
++    const corners = [0, 1, 2].map((corner) => mesh.indices[offset + corner]);
++    const [a, b, c] = corners.map((vertex) => [positions[vertex * 3], positions[vertex * 3 + 1]]);
++    const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
++    assert.ok(area < -1e-9, `triangle ${offset / 3} has area ${area} in the grid plane`);
++    for (let corner = 0; corner < 3; corner += 1) {
++      const from = corners[corner];
++      const to = corners[(corner + 1) % 3];
++      const key = from < to ? `${from}:${to}` : `${to}:${from}`;
++      const uses = edges.get(key) ?? [];
++      uses.push(from < to ? 1 : -1);
++      edges.set(key, uses);
++    }
++  }
++  const vertexCount = positions.length / 3;
++  for (const [key, uses] of edges) {
++    assert.ok(uses.length <= 2, `edge ${key} used ${uses.length} times`);
++    if (uses.length === 2) {
++      assert.notEqual(uses[0], uses[1], `edge ${key} folds`);
++      continue;
++    }
++    const [from, to] = key.split(":").map(Number);
++    const dx = positions[to * 3] - positions[from * 3];
++    const dy = positions[to * 3 + 1] - positions[from * 3 + 1];
++    const lengthSquared = dx * dx + dy * dy;
++    for (let vertex = 0; vertex < vertexCount; vertex += 1) {
++      if (vertex === from || vertex === to || sheet(vertex) !== sheet(from)) continue;
++      const wx = positions[vertex * 3] - positions[from * 3];
++      const wy = positions[vertex * 3 + 1] - positions[from * 3 + 1];
++      const along = (wx * dx + wy * dy) / lengthSquared;
++      const across = Math.abs(wx * dy - wy * dx) / Math.sqrt(lengthSquared);
++      assert.ok(
++        !(along > 1e-9 && along < 1 - 1e-9 && across < 1e-9),
++        `vertex ${vertex} lies inside open edge ${key}`,
++      );
++    }
++  }
++}
++
+ function analyticSurfaceCells(width, height, sampleCount, sampler) {
+   const count = width * height;
+   const samples = new Float32Array(count * sampleCount);
+@@ -849,24 +895,24 @@ test("diagnostics-off hybrid geometry matches the regularised byte snapshot", ()
+       Buffer.from(attribute.buffer, attribute.byteOffset, attribute.byteLength),
+     );
+   }
+-  assert.equal(mesh.positions.length / 3, 194);
+-  assert.equal(mesh.indices.length / 3, 249);
++  assert.equal(mesh.positions.length / 3, 195);
++  assert.equal(mesh.indices.length / 3, 283);
+   assert.equal(
+     digest.digest("hex"),
+-    "63c1b8bfbd88c339bfb5477745a6bfa8f1bddb885206bdede56fd781221139f1",
++    "f43e79497b0a323d7d031daad094c4a805c923b0b16f238bfd0a7dbc58fb5a73",
+   );
+ });
+ 
+-test("depth-two refinement keeps its coarse-grid interface geometrically conforming", () => {
++test("a coarser neighbour takes a depth-two refined quad's side points at their exact heights", () => {
+   const cells = surfaceCells({
+     width: 3,
+     height: 2,
+-    samples: [0, 0, 0, 1, 1, 1],
++    samples: [0, 0, 0, 0.3, 0.3, 0.3],
+     periods: [1, 1, 1, 1, 1, 1],
+     escaped: [0, 0, 0, 0, 0, 0],
+   });
+   const sampler = (x, y) => ({
+-    samples: new Float32Array([y * y + x * 0.01]),
++    samples: new Float32Array([0.3 * y * y + x * 0.01]),
+     period: 1,
+     interior: 0.4,
+     boundary: 0.2,
+@@ -886,9 +932,48 @@ test("depth-two refinement keeps its coarse-grid interface geometrically conform
+       Math.abs(mesh.positions[index * 3] - 1) < 1e-8 &&
+       Math.abs(mesh.positions[index * 3 + 1] - y) < 1e-8);
+     assert.notEqual(vertex, undefined);
+-    assert.ok(Math.abs(mesh.positions[vertex * 3 + 2] - y) < 1e-6);
++    assert.ok(Math.abs(mesh.positions[vertex * 3 + 2] - (0.3 * y * y + 0.01)) < 1e-6);
++    let usedByCoarseNeighbour = false;
++    for (let offset = 0; offset < mesh.indices.length; offset += 3) {
++      const corners = [0, 1, 2].map((corner) => mesh.indices[offset + corner]);
++      if (
++        corners.includes(vertex) &&
++        corners.some((corner) => mesh.positions[corner * 3] > 1 + 1e-8)
++      ) {
++        usedByCoarseNeighbour = true;
++      }
++    }
++    assert.ok(usedByCoarseNeighbour, `side point at y ${y} is shared across the side`);
+   }
+   assertMeshSound(mesh);
++  assertMeshTopology(mesh);
++});
++
++test("an unlocated seam beside a refined quad stands no wall up from its side points", () => {
++  const sampler = (x, y) => x >= 1.9
++    ? {
++        samples: new Float32Array([-0.2, 0.2]),
++        period: 2,
++        interior: 0.4,
++        boundary: 0.2,
++        escaped: false,
++      }
++    : {
++        samples: new Float32Array([0.1 + y * 0.3, 0]),
++        period: 1,
++        interior: 0.4,
++        boundary: 0.2,
++        escaped: false,
++      };
++  const cells = analyticSurfaceCells(3, 2, 2, sampler);
++  const mesh = surface.buildOrbitSurface(
++    cells,
++    surface.ORBIT_SURFACE_MAX_HEIGHT_JUMP,
++    { sampler, seam: () => null, refinedCells: [{ x: 0, y: 0, depth: 2 }] },
++  );
++  assert.ok(mesh.indices.length > 0);
++  assertMeshSound(mesh);
++  assertMeshTopology(mesh);
+ });
+ 
+ test("surface builder gives an isolated vertex an up-facing normal", () => {
