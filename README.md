@@ -1,18 +1,71 @@
-# Emergence lab
+# Emergence Lab
 
-![Node: 22.18+](https://img.shields.io/badge/node-22.18%2B-blue) ![Licence: MIT](https://img.shields.io/badge/licence-MIT-green) ![Tests: 442 passing](https://img.shields.io/badge/tests-442%20passing-brightgreen) ![Status: Proof of Concept](https://img.shields.io/badge/status-proof%20of%20concept-orange)
+![Node: 22.18+](https://img.shields.io/badge/node-22.18%2B-blue) ![Licence: MIT](https://img.shields.io/badge/licence-MIT-green) ![Tests: 584 passing](https://img.shields.io/badge/tests-584%20passing-brightgreen) ![Status: Proof of Concept](https://img.shields.io/badge/status-proof%20of%20concept-orange)
 
-> Many agents following simple local rules exhibit *emergent
-> behaviour*, seen in everything from ecosystems to economies.
->
-> A test project for multi-agent orchestration across
-> Claude and Codex using the Autometta repo. The higher tier models plan and orchestrate while lower tiers code and verify with clear boundaries. Cross-family orchestration improves outcomes and catches failure modes that a single model misses, at more than twice the cost...
+**Simple local rules, global form. Twenty-four of the classic demonstrations of emergent behaviour, live in your browser, with every parameter in your hands.**
 
-[Run the app in a browser](https://anthonywest.co.uk/labs)
+![The Logistic Mandelbrot simulation turning slowly in three dimensions: the bifurcation cascade of the logistic map rises as glowing lilac sheets and bulbs above a ground plane that carries the outline of the Mandelbrot set.](docs/images/logistic-mandelbrot-hero.webp)
 
-[View the research: Emergent behaviour from nature to management theory.](https://anthonywest.co.uk/research/emergent-behaviour-cross-domain)
+*Logistic Mandelbrot, captured from the lab: the bifurcation cascade hung off the Mandelbrot set as a curtain.*
 
-![Julia set, escape-time render from the lab](docs/images/julia-hero.png)
+**[Open the lab](https://anthonywest.co.uk/labs)** · **[Read the research](https://anthonywest.co.uk/research/emergent-behaviour-cross-domain)** · **[Run it locally](#run-it)**
+
+## Why it exists
+
+Many agents following simple local rules produce behaviour that none of them
+was told to produce. Flocks, slime moulds, magnets, markets and management
+teams all do it. Emergence Lab puts that idea on screen: chemistry, physics,
+biology, mathematics and machine learning each answer the same question in
+their own way, and here they sit side by side behind one renderer.
+
+It is also a working test of the idea it illustrates. The lab was built by
+Claude and Codex models working as a team through
+[Autometta](https://github.com/aw-pr/autometta-public), and the repository
+keeps the record of how.
+
+## What you get
+
+- **A gallery you can play with.** No install and no account. Open a
+  simulation, drag a slider and watch the pattern change.
+- **Detail that rewards a close look.** Gray-Scott, Kuramoto, the sandpile,
+  Boids and Self-Sorting Cells step on the GPU where the hardware allows, with
+  CPU kernels as the fallback. The Logistic Mandelbrot draws
+  up to 9.6 million points live, and 20 million with Boundary detail raised.
+- **Presets to start from.** 91 named parameter sets ship with the lab. Save
+  up to 200 of your own, then export and import them as JSON.
+- **Kernels you can read.** Each simulation is a pure, deterministic
+  TypeScript kernel with no runtime dependencies, behind one documented
+  contract ([`docs/INTERFACE.md`](docs/INTERFACE.md)).
+- **A component you can embed.** The library build ships an
+  `<emergence-lab-sim>` web component and a `mountLab` function for hosting a
+  simulation inside another site.
+- **Checks you can run.** 584 unit tests pass on every verify, and Playwright
+  suites exercise the lab in a real browser.
+- **An open licence.** MIT.
+
+## A few of them
+
+| ![Gray-Scott reaction diffusion: blue cells dividing in a symmetric pattern](public/thumbnails/gray-scott.png) | ![Julia set in orange and gold on deep purple](public/thumbnails/julia-set.png) | ![The Lorenz attractor's two glowing lobes](public/thumbnails/lorenz-attractor__lorenz.png) | ![Cyclic cellular automaton: square spirals in red, white and blue](public/thumbnails/cyclic-ca.png) |
+|:---:|:---:|:---:|:---:|
+| Gray-Scott | Julia Set | Lorenz attractor | Cyclic Cellular Automaton |
+| ![Physarum: glowing trails joining into a network](public/thumbnails/physarum.png) | ![Clifford attractor: folded veils of blue and pink points](public/thumbnails/clifford-dejong__clifford.png) | ![Diffusion-limited aggregation: a branching teal cluster](public/thumbnails/diffusion-limited-aggregation.png) | ![Thomas attractor: looping pale blue trails](public/thumbnails/lorenz-attractor__thomas.png) |
+| Physarum | Clifford attractor | Diffusion-limited aggregation | Thomas attractor |
+
+## Built by a team of models
+
+Emergence Lab is a test project for multi-agent orchestration across Claude
+and Codex, run through
+[Autometta](https://github.com/aw-pr/autometta-public).
+
+- **Plan high, build lower.** The higher tier models plan and orchestrate.
+  Lower tiers write the code and verify it, inside clear boundaries.
+- **One family writes, the other checks.** Cross-family verification improves
+  outcomes and catches failure modes that a single model misses.
+- **The cost is stated.** That checking costs more than twice as much as a
+  single model working alone.
+- **The record is public.** More than 200 stage cards in
+  [`docs/stages/`](docs/stages) describe the work one piece at a time, and
+  each commit's author names the model that wrote it.
 
 ## The twenty-four
 
@@ -92,7 +145,7 @@ Checks:
 
 ```bash
 npm run verify   # types, unit tests, production build
-npm test         # unit tests only: 525, of which 83 are opt-in contract tests skipped by default
+npm test         # unit tests only: 860, of which 276 are opt-in contract tests skipped by default
 npm run build
 ```
 
