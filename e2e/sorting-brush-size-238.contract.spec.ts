@@ -88,15 +88,17 @@ contract("238 c1: the kernel declares Brush size as a live Damage setting and ig
 });
 
 for (const [engine, path] of ENGINES) {
-  contract(`238 c2 ${engine}: the brush opens a third of its old size at Cell size 3 and at 13`, async ({ page }) => {
+  contract(`238 c2 ${engine}: the brush opens a third of its old size on the default view and on the Insertion sort preset`, async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await open(page, path, `#/${SLUG}`);
     await expect(page.locator('input[data-param-key="brushSize"]')).toHaveValue("17");
+    const backend = await page.locator(".sim-view__canvas").getAttribute("data-simulation-renderer");
+    expect(backend === "gpu-self-sorting", "the engine under test").toBe(engine === "gpu");
     // A disc of radius 17 CSS pixels covers 908; the old one of radius 52 read about 8100.
-    const fine = await brushArea(page, path, `#/${SLUG}`, `${engine} cellSize 3`);
-    const coarse = await brushArea(page, path, `#/${SLUG}?preset=insertion-sort`, `${engine} cellSize 13`);
-    for (const [label, n] of [["cellSize 3", fine], ["cellSize 13", coarse]] as const) {
+    const fine = await brushArea(page, path, `#/${SLUG}`, `${engine} default`);
+    const coarse = await brushArea(page, path, `#/${SLUG}?preset=insertion-sort`, `${engine} insertion`);
+    for (const [label, n] of [["default", fine], ["insertion", coarse]] as const) {
       expect(n, `${label}: disc area`).toBeGreaterThanOrEqual(600);
       expect(n, `${label}: disc area`).toBeLessThanOrEqual(1400);
     }
@@ -108,6 +110,10 @@ for (const [engine, path] of ENGINES) {
     const old = await brushArea(page, path, `#/${SLUG}`, `${engine} brush 52`, 52);
     expect(old, "brush 52: disc area").toBeGreaterThanOrEqual(5500);
     expect(old, "brush 52: disc area").toBeLessThanOrEqual(11500);
+    // A setting between the named ones: radius 40 covers 5027.
+    const mid = await brushArea(page, path, `#/${SLUG}`, `${engine} brush 40`, 40);
+    expect(mid, "brush 40: disc area").toBeGreaterThanOrEqual(4000);
+    expect(mid, "brush 40: disc area").toBeLessThanOrEqual(6200);
     const small = await brushArea(page, path, `#/${SLUG}`, `${engine} brush 4`, 4);
     expect(small, "brush 4: disc area").toBeGreaterThanOrEqual(9);
     expect(small, "brush 4: disc area").toBeLessThanOrEqual(150);

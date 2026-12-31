@@ -71,6 +71,9 @@ The frozen block is already committed. Do not edit anything between its markers.
 ## Checks
 
 - red: SPINNER_237=1 npx playwright test -c e2e/sim-loading-spinner-237.config.ts
+- green: SORTING_206=1 npx playwright test -c e2e/self-sorting-gpu-206.config.ts
+- green: SORTING_207=1 npx playwright test -c e2e/self-sorting-gpu-207.config.ts
+- green: BOIDS_OBSTACLES=208 npx playwright test -c e2e/boids-obstacles-desktop-208.config.ts
 - green: npm run verify
 - green: scripts/check-contract-test-gate.sh --verify-card docs/stages/237-sim-loading-spinner.md
 
@@ -80,13 +83,13 @@ The verifier will check each of these. Failure of any one is a failure of the st
 
 1. Sol runs `SPINNER_237=1 npx playwright test -c e2e/sim-loading-spinner-237.config.ts` (the config starts its own Vite server on port 5237; 1440 by 900 at device pixel ratio 1; headless Chromium Metal and Playwright WebKit): 79 passed, none skipped, exit 0. Baseline on the base: exit 1, 74 failed and 5 passed. The cases are the whole of this criterion:
    - c0: the test's list of 25 sims is every sim the lab registers on the dev server.
-   - c1, each sim, both engines: with the kernel module held back, the spinner is on screen (Chromium: at least 150 pixels inside its box change when it alone is hidden; WebKit: the page reports it visible at 0.5 opacity or more, because Playwright cannot take a WebKit screenshot while a module request is held); once the module is released the spinner goes, stays gone for half a second, the canvas shows a picture and the page logs no error.
+   - c1, each sim, both engines: with the kernel module held back, the spinner is on screen (Chromium: at least 150 pixels inside its box change when it alone is hidden; WebKit: the page's own account only, because Playwright cannot take a WebKit screenshot while a module request is held), and in both engines the page reports it visible at 0.5 opacity or more with its turning animation running; once the module is released the spinner goes, the canvas shows a picture at that moment, the spinner stays gone for half a second and the page logs no error.
    - c2, each sim, Chromium: at the renderer's first `getContext` call the spinner has been asked for over at least two animation frames.
    - c3, both engines: with the kernel request aborted, "Failed to load" is shown and the spinner is gone and stays gone.
    - c4, Chromium: on the Logistic Mandelbrot the spinner is asked for in every frame in which the canvas reads `data-orbit3d-build="building"`, and goes afterwards.
 2. Sol runs the green Checks and the Regression commands and reports each command with its exit and its passed, failed and skipped counts.
 3. Sol, look pack, judged against the Visual goal in one sentence each: with Chromium DevTools protocol CPU slowdown 6 and the kernel request delayed by 1.5 s, a frame of Boids and of Gray-Scott taken 1 s after navigation (spinner on an empty stage) and 3 s after the kernel is released (picture, no spinner), saved under `state/uat/237-sim-loading-spinner/look/`. These four frames are the whole of this criterion.
-4. Sol reads the diff against the dispatch base and `git status --short` (the candidate is not committed; exclude the harness's `state` link), and checks these named points and no others: only the three claimed paths changed; `src/app/webglRenderer.ts` is untouched; the spinner is still one element created in `buildLayout` after the canvas.
+4. Sol reads the diff against the dispatch base and `git status --short` (the candidate is not committed; exclude the harness's `state` link), and checks these named points and no others: only the three claimed paths changed; `src/app/webglRenderer.ts` is untouched; the spinner is still one element created in `buildLayout` after the canvas; nothing but animation frames delays the renderer's construction (no timer); the spinner is withdrawn no earlier than the first frame handed to the backend and not on a later timer.
 5. Operator, not judged by either seat: a look on the iPad on the live site after release, Boids first, recorded in `HANDOFF.md`.
 
 **Finish line.** The listed cases, frames and points are the whole of criteria 1, 3 and 4. Anything further the verifier finds goes in `additional_findings` as a proposed follow-up with its reproduction, and fails the stage only if it breaks a listed case or another criterion.
@@ -95,23 +98,23 @@ The verifier will check each of these. Failure of any one is a failure of the st
 
 Sol and the worker run `npm run verify` (exit 0). Sol also runs, one at a time, each on a server its own config starts with reuse off; these are the suites that read the spinner or wait on the build attribute:
 
-- `RESIZE_227=1 npx playwright test -c e2e/hybrid-resize-227.config.ts` (port 5427): 6 passed.
-- `CASCADE_234=1 npx playwright test -c e2e/hybrid-cascade-234.config.ts` (port 5434): 7 passed.
-- `EASED_225=1 npx playwright test -c e2e/eased-opening-225.config.ts`: as on the base (rehearsal result below).
-- `SMOOTH_226=1 npx playwright test -c e2e/hybrid-smooth-226.config.ts` (port 5426): recorded, not judged by a scheduled seat. Its frame timings miss under launchd on code that passes from a terminal (card 235, criterion 3); the orchestrator runs it from a terminal on the landed commit.
+- `node scripts/run-browser-suites.cjs --only hybrid-resize-227,hybrid-cascade-234,eased-opening-225,opens-cascade-224`: exit 0 with 6, 7, 3 and 12 passed and none failed (the runner leaves out the cases `e2e/browser-suites.json` retires).
+- `node scripts/run-browser-suites.cjs --only hybrid-smooth-226`: recorded, not judged by a scheduled seat. Its frame timings miss under launchd on code that passes from a terminal (card 235, criterion 3); the orchestrator runs it from a terminal on the landed commit.
 
 Any other failure in the judged commands fails the stage.
+
+Neighbour suites left out, with reasons. `SORTING_174=1 npx playwright test -c e2e/self-sorting-cells-174.config.ts`, `SORTING_205=1 npx playwright test -c e2e/self-sorting-cell-size-205.config.ts` and `src/sims/self-sorting-cells/kernel.contract.test.cjs` are red on this card's base by design: card 238 re-pinned one assertion in each and turns them green. `OPENS_224=1 npx playwright test -c e2e/opens-cascade-224.config.ts` runs through the suite runner above. `npm run typecheck` is part of `npm run verify`. `sh -c '! grep -rnE "__light|__proto[^_]|__cloudAt|__tiles" src/app'` guards card 226's prototype hooks, which this card has no reason to add.
 
 ## Contract test
 
 - **Test file:** e2e/sim-loading-spinner-237.contract.spec.ts
 - **Oracle command:** `SPINNER_237=1 npx playwright test -c e2e/sim-loading-spinner-237.config.ts` (all 79 skip without the flag)
-- **Assertions digest:** sha256:749244141ec4eb743308fe48c5556f64e5f2fce8a2c9c310cf2ea9b6edcde4a0
+- **Assertions digest:** sha256:1691028ea3b982d1ac4bdeca422d29050a34038480299b030eb7084f0b993e04
 - **Oracle proof:** on the base `d46a80eb5` plus this card's files, with the flag, exit 1: 74 failed and 5 passed. Every c1 fails at "spinner on screen while the kernel is held" (0 pixels in Chromium) and every c2 but the Logistic Mandelbrot's at "frames with the spinner asked for before the renderer's first context" (0 where at least 2 is expected); c0, the Logistic Mandelbrot's c2, both c3 and c4 pass and guard what exists. Positive control: a throwaway reference, never committed, beside the carding lane, changed the three claimed paths as the Deliverables describe; on it the oracle passed 79 of 79 twice (2.9 and 3.4 minutes). Wrong builds of the reference, each failing the case that guards it: the spinner never withdrawn after the first frame fails c1 at "spinner gone after the first frame"; the load-error path not withdrawing it fails c3; the spinner asked for only immediately before the renderer is built fails c1 and c2.
 
 ## Out of scope
 
-Shortening any sim's load; the cloud-geometry arrival and the other Logistic Mandelbrot load gains listed in `HANDOFF.md`; a spinner on the gallery or the preset library; the embed in Promo Flow beyond what `renderSimView` already gives it; Boids draw cost on the iPad; the frozen block between its markers.
+Shortening any sim's load; a backend that accepts its first frame without drawing (GPU Boids and the GPU fields before their engine is ready), where the spinner may go a frame or two before the picture; the Logistic Mandelbrot on the Canvas 2D fallback, which never clears `data-orbit3d-build` today and so keeps its spinner, as on the base; the cloud-geometry arrival and the other Logistic Mandelbrot load gains listed in `HANDOFF.md`; a spinner on the gallery or the preset library; the embed in Promo Flow beyond what `renderSimView` already gives it; Boids draw cost on the iPad; the frozen block between its markers.
 
 ## Budget
 
@@ -129,6 +132,18 @@ The browser contract takes about 3 minutes green and 6 minutes red, so give its 
 
 ## Readiness review
 
-pending
+Prepared on 2026-12-31 on this Mac by the orchestrator, on a throwaway copy of `dev` at `d46a80eb5` beside the carding lane (`standin-237.diff` under `state/carding-20261231-viewer/`, this machine only). Headless Chromium Metal and Playwright WebKit.
+
+Red on the base, positive control and wrong builds: as Oracle proof records.
+
+Regression rehearsal on the reference, from a terminal: `npm run verify` exit 0; `node scripts/run-browser-suites.cjs` exit 0, all 19 suites and 99 cases passed (`rehearsal-237.log` in the same folder; 225 3 passed, 226 14, 227 6, 234 7, 224 12); the three green browser Checks passed 10, 8 and 8, and card 208's suite also passes 8 on the base. Card 238's reference merged on top passed this card's contract 79 of 79.
+
+Timing: the contract takes about 3.5 minutes green and about 6 minutes red.
+
+Cold read: GPT-6.1 Sol at high, read-only, on the lane at `d2cda0841` (`state/carding-20261231-viewer/coldread/answer.md`, this machine only). No blocker. Folded in: c1 now requires the turning animation and reads the picture at the moment the spinner has gone; criterion 4 names the timer points (a late withdrawal, an early one, a longer wait); the 225 baseline is recorded above. Named in Out of scope, both older than this card: a backend that accepts a frame before it can draw, and the Canvas 2D fallback of the Logistic Mandelbrot. Its trace found no path through `src/app/mount.ts` or `src/app/element.ts` that leaves a visible spinner.
+
+Gaps. WebKit judges "shown" from the page's account, not pixels; the operator's iPad look is the Safari evidence. No frozen case measures the spinner over a running sim between the first frame and its fade; criterion 4 reads the withdrawal. The embed in a shadow root is not opened by the test.
+
+Preparation receipt: strict lint OK; base red, positive control, three wrong builds, regression rehearsal and one cross-family cold read as above; `autometta card-test` on the admission commit.
 
 ## Recovery log

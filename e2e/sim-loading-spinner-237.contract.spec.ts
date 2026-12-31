@@ -46,7 +46,9 @@ const asked = (page: Page) => page.evaluate((selector) => {
   if (!spinner) return false;
   const style = getComputedStyle(spinner);
   const box = spinner.getBoundingClientRect();
-  return style.visibility === "visible" && Number(style.opacity) >= 0.5 && box.width >= 20 && box.height >= 20;
+  // A ring that does not turn is not a spinner.
+  const turning = style.animationName !== "none" && parseFloat(style.animationDuration) > 0;
+  return style.visibility === "visible" && Number(style.opacity) >= 0.5 && box.width >= 20 && box.height >= 20 && turning;
 }, SPINNER);
 
 // Holds the sim's kernel module, as a slow connection does, until release() is called.
@@ -84,15 +86,14 @@ for (const slug of SLUGS) {
     if (browserName === "chromium") {
       await expect.poll(() => spinnerPixels(page), { message: "spinner on screen while the kernel is held", timeout: 5_000 })
         .toBeGreaterThanOrEqual(150);
-    } else {
-      await expect.poll(() => asked(page), { message: "spinner asked for while the kernel is held", timeout: 5_000 }).toBe(true);
     }
+    await expect.poll(() => asked(page), { message: "spinner asked for and turning while the kernel is held", timeout: 5_000 }).toBe(true);
     release();
     await expect.poll(() => gone(page), { message: "spinner gone after the first frame", timeout: 30_000 }).toBe(true);
-    // It stays gone, and the canvas is no longer blank.
+    // The picture is there by the time the spinner has gone, and the spinner stays gone.
+    const frame = decodePng(await page.locator(".sim-view__canvas").screenshot());
     await page.waitForTimeout(500);
     expect(await gone(page), "spinner stays gone").toBe(true);
-    const frame = decodePng(await page.locator(".sim-view__canvas").screenshot());
     const colours = new Set<number>();
     for (let i = 0; i < frame.rgba.length; i += 4) colours.add((frame.rgba[i] << 16) | (frame.rgba[i + 1] << 8) | frame.rgba[i + 2]);
     expect(colours.size, "the canvas shows a picture").toBeGreaterThanOrEqual(2);
