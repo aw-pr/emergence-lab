@@ -145,8 +145,8 @@ contract("205 c5: one brush click breaks about the same screen area at Cell size
   const fine = await brushArea(page, `#/${SLUG}`, "cellSize 3");
   const coarse = await brushArea(page, `#/${SLUG}?preset=insertion-sort`, "cellSize 13");
   for (const [label, n] of [["cellSize 3", fine], ["cellSize 13", coarse]] as const) {
-    expect(n, `${label}: disc area`).toBeGreaterThanOrEqual(5500);
-    expect(n, `${label}: disc area`).toBeLessThanOrEqual(11500);
+    expect(n, `${label}: disc area`).toBeGreaterThanOrEqual(600);
+    expect(n, `${label}: disc area`).toBeLessThanOrEqual(1400);
   }
   expect(fine / coarse, "same area on screen").toBeGreaterThanOrEqual(0.7);
   expect(fine / coarse, "same area on screen").toBeLessThanOrEqual(1.4);

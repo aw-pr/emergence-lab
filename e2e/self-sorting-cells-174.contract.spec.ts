@@ -20,7 +20,7 @@ const PRESETS = [
   { id: "stuck-routed-around", label: "Stuck cells routed around", params: P("selection", "distinct", 0.03, "immovable", 0.25, "value") },
 ];
 const GROUPING = {
-  sections: [{ keys: ["algotypes", "values", "cellSize"], label: "Cells" }, { keys: ["frozenShare", "frozenKind"], label: "Damage" }],
+  sections: [{ keys: ["algotypes", "values", "cellSize"], label: "Cells" }, { keys: ["frozenShare", "frozenKind", "brushSize"], label: "Damage" }],
   ungrouped: ["activationsPerCell"],
   view: ["view"],
 };
