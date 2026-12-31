@@ -120,13 +120,13 @@ This publishes four artifacts (`scripts/publish-site.sh`), each rsynced with `-a
 - KaTeX css + fonts → `public/labs/app/katex/`: stable unhashed path the web component links into its shadow root (class rules) and the host document (font faces)
 - registry manifest → `src/vendor/emergence-lab/registry.json`: lets the site's build fail on slug drift instead of shipping dead deep links
 
-The promo-flow path defaults to a sibling checkout; override it with `PROMO_FLOW_DIR` if promo-flow lives elsewhere:
+The host site's checkout is expected beside this one; set `PROMO_FLOW_DIR` to its path if it lives elsewhere:
 
 ```bash
-PROMO_FLOW_DIR=/path/to/promo-flow npm run publish:site
+PROMO_FLOW_DIR=/path/to/host-site npm run publish:site
 ```
 
-Nothing is committed or pushed on the promo-flow side; that repository commits its own copy of the vendored build.
+Nothing is committed or pushed on the host site's side; that repository commits its own copy of the vendored build.
 
 ## Baking a local point cloud
 
