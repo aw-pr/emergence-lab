@@ -154,3 +154,5 @@ Gaps. No touch viewport is in the frozen cases; tablets and phones run the CPU k
 Preparation receipt: strict lint OK; base red, positive control, wrong builds, regression rehearsal on the merged references and one cross-family cold read as above; `autometta card-test` on the admission commit.
 
 ## Recovery log
+
+- Never dispatched. On 2026-12-31, with the card prepared and about two hours spent on preparation, the operator said "just do them in chat". The orchestrator landed the reference change on `dev` at `c68ddae11` the same day; no worker or verifier ran. On that commit this card's contract passed 8 of 8, with the re-pinned contracts of cards 171, 174 and 205 at 13, 5 and 5, and `npm run verify` exited 0. The look pack and the diff reading in the criteria were not done by a second seat. The operator's look is owed.
