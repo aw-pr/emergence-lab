@@ -636,6 +636,14 @@ export class Renderer {
 
   private impulseRadiusCells(): number {
     const cellSize = this.configuredCellSize();
+    const brush = this.params.brushSize;
+    if (typeof brush === "number" && Number.isFinite(brush) && brush > 0 &&
+        this.kernel.paramSchema.some(param => param.key === "brushSize")) {
+      const rect = this.canvas.getBoundingClientRect();
+      const contain = containRect(this.displayWidth, this.displayHeight, this.gridWidth, this.gridHeight);
+      const cssPerCell = (contain.width / this.gridWidth) * (rect.width / this.displayWidth);
+      if (cssPerCell > 0) return Math.max(1, brush / cssPerCell);
+    }
     if (cellSize !== undefined) return Math.max(1, Math.round(52 / cellSize));
 
     const shorter = Math.min(this.gridWidth, this.gridHeight);

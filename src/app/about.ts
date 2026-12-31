@@ -246,7 +246,7 @@ const ABOUT: Readonly<Record<string, SimAbout>> = {
     maths:
       "A bubble cell checks one random neighbour and swaps an out-of-order pair (sortedness is the share of cells at least as large as their left neighbour, counting the first cell as ordered). An insertion cell swaps left past a larger neighbour once the stretch to its left is ordered, starting a new stretch after each broken cell. A selection cell tries target columns from the left until it can swap with a larger occupant, so even distant cells can become neighbours (aggregation is the share of neighbouring pairs with the same policy).",
     interaction:
-      "Press or drag to break cells under the brush, which places one disc per pointer event, so a fast drag can leave gaps. Broken cells stop making moves, and the Broken cells can move setting decides whether other cells can push them. Changing the view or activation rate keeps the current run, while changing any other model parameter restarts it from the same seed and clears brush damage.",
+      "Press or drag to break cells under the brush, which places one disc per pointer event, so a fast drag can leave gaps. Broken cells stop making moves, and the Broken cells can move setting decides whether other cells can push them. Changing the view, activation rate or brush size keeps the current run, while changing any other model parameter restarts it from the same seed and clears brush damage.",
   },
 };
 

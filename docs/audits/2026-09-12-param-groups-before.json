@@ -543,7 +543,8 @@
       {
         "keys": [
           "frozenShare",
-          "frozenKind"
+          "frozenKind",
+          "brushSize"
         ],
         "label": "Damage"
       }
