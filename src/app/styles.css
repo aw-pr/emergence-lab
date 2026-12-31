@@ -4,10 +4,10 @@
  * shadow root. Re-adding the import here would inline KaTeX's full font set
  * into the component bundle. */
 
-/* Promo-flow's tokens (slate-950 base, #1E2A44 reading surface, blue-grey
+/* The host site's tokens (slate-950 base, #1E2A44 reading surface, blue-grey
  * signal text, one blue) so the app reads as the same surface when framed at
  * /labs/run. #0066CC is too dark for text or focus rings on these surfaces, so
- * those use promo-flow's lighter companions from the same blue family.
+ * those use the host site's lighter companions from the same blue family.
  * :host carries the same tokens when this sheet lives inside the web
  * component's shadow root, where :root cannot match. */
 :root,
@@ -79,7 +79,7 @@ code {
 
 /* ---------- Gallery ---------- */
 
-/* Deep-space starfield behind the gallery/menu, echoing the promo-flow site's
+/* Deep-space starfield behind the gallery/menu, echoing the host site's
  * galaxy. Static: layered radial-gradient star fields plus a faint blue
  * nebula tint. No animation, no canvas, no GPU work - the sims own that. When a
  * sim runs, its canvas covers this surface. */
@@ -420,7 +420,7 @@ code {
   text-decoration: none;
 }
 
-/* The About panel: a tall, narrow bordered card on promo-flow's reading
+/* The About panel: a tall, narrow bordered card on the host site's reading
  * surface down the stage's right side, in the top layer (a popover, see
  * attachAboutPanel in simView.ts), so the sim keeps running beside it.
  * Position and caps come from the stage at open time. No `display` here: the

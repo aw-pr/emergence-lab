@@ -3,13 +3,13 @@
 # past the local build is opt-in; ordering is fixed regardless of flag order so
 # the public mirror can never lead private main.
 #
-#   verify -> build(promo artifacts) -> promo(commit+push) -> site(main) -> mirror(public)
+#   verify -> build(host site artifacts) -> promo(commit+push) -> site(main) -> mirror(public)
 #
 # Flags:
-#   --build          npm run publish:site — build site+lib, rsync into promo-flow
+#   --build          npm run publish:site — build site+lib, rsync into the host site
 #                    (local only, nothing goes live). Implied by --promo.
-#   --promo          + commit & push promo-flow so its CI deploys. Requires the
-#                    promo-flow tree to be clean *before* the rsync.
+#   --promo          + commit & push the host site so its CI deploys. Requires the
+#                    host site tree to be clean *before* the rsync.
 #   --site           + git ff-dev-main — ff main onto dev, push (Netlify deploy).
 #   --mirror         + git publish — back up the curated head, push it to the
 #                    public remote as a PR source and open the publish PR. The
@@ -23,7 +23,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PROMO="${PROMO_FLOW_DIR:-../promo-flow}"
+SITE_DIR="${HOST_SITE_DIR:-${PROMO_FLOW_DIR:-../promo-flow}}"
 
 do_build=0 do_promo=0 do_site=0 do_mirror=0 dry=0 assume_yes=0
 for arg in "$@"; do
@@ -43,8 +43,8 @@ done
 any=$(( do_build || do_promo || do_site || do_mirror ))
 
 echo "Deploy plan:"
-[ "$do_build"  -eq 1 ] && echo "  build   npm run publish:site  -> artifacts into $PROMO"
-[ "$do_promo"  -eq 1 ] && echo "  promo   commit & push $PROMO   -> its CI deploys"
+[ "$do_build"  -eq 1 ] && echo "  build   npm run publish:site  -> artifacts into $SITE_DIR"
+[ "$do_promo"  -eq 1 ] && echo "  promo   commit & push $SITE_DIR   -> its CI deploys"
 [ "$do_site"   -eq 1 ] && echo "  site    git ff-dev-main        -> push origin main (Netlify)"
 [ "$do_mirror" -eq 1 ] && echo "  mirror  git publish            -> opens the publish PR (you merge it)"
 [ "$any" -eq 0 ] && echo "  (nothing selected — pass --build/--promo/--site/--mirror/--all)"
@@ -62,10 +62,10 @@ if [ "$do_site" -eq 1 ] || [ "$do_mirror" -eq 1 ]; then
 fi
 
 if [ "$do_promo" -eq 1 ]; then
-  test -d "$PROMO/.git" \
-    || { echo "deploy: promo-flow repo not found at $PROMO (set PROMO_FLOW_DIR)" >&2; exit 1; }
-  test -z "$(git -C "$PROMO" status --porcelain)" \
-    || { echo "deploy: $PROMO has uncommitted changes — refusing to fold them into a deploy" >&2; exit 1; }
+  test -d "$SITE_DIR/.git" \
+    || { echo "deploy: host site repo not found at $SITE_DIR (set HOST_SITE_DIR)" >&2; exit 1; }
+  test -z "$(git -C "$SITE_DIR" status --porcelain)" \
+    || { echo "deploy: $SITE_DIR has uncommitted changes — refusing to fold them into a deploy" >&2; exit 1; }
 fi
 
 # --- Verify gate -------------------------------------------------------------
@@ -73,24 +73,24 @@ fi
 echo "==> npm run verify"
 npm run verify
 
-# --- Build: artifacts into promo-flow ---------------------------------------
+# --- Build: artifacts into the host site ------------------------------------
 
 if [ "$do_build" -eq 1 ]; then
   echo "==> npm run publish:site"
   npm run publish:site
 fi
 
-# --- Promo: commit + push promo-flow (CI deploys) ---------------------------
+# --- Promo: commit + push the host site (CI deploys) ------------------------
 
 if [ "$do_promo" -eq 1 ]; then
-  if [ -z "$(git -C "$PROMO" status --porcelain)" ]; then
-    echo "==> promo: no artifact changes in $PROMO, nothing to push"
+  if [ -z "$(git -C "$SITE_DIR" status --porcelain)" ]; then
+    echo "==> promo: no artifact changes in $SITE_DIR, nothing to push"
   else
     sha=$(git rev-parse --short HEAD)
-    echo "==> promo: commit & push $PROMO"
-    git -C "$PROMO" add -A
-    git -C "$PROMO" commit -m "chore(labs): publish emergence-lab $sha"
-    git -C "$PROMO" push
+    echo "==> promo: commit & push $SITE_DIR"
+    git -C "$SITE_DIR" add -A
+    git -C "$SITE_DIR" commit -m "chore(labs): publish emergence-lab $sha"
+    git -C "$SITE_DIR" push
   fi
 fi
 

@@ -9,19 +9,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PROMO="${PROMO_FLOW_DIR:-../promo-flow}"
+# HOST_SITE_DIR names the host site checkout; PROMO_FLOW_DIR is its older
+# spelling and the sibling path is the default this repo was built against.
+SITE_DIR="${HOST_SITE_DIR:-${PROMO_FLOW_DIR:-../promo-flow}}"
 
 # Baked point-cloud binaries are machine-local (large, git-ignored) and must
 # never reach the host site; the app 404s gracefully without them.
-rsync -a --delete --exclude baked/ dist/ "$PROMO/public/labs/app/"
+rsync -a --delete --exclude baked/ dist/ "$SITE_DIR/public/labs/app/"
 
-mkdir -p "$PROMO/public/labs/app/katex"
+mkdir -p "$SITE_DIR/public/labs/app/katex"
 rsync -a --delete node_modules/katex/dist/katex.min.css \
-  node_modules/katex/dist/fonts "$PROMO/public/labs/app/katex/"
+  node_modules/katex/dist/fonts "$SITE_DIR/public/labs/app/katex/"
 
-rsync -a --delete dist-lib/ "$PROMO/public/labs/lib/"
+rsync -a --delete dist-lib/ "$SITE_DIR/public/labs/lib/"
 
-mkdir -p "$PROMO/src/vendor/emergence-lab"
-node scripts/emit-registry-manifest.mjs > "$PROMO/src/vendor/emergence-lab/registry.json"
+mkdir -p "$SITE_DIR/src/vendor/emergence-lab"
+node scripts/emit-registry-manifest.mjs > "$SITE_DIR/src/vendor/emergence-lab/registry.json"
 
-echo "Published app, katex, lib, and registry manifest to $PROMO"
+echo "Published app, katex, lib, and registry manifest to $SITE_DIR"
