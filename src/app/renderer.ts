@@ -945,6 +945,7 @@ export class Renderer {
       ...(frameSeconds === undefined ? {} : { frameSeconds }),
       speedScale: this.stepsPerFrame,
     });
+    delete this.canvas.dataset.simLoad;
   }
 
   private recordFps(dt: number): void {
